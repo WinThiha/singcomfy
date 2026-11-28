@@ -11,7 +11,8 @@ val signingProps = Properties().apply {
     val f = rootProject.file("keystore.properties")
     if (f.exists()) f.inputStream().use { load(it) }
 }
-val hasReleaseKey = signingProps.getProperty("storeFile") != null && !project.hasProperty("signWithDebug")
+val signWithDebug = project.hasProperty("signWithDebug")
+val hasReleaseKey = !signingProps.getProperty("storeFile").isNullOrBlank() && !signWithDebug
 
 android {
     namespace = "com.singcomfy.app"
@@ -20,10 +21,16 @@ android {
     defaultConfig {
         applicationId = "com.singcomfy.app"
         minSdk = 29
-        targetSdk = 35
-        versionCode = 2
-        versionName = "1.1.0"
+        targetSdk = 36
+        versionCode = 3
+        versionName = "1.2.0"
         buildConfigField("String", "GITHUB_REPO", "\"WinThiha/singcomfy\"")
+    }
+
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("play") { dimension = "distribution" }
+        create("github") { dimension = "distribution" }
     }
 
     signingConfigs {
@@ -40,7 +47,11 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = if (hasReleaseKey) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
+            signingConfig = when {
+                hasReleaseKey -> signingConfigs.getByName("release")
+                signWithDebug -> signingConfigs.getByName("debug")
+                else -> null
+            }
         }
     }
     compileOptions {
@@ -51,9 +62,12 @@ android {
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true; buildConfig = true }
     applicationVariants.all {
+        val isDebugSignedRelease = buildType.name == "release" && signWithDebug
+        val flavor = flavorName.takeIf { it.isNotBlank() }?.let { "-$it" } ?: ""
         outputs.all {
             (this as com.android.build.gradle.internal.api.BaseVariantOutputImpl).outputFileName =
-                "SingComfy-${versionName}-${buildType.name}.apk"
+                if (isDebugSignedRelease) "SingComfy-${versionName}${flavor}-release-debugsigned.apk"
+                else "SingComfy-${versionName}${flavor}-${buildType.name}.apk"
         }
     }
     packaging {
@@ -76,9 +90,22 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-dash:$media3")
     implementation("androidx.media3:media3-ui:$media3")
     implementation("androidx.media3:media3-session:$media3")
+    implementation("androidx.webkit:webkit:1.13.0")
     implementation("androidx.media3:media3-datasource-okhttp:$media3")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.4")
+}
+
+val releaseTaskRegex = Regex("^(assemble|bundle|package).*Release(Bundle)?$", RegexOption.IGNORE_CASE)
+gradle.taskGraph.whenReady {
+    val releaseBuildRequested = allTasks.any { task ->
+        task.project == project && releaseTaskRegex.matches(task.name)
+    }
+    if (releaseBuildRequested && !hasReleaseKey && !signWithDebug) {
+        throw GradleException(
+            "Release signing is not configured. Add keystore.properties for a publishable build, " +
+                "or pass -PsignWithDebug for a debug-signed local test build."
+        )
+    }
 }

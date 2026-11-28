@@ -8,6 +8,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -116,9 +117,12 @@ fun PitchControl(p: FxParams, compact: Boolean) {
         }
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-        TextButton(onClick = { FxState.update { it.copy(pitchSemitones = (it.pitchSemitones - 0.5f).coerceAtLeast(-12f)) } }) { Text("−½") }
-        TextButton(onClick = { FxState.update { it.copy(pitchSemitones = 0f) } }) { Text("Original key") }
-        TextButton(onClick = { FxState.update { it.copy(pitchSemitones = (it.pitchSemitones + 0.5f).coerceAtMost(12f)) } }) { Text("+½") }
+        val pad = PaddingValues(horizontal = 6.dp)
+        TextButton(onClick = { FxState.update { it.copy(pitchSemitones = -5f) } }, contentPadding = pad) { Text("Male −5", fontSize = 12.sp) }
+        TextButton(onClick = { FxState.update { it.copy(pitchSemitones = (it.pitchSemitones - 0.5f).coerceAtLeast(-12f)) } }, contentPadding = pad) { Text("−½", fontSize = 12.sp) }
+        TextButton(onClick = { FxState.update { it.copy(pitchSemitones = 0f) } }, contentPadding = pad) { Text("Orig", fontSize = 12.sp) }
+        TextButton(onClick = { FxState.update { it.copy(pitchSemitones = (it.pitchSemitones + 0.5f).coerceAtMost(12f)) } }, contentPadding = pad) { Text("+½", fontSize = 12.sp) }
+        TextButton(onClick = { FxState.update { it.copy(pitchSemitones = 5f) } }, contentPadding = pad) { Text("Female +5", fontSize = 12.sp) }
     }
 }
 

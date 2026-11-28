@@ -29,8 +29,6 @@ Live FX mutes the normal media sound while it runs. If the app is force-closed, 
   ```
   (3 = the media stream)
 
-The alarm volume may also be left high after a crash. Lower it in phone settings → Sound.
-
 ## "Restricted setting" when turning on accessibility
 
 Android 13+ blocks accessibility for apps installed from a download. The user must:
@@ -67,7 +65,7 @@ Google doesn't know apps outside the Play Store. Users tap **More details → In
 - `Unsupported class file major version` or Java errors → check `java -version` shows 17 or newer.
 - Random errors after updating something → `.\gradlew clean`, then build again.
 - `Could not resolve com.github.TeamNewPipe...` → jitpack.io may be down or slow. Wait and retry.
-- Release builds signed with the wrong key → `keystore.properties` is missing from the project folder ([guide 4](04-signing-key.md)).
+- `Release signing is not configured` or release builds signed with the wrong key → `keystore.properties` is missing from the project folder ([guide 4](04-signing-key.md)). For a local debug-signed test build only, pass `-PsignWithDebug` (outputs `SingComfy-<version>-release-debugsigned.apk`).
 
 ## Someone reports a bug
 

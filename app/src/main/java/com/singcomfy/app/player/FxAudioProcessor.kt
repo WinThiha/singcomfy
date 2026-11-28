@@ -10,43 +10,135 @@ import com.singcomfy.app.dsp.FxState
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-/** Applies vocal remover / EQ / gain to ExoPlayer's 16-bit PCM output. Pitch is handled by Sonic. */
+/**
+ * Applies vocal remover, EQ, and gain to ExoPlayer's 16-bit PCM output.
+ * Downmixes multi-channel streams (>2 ch) to stereo so center vocals and surround channels
+ * pass through the DSP chain. Pitch is handled by Sonic.
+ */
 @UnstableApi
 class FxAudioProcessor : BaseAudioProcessor() {
     private val chain = DspChain()
     private var floats = FloatArray(0)
     private val bypassParams = FxParams()
+    private var inChannels = 0
+    private var outChannels = 0
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
-        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) {
+        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT || inputAudioFormat.channelCount <= 0) {
             throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
         }
-        chain.configure(inputAudioFormat.sampleRate, inputAudioFormat.channelCount)
-        return inputAudioFormat
+        inChannels = inputAudioFormat.channelCount
+        outChannels = if (inChannels > 2) 2 else inChannels
+        chain.configure(inputAudioFormat.sampleRate, outChannels)
+        return if (outChannels == inChannels) {
+            inputAudioFormat
+        } else {
+            AudioProcessor.AudioFormat(inputAudioFormat.sampleRate, outChannels, C.ENCODING_PCM_16BIT)
+        }
     }
 
     override fun queueInput(inputBuffer: ByteBuffer) {
         val remaining = inputBuffer.remaining()
-        if (remaining == 0) return
-        val channels = inputAudioFormat.channelCount
-        val samples = remaining / 2
-        val frames = samples / channels
-        if (floats.size < samples) floats = FloatArray(samples)
-        val shorts = inputBuffer.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-        for (i in 0 until samples) floats[i] = shorts.get(i) / 32768f
-        inputBuffer.position(inputBuffer.position() + samples * 2)
+        if (remaining == 0 || inChannels <= 0 || outChannels <= 0) return
+        val frameBytes = inChannels * 2
+        val frames = remaining / frameBytes
+        if (frames == 0) return
+
+        val outSamples = frames * outChannels
+        if (floats.size < outSamples) floats = FloatArray(outSamples)
+
+        inputBuffer.order(ByteOrder.LITTLE_ENDIAN)
+        val startPos = inputBuffer.position()
+        downmixToFloat(inputBuffer, startPos, frames)
+        inputBuffer.position(startPos + frames * frameBytes)
 
         // While Live FX is running it captures our own output too, so don't double-process.
         val params = if (FxState.liveRunning.value) bypassParams else FxState.current
         chain.process(floats, frames, params)
 
-        val out = replaceOutputBuffer(samples * 2)
-        for (i in 0 until samples) {
+        val out = replaceOutputBuffer(outSamples * 2)
+        for (i in 0 until outSamples) {
             out.putShort((floats[i] * 32767f).toInt().coerceIn(-32768, 32767).toShort())
         }
         out.flip()
     }
 
+    private fun downmixToFloat(inputBuffer: ByteBuffer, startPos: Int, frames: Int) {
+        if (inChannels <= 2) {
+            val total = frames * inChannels
+            for (i in 0 until total) {
+                floats[i] = inputBuffer.getShort(startPos + (i shl 1)) / 32768f
+            }
+            return
+        }
+
+        val frameBytes = inChannels shl 1
+        var outIdx = 0
+        for (f in 0 until frames) {
+            val base = startPos + f * frameBytes
+            val lIn = inputBuffer.getShort(base) / 32768f
+            val rIn = inputBuffer.getShort(base + 2) / 32768f
+            val cIn = inputBuffer.getShort(base + 4) / 32768f
+            val cScaled = CENTER_WEIGHT * cIn
+
+            val lOut: Float
+            val rOut: Float
+            when (inChannels) {
+                3 -> { // L, R, C
+                    lOut = (lIn + cScaled) * NORM_3_4CH
+                    rOut = (rIn + cScaled) * NORM_3_4CH
+                }
+                4 -> { // FL, FR, BL, BR
+                    val bl = inputBuffer.getShort(base + 4) / 32768f
+                    val br = inputBuffer.getShort(base + 6) / 32768f
+                    lOut = (lIn + CENTER_WEIGHT * bl) * NORM_3_4CH
+                    rOut = (rIn + CENTER_WEIGHT * br) * NORM_3_4CH
+                }
+                5 -> { // FL, FR, C, BL, BR
+                    val bl = inputBuffer.getShort(base + 6) / 32768f
+                    val br = inputBuffer.getShort(base + 8) / 32768f
+                    lOut = (lIn + cScaled + CENTER_WEIGHT * bl) * NORM_5_6CH
+                    rOut = (rIn + cScaled + CENTER_WEIGHT * br) * NORM_5_6CH
+                }
+                6 -> { // FL, FR, C, LFE, BL, BR
+                    val bl = inputBuffer.getShort(base + 8) / 32768f
+                    val br = inputBuffer.getShort(base + 10) / 32768f
+                    lOut = (lIn + cScaled + CENTER_WEIGHT * bl) * NORM_5_6CH
+                    rOut = (rIn + cScaled + CENTER_WEIGHT * br) * NORM_5_6CH
+                }
+                8 -> { // FL, FR, C, LFE, BL, BR, SL, SR
+                    val bl = inputBuffer.getShort(base + 8) / 32768f
+                    val br = inputBuffer.getShort(base + 10) / 32768f
+                    val sl = inputBuffer.getShort(base + 12) / 32768f
+                    val sr = inputBuffer.getShort(base + 14) / 32768f
+                    lOut = (lIn + cScaled + CENTER_WEIGHT * (bl + sl)) * NORM_8CH
+                    rOut = (rIn + cScaled + CENTER_WEIGHT * (br + sr)) * NORM_8CH
+                }
+                else -> {
+                    var sumL = lIn + cScaled
+                    var sumR = rIn + cScaled
+                    for (ch in 3 until inChannels) {
+                        val extra = (inputBuffer.getShort(base + (ch shl 1)) / 32768f) * 0.5f
+                        sumL += extra
+                        sumR += extra
+                    }
+                    val norm = 1f / (1f + CENTER_WEIGHT + (inChannels - 3) * 0.5f)
+                    lOut = sumL * norm
+                    rOut = sumR * norm
+                }
+            }
+            floats[outIdx++] = lOut
+            floats[outIdx++] = rOut
+        }
+    }
+
     override fun onFlush() { chain.reset() }
     override fun onReset() { chain.reset() }
+
+    private companion object {
+        const val CENTER_WEIGHT = 0.70710677f
+        const val NORM_3_4CH = 1f / (1f + CENTER_WEIGHT)
+        const val NORM_5_6CH = 0.5f
+        const val NORM_8CH = 1f / (1f + 3f * CENTER_WEIGHT)
+    }
 }

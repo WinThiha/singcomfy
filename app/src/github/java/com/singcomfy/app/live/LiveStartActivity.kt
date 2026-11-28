@@ -55,14 +55,22 @@ class LiveStartActivity : Activity() {
         if (requestCode == reqCapture) {
             if (resultCode == RESULT_OK && data != null) {
                 LiveFx.status.value = "Starting…"
-                startForegroundService(
-                    Intent(this, LiveFxService::class.java)
-                        .setAction(LiveFxService.ACTION_START)
-                        .putExtra(LiveFxService.EXTRA_CODE, resultCode)
-                        .putExtra(LiveFxService.EXTRA_DATA, data)
-                )
-                intent.getStringExtra(EXTRA_LAUNCH)?.let { pkg ->
-                    packageManager.getLaunchIntentForPackage(pkg)?.let { startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                try {
+                    startForegroundService(
+                        Intent(this, LiveFxService::class.java)
+                            .setAction(LiveFxService.ACTION_START)
+                            .putExtra(LiveFxService.EXTRA_CODE, resultCode)
+                            .putExtra(LiveFxService.EXTRA_DATA, data)
+                    )
+                    intent.getStringExtra(EXTRA_LAUNCH)?.let { pkg ->
+                        runCatching {
+                            packageManager.getLaunchIntentForPackage(pkg)?.let { startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                        }
+                    }
+                } catch (e: Exception) {
+                    val msg = "Error: Could not start Live FX (${e.message ?: e.javaClass.simpleName})"
+                    LiveFx.status.value = msg
+                    Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
                 }
             } else {
                 Toast.makeText(this, "Live FX cancelled", Toast.LENGTH_SHORT).show()

@@ -149,27 +149,35 @@ class DspChain {
                 r = newMid - side * sideGain
             }
 
-            for (b in 0 until 10) {
-                val bl = eqL[b]
-                if (!bl.bypass) l = bl.process(l)
-                if (stereo) { val br = eqR[b]; if (!br.bypass) r = br.process(r) }
+            if (stereo) {
+                for (b in 0 until 10) {
+                    val bl = eqL[b]
+                    if (!bl.bypass) l = bl.process(l)
+                    val br = eqR[b]
+                    if (!br.bypass) r = br.process(r)
+                }
+                l *= gainLin * balL
+                r *= gainLin * balR
+            } else {
+                for (b in 0 until 10) {
+                    val bl = eqL[b]
+                    if (!bl.bypass) l = bl.process(l)
+                }
+                l *= gainLin
             }
 
-            l *= gainLin * balL
-            r *= gainLin * balR
-
             // Linked peak limiter (instant attack, smooth release).
-            val peak = max(abs(l), abs(r))
+            val peak = if (stereo) max(abs(l), abs(r)) else abs(l)
             limEnv = if (peak > limEnv) peak else limEnv * limRelease + peak * (1 - limRelease)
             if (limEnv > 0.97) {
                 val g = 0.97 / limEnv
-                l *= g; r *= g
+                l *= g
+                if (stereo) r *= g
             }
 
             buf[idx] = clamp(l)
             if (stereo) {
                 buf[idx + 1] = clamp(r)
-                // Any extra channels are left untouched.
             }
             idx += channels
         }

@@ -1,7 +1,13 @@
 package com.singcomfy.app.player
 
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Process
+import android.provider.MediaStore
+import android.provider.OpenableColumns
+import android.webkit.MimeTypeMap
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -15,42 +21,46 @@ import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
-import androidx.media3.exoplayer.hls.HlsMediaSource
-import androidx.media3.exoplayer.dash.DashMediaSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
-import androidx.media3.exoplayer.source.MediaSource
-import androidx.media3.exoplayer.source.MergingMediaSource
-import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import com.singcomfy.app.dsp.FxState
-import com.singcomfy.app.yt.Http
+import com.singcomfy.app.net.Http
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import java.io.File
+import java.util.UUID
 
 data class LocalItem(val uri: Uri, val title: String, val artist: String? = null, val isVideo: Boolean = false)
 
-/** A resolved online stream (e.g. from YouTube). */
-data class StreamItem(
-    val title: String,
-    val artist: String?,
-    val thumbnail: String?,
-    val videoUrl: String?,
-    val audioUrl: String?,
-    val muxedUrl: String?,
-    val hlsUrl: String?,
-    val dashUrl: String? = null,
-    val pageUrl: String? = null,
-)
-
 @UnstableApi
 object PlayerHolder {
+    sealed interface PendingLaunch {
+        data class ViewUri(val intent: Intent) : PendingLaunch
+    }
+
+    val processToken: String = UUID.randomUUID().toString()
+    val busy = MutableStateFlow<String?>(null)
+    val openPlayerEvent = MutableStateFlow(0L)
+    val errorEvent = MutableStateFlow<Pair<Long, String>?>(null)
+    @Volatile var activePendingLaunch: PendingLaunch? = null
+        private set
+
     private var player: ExoPlayer? = null
     private lateinit var appContext: Context
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val isPlayingFlow = MutableStateFlow(false)
+    private var loadJob: Job? = null
+    private var launchSeq = 0L
+    private var errorSeq = 0L
 
     /** A-B loop points in ms (null = not set). */
     val loopA = MutableStateFlow<Long?>(null)
@@ -81,22 +91,29 @@ object PlayerHolder {
             .setHandleAudioBecomingNoisy(true)
             .build()
         player = p
+        isPlayingFlow.value = p.isPlaying
 
         scope.launch {
             combine(FxState.params, FxState.liveRunning) { fx, live -> fx to live }.collect { (fx, live) ->
                 p.playbackParameters = PlaybackParameters(fx.tempo, if (live) 1f else fx.pitchRatio)
             }
         }
-        // A-B loop watcher
+        // On-demand A-B loop watcher: runs only while playing with a valid A < B range.
         scope.launch {
-            while (true) {
-                val a = loopA.value
-                val b = loopB.value
-                if (a != null && b != null && b > a && p.isPlaying && p.currentPosition >= b) p.seekTo(a)
-                delay(50)
-            }
+            combine(loopA, loopB, isPlayingFlow) { a, b, playing -> Triple(a, b, playing) }
+                .collectLatest { (a, b, playing) ->
+                    if (!playing || a == null || b == null || b <= a) return@collectLatest
+                    while (true) {
+                        if (p.isPlaying && p.currentPosition >= b) p.seekTo(a)
+                        delay(50)
+                    }
+                }
         }
         p.addListener(object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                isPlayingFlow.value = isPlaying
+            }
+
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 loopA.value = null; loopB.value = null
             }
@@ -106,12 +123,29 @@ object PlayerHolder {
 
     private fun httpFactory() = OkHttpDataSource.Factory(Http.client).setUserAgent(Http.USER_AGENT)
 
-    private fun dataSourceFactory() = DefaultDataSource.Factory(appContext, com.singcomfy.app.yt.YtDataSource.Factory(httpFactory()))
+    private fun dataSourceFactory() = DefaultDataSource.Factory(appContext, httpFactory())
 
     private fun meta(title: String, artist: String?, art: String? = null) = MediaMetadata.Builder()
         .setTitle(title).setArtist(artist).apply { art?.let { setArtworkUri(Uri.parse(it)) } }.build()
 
+    private fun cancelPendingLoadLocked() {
+        loadJob?.cancel()
+        loadJob = null
+        launchSeq++
+        activePendingLaunch = null
+        busy.value = null
+    }
+
+    fun cancelPendingLoad() {
+        cancelPendingLoadLocked()
+    }
+
     fun playLocal(context: Context, items: List<LocalItem>, start: Int) {
+        cancelPendingLoadLocked()
+        playLocalInternal(context, items, start)
+    }
+
+    private fun playLocalInternal(context: Context, items: List<LocalItem>, start: Int) {
         val p = get(context)
         val mediaItems = items.map {
             MediaItem.Builder().setUri(it.uri).setMediaId(it.uri.toString()).setMediaMetadata(meta(it.title, it.artist)).build()
@@ -122,6 +156,11 @@ object PlayerHolder {
     }
 
     fun playUrl(context: Context, url: String, title: String? = null) {
+        if (url.toHttpUrlOrNull()?.isHttps != true) {
+            errorEvent.value = ++errorSeq to "Only secure HTTPS links are supported"
+            return
+        }
+        cancelPendingLoadLocked()
         val p = get(context)
         val item = MediaItem.Builder().setUri(url).setMediaId(url)
             .setMediaMetadata(meta(title ?: Uri.parse(url).lastPathSegment ?: url, null)).build()
@@ -130,31 +169,139 @@ object PlayerHolder {
         p.play()
     }
 
-    fun playStream(context: Context, s: StreamItem) {
-        val p = get(context)
-        val id = s.pageUrl ?: s.title
-        val m = meta(s.title, s.artist, s.thumbnail)
-        val ds = dataSourceFactory()
-        fun item(url: String) = MediaItem.Builder().setUri(url).setMediaId(id).setMediaMetadata(m).build()
-        val source: MediaSource = when {
-            s.videoUrl != null && s.audioUrl != null -> MergingMediaSource(
-                true,
-                ProgressiveMediaSource.Factory(ds).createMediaSource(item(s.videoUrl)),
-                ProgressiveMediaSource.Factory(ds).createMediaSource(item(s.audioUrl)),
-            )
-            s.muxedUrl != null -> ProgressiveMediaSource.Factory(ds).createMediaSource(item(s.muxedUrl))
-            s.audioUrl != null -> ProgressiveMediaSource.Factory(ds).createMediaSource(item(s.audioUrl))
-            s.hlsUrl != null -> HlsMediaSource.Factory(ds).createMediaSource(item(s.hlsUrl))
-            s.dashUrl != null -> DashMediaSource.Factory(ds).createMediaSource(item(s.dashUrl))
-            else -> throw IllegalStateException("No playable stream found")
+    private fun isSupportedMediaMime(mime: String?): Boolean {
+        if (mime.isNullOrBlank()) return false
+        val normalized = mime.substringBefore(';').trim().lowercase()
+        if (normalized == "audio/*" || normalized == "video/*") return false
+        return normalized.startsWith("audio/") || normalized.startsWith("video/")
+    }
+
+    private fun isInAppPrivateDir(ctx: Context, file: File): Boolean {
+        val canonical = runCatching { file.canonicalPath }.getOrNull() ?: return true
+        val privateDirs = listOfNotNull(
+            ctx.applicationInfo?.dataDir?.let(::File),
+            ctx.filesDir,
+            ctx.cacheDir,
+            ctx.noBackupFilesDir,
+            ctx.codeCacheDir,
+        )
+        return privateDirs.any { dir ->
+            val dirPath = runCatching { dir.canonicalPath }.getOrNull() ?: return@any false
+            canonical == dirPath || canonical.startsWith(dirPath + File.separator)
         }
-        p.setMediaSource(source)
-        p.prepare()
-        p.play()
+    }
+
+    private fun isValidMediaStoreItem(ctx: Context, uri: Uri): Boolean {
+        if (uri.authority != MediaStore.AUTHORITY) return false
+        val segs = uri.pathSegments
+        if (segs.size != 4) return false
+        if (segs[1] != "audio" && segs[1] != "video") return false
+        if (segs[2] != "media") return false
+        if (segs[3].toLongOrNull() == null) return false
+        val vol = segs[0]
+        if (vol == MediaStore.VOLUME_INTERNAL || vol == MediaStore.VOLUME_EXTERNAL || vol == MediaStore.VOLUME_EXTERNAL_PRIMARY) {
+            return true
+        }
+        val externalVols = runCatching { MediaStore.getExternalVolumeNames(ctx) }.getOrDefault(emptySet())
+        return vol in externalVols
+    }
+
+    fun loadViewIntent(context: Context, intent: Intent) {
+        val appCtx = context.applicationContext
+        val uri = intent.data ?: return
+        val scheme = uri.scheme?.lowercase()
+        if (scheme != "content" && scheme != "file") {
+            errorEvent.value = ++errorSeq to "Unsupported media link"
+            return
+        }
+        if (scheme == "file") {
+            val rawPath = uri.path
+            if (rawPath.isNullOrBlank()) {
+                errorEvent.value = ++errorSeq to "Invalid media file path"
+                return
+            }
+            val file = File(rawPath)
+            if (isInAppPrivateDir(appCtx, file)) {
+                errorEvent.value = ++errorSeq to "Access denied for this file"
+                return
+            }
+            val ext = MimeTypeMap.getFileExtensionFromUrl(uri.toString()).lowercase()
+            val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext) ?: intent.type
+            if (!isSupportedMediaMime(mime)) {
+                errorEvent.value = ++errorSeq to "Unsupported media format"
+                return
+            }
+            cancelPendingLoadLocked()
+            val seq = ++launchSeq
+            activePendingLaunch = PendingLaunch.ViewUri(Intent(intent))
+            loadJob = scope.launch {
+                val ok = withContext(Dispatchers.IO) { file.isFile && file.canRead() }
+                if (seq != launchSeq) return@launch
+                activePendingLaunch = null
+                if (!ok) {
+                    errorEvent.value = ++errorSeq to "Couldn't open media file"
+                    return@launch
+                }
+                val name = file.name.ifBlank { "Media" }
+                playLocalInternal(appCtx, listOf(LocalItem(uri, name, isVideo = mime!!.startsWith("video/", true))), 0)
+                openPlayerEvent.value = openPlayerEvent.value + 1
+            }
+            return
+        }
+
+        // content:// URI
+        val authority = uri.authority
+        if (authority.isNullOrBlank() || authority.startsWith(appCtx.packageName)) {
+            errorEvent.value = ++errorSeq to "Permission denied for this media file"
+            return
+        }
+        val hasUriGrant = appCtx.checkUriPermission(
+            uri,
+            Process.myPid(),
+            Process.myUid(),
+            Intent.FLAG_GRANT_READ_URI_PERMISSION
+        ) == PackageManager.PERMISSION_GRANTED
+        val isMediaStoreItem = isValidMediaStoreItem(appCtx, uri)
+        if (!hasUriGrant && !isMediaStoreItem) {
+            errorEvent.value = ++errorSeq to "Permission denied for this media file"
+            return
+        }
+
+        cancelPendingLoadLocked()
+        val seq = ++launchSeq
+        activePendingLaunch = PendingLaunch.ViewUri(Intent(intent))
+        val intentType = intent.type
+        loadJob = scope.launch {
+            val resolved = withContext(Dispatchers.IO) {
+                val mime = runCatching { appCtx.contentResolver.getType(uri) }.getOrNull() ?: intentType
+                if (!isSupportedMediaMime(mime)) return@withContext null to "Unsupported media format"
+                val readable = runCatching {
+                    appCtx.contentResolver.openAssetFileDescriptor(uri, "r")?.use { true } ?: false
+                }.getOrDefault(false)
+                if (!readable) return@withContext null to "Couldn't open media file"
+                val name = runCatching {
+                    appCtx.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                        if (c.moveToFirst()) c.getString(0) else null
+                    }
+                }.getOrNull() ?: (uri.lastPathSegment?.substringAfterLast('/') ?: "Media")
+                LocalItem(uri, name, isVideo = mime!!.startsWith("video/", true)) to null
+            }
+            if (seq != launchSeq) return@launch
+            activePendingLaunch = null
+            val item = resolved.first
+            if (item == null) {
+                errorEvent.value = ++errorSeq to (resolved.second ?: "Couldn't open media file")
+                return@launch
+            }
+            playLocalInternal(appCtx, listOf(item), 0)
+            openPlayerEvent.value = openPlayerEvent.value + 1
+        }
     }
 
     fun release() {
+        cancelPendingLoadLocked()
         player?.release()
         player = null
+        isPlayingFlow.value = false
     }
 }

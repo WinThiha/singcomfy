@@ -47,9 +47,9 @@ Test a backup once: copy it to another folder, point `storeFile` at it, run `.\g
 ## How the build uses it
 
 `app/build.gradle.kts` reads `keystore.properties` from the project folder:
-- **File present:** release builds are signed with your key.
-- **File missing:** release builds are signed with a throwaway debug key. Fine for testing, but **never publish them**.
-- `.\gradlew assembleRelease -PsignWithDebug` forces the debug key on purpose (testing only).
+- **File present:** release builds are signed with your key (`SingComfy-<version>-release.apk`).
+- **File missing:** `assembleRelease` fails so you can't accidentally build an un-updatable release APK.
+- `.\gradlew assembleRelease -PsignWithDebug` forces the debug key on purpose for local testing only and writes `SingComfy-<version>-release-debugsigned.apk` (**never publish it**).
 
 ## Play Store note
 

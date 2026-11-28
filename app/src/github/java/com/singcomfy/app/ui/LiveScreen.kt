@@ -192,7 +192,8 @@ fun LiveScreen() {
             if (running) {
                 Text(
                     "Your key, vocal and EQ settings are applied to every app. " +
-                        (route?.let { "Output: ${it.label}." } ?: ""),
+                        (route?.let { "Output: ${it.label}." } ?: "") +
+                        if (route == OutputRoute.ALARM) " Raise your phone's Alarm volume if sound is too quiet." else "",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center
                 )
                 if (route != OutputRoute.MEDIA) {
@@ -281,7 +282,7 @@ fun LiveScreen() {
                 Text(
                     "Auto uses the Accessibility channel when \"SingComfy audio output\" is on, otherwise Alarm (which also plays on the phone speaker when headphones are connected). " +
                         "Media doesn't mute the original. Changes apply the next time Live FX starts.\n\n" +
-                        "Apps that block recording (Netflix, some music apps) can't be processed. Live mode adds about 0.1 to 0.2 s of delay; the built-in player (YouTube and Library tabs) has none.",
+                        "Apps that block recording (Netflix, some music apps) can't be processed. Live mode adds about 0.1 to 0.2 s of delay; the built-in Sing browser and Library tabs run directly on the media stream.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(Modifier.height(16.dp))
@@ -306,13 +307,22 @@ private fun AboutRow() {
         TextButton(enabled = !checking, onClick = {
             checking = true
             scope.launch {
-                val u = com.singcomfy.app.UpdateChecker.check(ctx, force = true)
-                checking = false
-                if (u == null) android.widget.Toast.makeText(ctx, "You have the latest version", android.widget.Toast.LENGTH_SHORT).show()
-                found = u
+                try {
+                    when (val res = com.singcomfy.app.UpdateChecker.check(ctx, force = true)) {
+                        is com.singcomfy.app.UpdateCheckResult.Available -> found = res.update
+                        com.singcomfy.app.UpdateCheckResult.UpToDate,
+                        com.singcomfy.app.UpdateCheckResult.Skipped,
+                        com.singcomfy.app.UpdateCheckResult.Throttled ->
+                            android.widget.Toast.makeText(ctx, "You have the latest version", android.widget.Toast.LENGTH_SHORT).show()
+                        is com.singcomfy.app.UpdateCheckResult.Failed ->
+                            android.widget.Toast.makeText(ctx, "Couldn't check for updates", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                } finally {
+                    checking = false
+                }
             }
         }) { Text(if (checking) "Checking…" else "Check for updates") }
-        TextButton(onClick = { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(repoUrl))) }) { Text("GitHub page") }
+        TextButton(onClick = { com.singcomfy.app.UpdateChecker.openExternalUrl(ctx, repoUrl) }) { Text("GitHub page") }
     }
     found?.let { u ->
         androidx.compose.material3.AlertDialog(
@@ -320,7 +330,7 @@ private fun AboutRow() {
             title = { Text("Update available: ${u.version}") },
             text = { Text(u.notes.ifBlank { "A new version is available on GitHub." }) },
             confirmButton = {
-                TextButton(onClick = { found = null; ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u.apkUrl ?: u.pageUrl))) }) { Text("Download") }
+                TextButton(onClick = { found = null; com.singcomfy.app.UpdateChecker.openExternalUrl(ctx, u.apkUrl ?: u.pageUrl) }) { Text("Download") }
             },
             dismissButton = { TextButton(onClick = { found = null }) { Text("Later") } }
         )

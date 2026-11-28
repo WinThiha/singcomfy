@@ -22,18 +22,18 @@ Also update `"softwareVersion"` in `docs/index.html` to the same versionName.
 ## Step 2: Build the signed release
 
 ```powershell
-.\gradlew assembleRelease
+.\gradlew.bat assembleGithubRelease
 ```
 
-The result is `app\build\outputs\apk\release\SingComfy-<version>-release.apk`.
+The result is `app\build\outputs\apk\github\release\SingComfy-<version>-github-release.apk` (for Google Play builds, run `.\gradlew.bat bundlePlayRelease`).
 
 **Check it's signed with your real key** (not the debug key):
 
 ```powershell
-& "$env:LOCALAPPDATA\Android\Sdk\build-tools\37.0.0\apksigner.bat" verify --print-certs app\build\outputs\apk\release\SingComfy-1.2.0-release.apk
+& "$env:LOCALAPPDATA\Android\Sdk\build-tools\37.0.0\apksigner.bat" verify --print-certs app\build\outputs\apk\github\release\SingComfy-1.2.0-github-release.apk
 ```
 
-The `SHA-256 digest` line must start with **`91d1c2775e2f870c`**. If it's different, `keystore.properties` is missing and the build used the debug key: see [guide 4](04-signing-key.md). Never publish a build with a different key, because existing users couldn't update. If your build-tools folder isn't `37.0.0`, check `%LOCALAPPDATA%\Android\Sdk\build-tools` for the number.
+The `SHA-256 digest` line must start with **`91d1c2775e2f870c`**. If `keystore.properties` is missing, `assembleRelease` now fails instead of silently signing with the debug key (pass `-PsignWithDebug` only if you intentionally want a local `SingComfy-<version>-release-debugsigned.apk` test build): see [guide 4](04-signing-key.md). Never publish a build with a different key, because existing users couldn't update. If your build-tools folder isn't `37.0.0`, check `%LOCALAPPDATA%\Android\Sdk\build-tools` for the number.
 
 ## Step 3: Test it
 
@@ -52,7 +52,7 @@ git push
 Copy the APK and rename the copy to exactly **`SingComfy.apk`**. Capital S and C, no version number.
 
 ```powershell
-Copy-Item app\build\outputs\apk\release\SingComfy-1.2.0-release.apk $HOME\.singfx\release\SingComfy.apk -Force
+Copy-Item app\build\outputs\apk\github\release\SingComfy-1.2.0-github-release.apk $HOME\.singfx\release\SingComfy.apk -Force
 ```
 
 ## Step 6: Create the release on GitHub

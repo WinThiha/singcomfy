@@ -1,6 +1,6 @@
 # SingComfy: every song, in your key
 
-Too high? Too low? SingComfy is a karaoke key changer for Android. It moves the key of **YouTube or any app on your phone** up or down to fit your voice, and it also removes vocals and tunes the EQ.
+Too high? Too low? SingComfy is a karaoke key changer for Android. Shift any song's key up or down (`±12` semitones), reduce lead vocals, loop sections (A–B), and dial in a 10-band EQ directly inside the built-in **Sing** browser, local **Library** player, or **Live FX** (`github` flavor).
 
 **[⬇ Download the latest APK](https://github.com/WinThiha/singcomfy/releases/latest/download/SingComfy.apk)** · [Website](https://winthiha.github.io/singcomfy/) · [Privacy policy](https://winthiha.github.io/singcomfy/privacy.html)
 
@@ -11,45 +11,46 @@ Too high? Too low? SingComfy is a karaoke key changer for Android. It moves the 
 </p>
 
 ## Features
-- **Live FX (home screen):** applies key change, vocal remover and EQ to audio from other apps (YouTube, YouTube Music, Chrome…). One tap on "Sing with YouTube" starts it and opens the app.
-- **Floating bubble:** quick controls on top of any app. It stays on screen and snaps to the nearest edge.
-- **Volume buttons:** while Live FX runs, they control the karaoke volume and the original sound stays muted.
-- **Key / pitch:** ±12 semitones in ½ steps, without changing speed.
-- **Vocal remover:** center-channel cancellation that keeps the bass.
-- **10-band EQ:** presets (Karaoke, Bass boost, Vocal boost…), output boost with a limiter, and balance.
-- **Built-in player:** local music and videos, YouTube search (via [NewPipe Extractor](https://github.com/TeamNewPipe/NewPipeExtractor)), a web browser, and direct media links. Includes speed control and an A–B loop.
-- **Updates itself:** checks GitHub Releases for new versions.
+- **Sing browser (home screen):** Opens `m.youtube.com` and other HTTPS music/karaoke sites with real-time Web Audio DSP — pitch shift (`AudioWorklet` WSOLA with automatic fallback), 160 Hz bass-preserving vocal remover, 10-band EQ, gain limiter, speed control, A–B loop, fullscreen key controls, song bookmarks, and per-video saved key memory. Plays directly on the normal media stream for clean Bluetooth A2DP stereo output with standard volume buttons.
+- **Library player:** Local audio and video playback backed by ExoPlayer + custom PCM `DspChain` (`±12` semitones, `Male −5` / `Female +5` quick presets, tempo control, vocal remover, EQ, and A–B loop), plus direct HTTPS media links.
+- **Live FX (`github` flavor only):** System-wide `AudioPlaybackCapture` + optional Accessibility channel & floating bubble to process external apps (official YouTube app, YouTube Music, Chrome…) when sideloaded.
+- **Self-update check (`github` flavor only):** Checks GitHub Releases for newer APK versions.
 
-## Install
+## Build flavors
+SingComfy builds from two product flavors:
+- **`play` (Google Play–safe):** Includes the Sing Web Audio browser and local Library (`READ_MEDIA_AUDIO` + system file picker for videos). Excludes Live FX (`AccessibilityService` / `MediaProjection` / `RECORD_AUDIO`), broad `READ_MEDIA_VIDEO`, and GitHub self-update checks.
+- **`github` (Full sideload edition):** Adds the **Live FX** tab (with `AccessibilityService` audio routing and floating overlay), broad local video library access, and GitHub release update checks.
+
+## Install (`github` APK)
 1. Download [`SingComfy.apk`](https://github.com/WinThiha/singcomfy/releases/latest/download/SingComfy.apk) on your Android phone (Android 10+).
-2. Open it and allow "install unknown apps" if asked. If Play Protect warns about an unrecognized app, choose **Install anyway**.
-3. In SingComfy, finish the setup card: allow the floating bubble, and turn on **Accessibility → SingComfy audio output**. That setting gives SingComfy its own audio channel and lets it use the volume buttons; it never reads your screen.
-   - If the switch is greyed out ("Restricted setting"), open **Settings → Apps → SingComfy → ⋮ → Allow restricted settings** first. Android does this for apps installed from a download.
-
-## How Live FX works
-Android's [playback capture API](https://developer.android.com/media/platform/av-capture) delivers other apps' audio to SingComfy. SingComfy mutes the original media stream, runs the audio through the effects (Sonic pitch shift → vocal remover → biquad EQ → limiter), and plays the result on its own stream. With the accessibility service on, it uses the accessibility stream, which routes like normal media to the speaker, headphones or Bluetooth. Without it, SingComfy falls back to the alarm stream. If the app is killed while Live FX is on, the next launch restores the media volume.
-
-Limits: apps that opt out of capture (Netflix, some music apps) can't be processed, and Live mode adds about 0.1–0.2 s of latency.
+2. Open it and allow "install unknown apps" if asked.
+3. For **Sing** and **Library**, no special permissions beyond media access are needed — Bluetooth speakers work out of the box.
+4. For **Live FX** over external apps: finish the setup card to allow the floating bubble and enable **Accessibility → SingComfy audio output** (never reads your screen; only creates an independent audio channel and captures volume buttons).
+   - If the switch is greyed out ("Restricted setting"), open **Settings → Apps → SingComfy → ⋮ → Allow restricted settings** first.
 
 ## Build
-Requires JDK 17+ and the Android SDK (compileSdk 36).
+Requires JDK 17+ and the Android SDK (`compileSdk 36`, `targetSdk 36`).
 ```
-./gradlew assembleDebug                       # debug build
-./gradlew assembleRelease                     # release build, signed if keystore.properties exists
+./gradlew assemblePlayDebug assembleGithubDebug     # debug APKs for both flavors
+./gradlew assemblePlayRelease assembleGithubRelease # signed release APKs (requires keystore.properties)
+./gradlew bundlePlayRelease                         # signed Play Store AAB (requires keystore.properties)
+./gradlew assemblePlayRelease -PsignWithDebug       # local debug-signed release APK (-release-debugsigned.apk)
 ```
-Release signing reads `keystore.properties` (git-ignored) with `storeFile`, `storePassword`, `keyAlias` and `keyPassword`. Without it, release builds use the debug key.
+Release signing reads `keystore.properties` (git-ignored) with `storeFile`, `storePassword`, `keyAlias` and `keyPassword`. Release builds fail if `keystore.properties` is missing unless `-PsignWithDebug` is passed for local testing.
 
 ### Code map
-| Folder | What's in it |
+| Folder / File | What's in it |
 |---|---|
-| `dsp/` | `FxState` (persisted settings), `DspChain` (vocal remover, biquad EQ, gain, limiter) |
-| `player/` | ExoPlayer setup, `FxAudioProcessor`, background `PlaybackService` |
-| `live/` | `LiveFxService` (capture → pitch → DSP → output), floating `OverlayController`, `VolumeA11yService`, quick-settings tile |
-| `yt/` | NewPipe Extractor wiring, chunked googlevideo data source |
-| `ui/` | Jetpack Compose screens |
+| `main/.../dsp/` | `FxState` (global persisted settings), `DspChain` (PCM vocal remover, biquad EQ, limiter), `SongMemoryStore` (per-song saved key + bookmarks) |
+| `main/.../assets/` | `web_dsp_worklet.js` (`AudioWorkletProcessor` WSOLA pitch shifter), `web_dsp_bridge.js` (Web Audio DSP graph, A–B loop, SPA telemetry) |
+| `main/.../player/` | ExoPlayer setup, `FxAudioProcessor`, background `PlaybackService` |
+| `main/.../ui/` | Jetpack Compose screens (`WebScreen`, `LibraryScreen`, `PlayerScreen`, `FxControls`) |
+| `main/.../net/` | Shared HTTPS-only `OkHttpClient` |
+| `play/` | `FlavorFeature.kt` (Play-safe no-op stubs for Live FX & self-updates) |
+| `github/.../live/` | `LiveFxService`, `OverlayController`, `VolumeA11yService`, `LiveTileService` (`github` flavor only) |
 
 ## Maintaining
-Step-by-step guides for building, releasing, the signing key, the website and Google, and fixing common problems: see [`guides/`](guides/README.md).
+Step-by-step guides for building, releasing, the signing key, Play Store submission, and troubleshooting: see [`guides/`](guides/README.md).
 
 ## License
-[GPL-3.0](LICENSE). SingComfy uses NewPipe Extractor, which is GPL-3.0.
+[GPL-3.0](LICENSE).

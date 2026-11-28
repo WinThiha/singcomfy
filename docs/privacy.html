@@ -23,7 +23,7 @@
 <div class="wrap">
   <p><a href="./">← SingComfy</a></p>
   <h1>Privacy policy</h1>
-  <p class="muted">SingComfy for Android · Last updated: November 8, 2026</p>
+  <p class="muted">SingComfy for Android · Last updated: November 28, 2026</p>
 
   <p>SingComfy is a free, open-source karaoke app. <b>It does not collect, store or share any personal data.</b> It has no accounts, no ads, no analytics and no tracking. All audio processing happens on your phone.</p>
 
@@ -33,23 +33,22 @@
   <h2>Permissions and why they're needed</h2>
   <table>
     <tr><th>Permission</th><th>Used for</th></tr>
-    <tr><td>Record audio / screen capture</td><td>Required by Android for Live FX to process other apps' audio. Your microphone is never used.</td></tr>
-    <tr><td>Music and video access</td><td>Shows songs and videos stored on your phone in the Library tab.</td></tr>
-    <tr><td>Display over other apps</td><td>The floating bubble with the key and EQ controls.</td></tr>
-    <tr><td>Accessibility service ("SingComfy audio output", optional)</td><td>Gives SingComfy its own audio channel, so the original sound is muted while you hear the processed version. While Live FX is on, it also turns the volume buttons into karaoke volume buttons. It only reacts to the volume up/down buttons, does not read screen content or what you type, and collects nothing.</td></tr>
-    <tr><td>Notifications</td><td>The "Live FX is on" and media playback notifications.</td></tr>
-    <tr><td>Internet</td><td>YouTube search and playback in the YouTube tab, the built-in web browser, and checking GitHub for app updates.</td></tr>
+    <tr><td>Record audio / screen capture <i>(GitHub build only)</i></td><td>Required by Android for Live FX to process other apps' audio. Your microphone is never used.</td></tr>
+    <tr><td>Music and video access</td><td>Shows audio files in Library (plus optional video access in the GitHub build).</td></tr>
+    <tr><td>Display over other apps <i>(GitHub build only)</i></td><td>The floating bubble with the key and EQ controls.</td></tr>
+    <tr><td>Accessibility service ("SingComfy audio output", optional, <i>GitHub build only</i>)</td><td>Gives SingComfy its own audio channel, so the original sound is muted while you hear the processed version. While Live FX is on, it also turns the volume buttons into karaoke volume buttons. It only reacts to the volume up/down buttons, does not read screen content or what you type, and collects nothing.</td></tr>
+    <tr><td>Notifications</td><td>The "Live FX is on" (GitHub build) and media playback notifications.</td></tr>
+    <tr><td>Internet</td><td>The built-in Sing web browser, streaming direct HTTPS media links, and (in the GitHub build) checking GitHub for app updates.</td></tr>
   </table>
 
   <h2>Network connections</h2>
   <ul>
-    <li><b>YouTube:</b> When you use the YouTube tab, the app connects to YouTube to search and stream videos, like a web browser would. YouTube's own privacy policy applies to those requests.</li>
-    <li><b>Websites:</b> The Web tab is a normal browser. Sites you visit may set cookies, as in any browser.</li>
-    <li><b>Update check:</b> At most a few times a day, SingComfy asks the GitHub API (api.github.com) whether a newer version exists. No personal information is sent.</li>
+    <li><b>Sing browser &amp; websites:</b> The Sing tab is an HTTPS-only web browser (defaulting to m.youtube.com). Sites you visit handle their own requests and may store cookies on your device, as in any browser.</li>
+    <li><b>Update check (GitHub build only):</b> SingComfy automatically checks the GitHub API (api.github.com) at most once every 6 hours, plus whenever you manually tap <b>Check for updates</b>. No personal information is sent.</li>
   </ul>
 
   <h2>Data stored on your phone</h2>
-  <p>Your effect settings (key, EQ, vocal remover, volume) are saved in the app's private storage on your phone so they persist between sessions. Uninstalling the app deletes them.</p>
+  <p>Your effect settings (key, EQ, vocal remover, volume), per-song saved keys, and web song bookmarks are saved only in the app's private storage on your phone (with cloud backup disabled) so they persist between sessions. Uninstalling the app deletes them.</p>
 
   <h2>Children</h2>
   <p>SingComfy collects no data from anyone, including children.</p>

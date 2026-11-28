@@ -1,37 +1,40 @@
-# 7. Play Store, later
+# 7. Play Store guide
 
-SingComfy isn't on Google Play yet. This is what it will take, so you can plan.
+SingComfy now separates the **Play Store (`play`)** and **GitHub (`github`)** builds using Gradle product flavors so Play policy requirements stay clean by construction.
 
 ## Account
 
 1. Create a developer account at https://play.google.com/console ($25 one-time).
 2. Verify your identity. New **personal** accounts must run a **closed test with at least 12 testers for 14 days** before going public. Organization accounts skip this, but need a D-U-N-S number.
 
-## Changes the app needs first
+## What the `play` flavor already handles
 
-| Problem | Why Play would reject it | What to do |
-|---|---|---|
-| **YouTube tab** (NewPipe) | Play bans apps that download or stream YouTube outside YouTube's official player | Remove the YouTube tab from the Play version. Keep it in the GitHub version. Live FX with the real YouTube app is fine |
-| **Accessibility service** | Play requires a declaration and only allows it for clearly explained uses | Fill in the Accessibility declaration in Play Console, plus a short video showing the volume-button feature. Explain it only handles volume keys and the audio channel |
-| **Update checker** | Play apps must update through Play | Turn off `UpdateChecker` in the Play version |
-| **Screen capture** | Allowed, but needs a clear purpose | Describe it as "audio playback capture for karaoke effects" in the listing and the Data safety form |
-
-The cleanest way is two **build flavors**: `github` (everything) and `play` (no YouTube tab, no update checker), built from the same code.
+| Area | How `play` satisfies Google Play policy |
+|---|---|
+| **No YouTube extraction** | Removed `NewPipeExtractor` and the YouTube extractor tab completely. The **Sing** tab renders real mobile web (`m.youtube.com`, etc.) in `WebView` and processes audio cleanly in-page via Web Audio (`AudioWorklet` / WSOLA + EQ + vocal remover) directly on `STREAM_MUSIC`. |
+| **Background WebView pause** | `MainActivity.onPause()` pauses all active WebView `<video>` / `<audio>` elements and `WebView.onPause()` so mobile YouTube never plays audio in the background or when the screen locks. |
+| **No `AccessibilityService`** | `VolumeA11yService` and `BIND_ACCESSIBILITY_SERVICE` live exclusively in the `github` flavor source set (`app/src/github/`). |
+| **No `MediaProjection` / `RECORD_AUDIO`** | System-wide capture (`LiveFxService`, `RECORD_AUDIO`, `SYSTEM_ALERT_WINDOW`, `FOREGROUND_SERVICE_MEDIA_PROJECTION`) lives only in `github`. |
+| **Photo & Video Permissions** | `play` omits `READ_MEDIA_VIDEO` and uses Android's system file picker (`OpenDocument`) when picking local video files, keeping only `READ_MEDIA_AUDIO` for scanning your music library. |
+| **Updates & Target SDK** | `UpdateChecker` lives only in `github`, and `targetSdk` is set to `36` (Android 16). |
 
 ## Upload
 
-- Play needs an **AAB** file, not an APK: `.\gradlew bundlePlayRelease` (after adding flavors) or `.\gradlew bundleRelease`.
-- Turn on **Play App Signing** and upload with your existing key ([guide 4](04-signing-key.md)). Google then keeps a safe copy.
-- The app ID `com.singcomfy.app` can stay the same. If the Play version is signed by Google's key, Play and GitHub installs can't update each other, so users pick one.
+- Build the signed Android App Bundle for Play Console:
+  ```powershell
+  .\gradlew.bat bundlePlayRelease
+  ```
+- Output: `app/build/outputs/bundle/playRelease/app-play-release.aab`
+- Turn on **Play App Signing** in Play Console and upload signed with your existing release key ([guide 4](04-signing-key.md)).
+- Both `play` and `github` keep `com.singcomfy.app`; if Google re-signs Play installs, Play and GitHub builds cannot upgrade over each other.
 
 ## Store listing checklist
 
-- [ ] App name: SingComfy. Short description (80 characters), e.g. "Change the key of any song. Karaoke key changer, vocal remover and EQ."
-- [ ] Full description (reuse the website text)
-- [ ] Icon 512×512, feature graphic 1024×500, at least 2 phone screenshots
-- [ ] Privacy policy URL: https://winthiha.github.io/singcomfy/privacy.html
-- [ ] Data safety form: no data collected, no data shared
+- [ ] App name: SingComfy. Short description (80 chars), e.g. `"Change song keys live. Karaoke key changer, vocal remover and EQ."`
+- [ ] Full description (mention real-time Web Audio karaoke browser + local file player; do not claim Spotify DRM support or YouTube downloading)
+- [ ] Icon 512×512, feature graphic 1024×500, at least 2 phone screenshots (use `play` screenshots without the Live FX tab)
+- [ ] Privacy policy URL: `https://winthiha.github.io/singcomfy/privacy.html`
+- [ ] Data safety form: no data collected, no data shared (all settings, key memories, and bookmarks stay in private on-device storage with cloud backup disabled)
 - [ ] Content rating questionnaire
-- [ ] Accessibility declaration (see above)
-
-Ask Claude to do the flavor split when you're ready. It's about an hour of work.
+- [ ] Foreground service declaration: declare `mediaPlayback` (`PlaybackService`) for local background music playback in **Library**
+- [ ] Verify `playRelease` manually on an Android 16 device + Bluetooth speaker (confirm `m.youtube.com` audio pitch-shifts cleanly, pauses when pressing Home / locking the screen, and `Open file` loads local video cleanly)

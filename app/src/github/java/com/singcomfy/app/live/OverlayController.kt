@@ -109,8 +109,8 @@ class OverlayController(private val context: Context) {
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    fun show() {
-        if (isShowing) return
+    fun show(): Boolean {
+        if (isShowing) return true
         val frame = root ?: DragFrame(context).also { f ->
             val cv = ComposeView(context).apply {
                 setContent { SingTheme { OverlayContent() } }
@@ -125,9 +125,15 @@ class OverlayController(private val context: Context) {
             f.setViewTreeViewModelStoreOwner(owner)
             root = f
         }
-        wm.addView(frame, params)
+        try {
+            wm.addView(frame, params)
+        } catch (e: Exception) {
+            android.util.Log.w("Overlay", "addView failed", e)
+            return false
+        }
         isShowing = true
         if (!callbacksRegistered) { context.registerComponentCallbacks(configCallbacks); callbacksRegistered = true }
+        return true
     }
 
     private var callbacksRegistered = false

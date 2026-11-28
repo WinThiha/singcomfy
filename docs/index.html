@@ -29,7 +29,7 @@
  "operatingSystem": "Android 10+",
  "applicationCategory": "MultimediaApplication",
  "applicationSubCategory": "Karaoke",
- "softwareVersion": "1.1.0",
+ "softwareVersion": "1.2.0",
  "url": "https://winthiha.github.io/singcomfy/",
  "downloadUrl": "https://github.com/WinThiha/singcomfy/releases/latest/download/SingComfy.apk",
  "screenshot": [
@@ -136,8 +136,10 @@
   .btn.ghost { background: transparent; color: var(--text); border: 1px solid var(--border); }
   .btns { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
   .small { color: var(--muted); font-size: .9rem; margin-top: 12px; }
-  .shots { display: flex; gap: 16px; justify-content: center; margin: 40px 0; overflow-x: auto; padding-bottom: 8px; }
-  .shots img { width: 220px; max-width: 30vw; min-width: 160px; border-radius: 22px; border: 1px solid var(--border); }
+  .shots { display: flex; gap: 16px; justify-content: flex-start; margin: 40px 0; overflow-x: auto; padding-bottom: 8px; }
+  .shots img { width: 220px; max-width: 30vw; min-width: 160px; border-radius: 22px; border: 1px solid var(--border); flex-shrink: 0; }
+  .shots img:first-child { margin-left: auto; }
+  .shots img:last-child { margin-right: auto; }
   h2 { font-size: 1.6rem; margin: 48px 0 16px; }
   .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
   .card { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 18px; }
@@ -181,7 +183,7 @@
     <div class="card"><b>Floating controls</b><p>A bubble floats over the app you're singing with. Tap it for key, vocal remover, EQ and volume.</p></div>
     <div class="card"><b>Vocal remover</b><p>Reduces the lead vocal on most studio tracks so you can sing over the music.</p></div>
     <div class="card"><b>10-band EQ</b><p>Presets for karaoke, bass boost, vocal boost and more, plus an output boost with a limiter.</p></div>
-    <div class="card"><b>Built-in player</b><p>Plays songs and videos from your phone, YouTube search, any web page, and direct media links. Includes speed control and an A–B loop.</p></div>
+    <div class="card"><b>Sing browser &amp; local Library</b><p>Play m.youtube.com, music websites, direct HTTPS media links, or local songs and videos with real-time pitch shift, vocal remover, 10-band EQ, speed control, A–B loop, and saved song keys — works over Bluetooth speakers with no special permissions.</p></div>
     <div class="card"><b>Volume buttons just work</b><p>While Live FX is on, your phone's volume buttons control the karaoke volume.</p></div>
   </div>
 
