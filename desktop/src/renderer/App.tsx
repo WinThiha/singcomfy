@@ -1,0 +1,769 @@
+import React, { useCallback, useEffect, useRef, useState } from 'react'
+import { DEFAULT_FX } from '@shared/constants'
+import { extractBookmarkIdentity } from '@shared/songKey'
+import type {
+  AbLoop,
+  AppStateSnapshot,
+  AppTab,
+  DockTab,
+  LocalTrack,
+  QueueItem,
+} from '@shared/types'
+import { LocalAudioEngine, type LocalDspMode } from './audio/localAudioEngine'
+import { Icon } from './components/Icons'
+import { LibraryView } from './components/LibraryView'
+import { NavRail } from './components/NavRail'
+import { QueueView } from './components/QueueView'
+import { SettingsView } from './components/SettingsView'
+import { SingStageHost } from './components/SingStageHost'
+import { SongbookView } from './components/SongbookView'
+import { fmtSemis, SoundStudioDock } from './components/SoundStudioDock'
+import { TopChrome } from './components/TopChrome'
+
+const INITIAL_STATE: AppStateSnapshot = {
+  fx: { ...DEFAULT_FX, eqGains: [...DEFAULT_FX.eqGains] },
+  liveRunning: false,
+  activeTarget: { kind: 'web', key: null },
+  bookmarks: [],
+  memories: {},
+  queue: [],
+  settings: {
+    outputDeviceId: '',
+    outputDeviceLabel: 'System Default Output',
+    globalHotkeysEnabled: true,
+    watchedFolders: [],
+    dockOpen: true,
+    customEqPresets: [],
+  },
+  browser: {
+    url: 'https://www.youtube.com',
+    title: 'YouTube',
+    canGoBack: false,
+    canGoForward: false,
+    isLoading: false,
+    hasMedia: false,
+    playing: false,
+    currentTime: 0,
+    duration: 0,
+    dspMode: 'idle',
+    isFullscreen: false,
+    videoKey: null,
+    restoredHint: null,
+    crashed: false,
+  },
+  loop: { a: null, b: null },
+  localTracks: [],
+  localPlayRequest: null,
+  webOpenRequest: null,
+  lastToast: null,
+}
+
+export function App(): React.ReactElement {
+  const [appState, setAppState] = useState<AppStateSnapshot>(INITIAL_STATE)
+  const [activeTab, setActiveTab] = useState<AppTab>('sing')
+  const [dockTab, setDockTab] = useState<DockTab>('fx')
+
+  // Local player state (owned by permanently-mounted LibraryView video host + LocalAudioEngine)
+  const [activeLocalTrack, setActiveLocalTrack] = useState<LocalTrack | null>(null)
+  const [directStreamTitle, setDirectStreamTitle] = useState<string | null>(null)
+  const [localPlaying, setLocalPlaying] = useState(false)
+  const [localHasVideo, setLocalHasVideo] = useState(false)
+  const [localTime, setLocalTime] = useState(0)
+  const [localDuration, setLocalDuration] = useState(0)
+  const [localLoop, setLocalLoop] = useState<AbLoop>({ a: null, b: null })
+  const [localDspMode, setLocalDspMode] = useState<LocalDspMode>('idle')
+  const [statusToast, setStatusToast] = useState<{
+    message: string
+    tone?: 'info' | 'warning' | 'error'
+  } | null>(null)
+
+  const mediaElRef = useRef<HTMLVideoElement | null>(null)
+  const videoHostRef = useRef<HTMLDivElement | null>(null)
+  const localEngineRef = useRef<LocalAudioEngine | null>(null)
+  const lastPlaySeqRef = useRef<number>(0)
+  const lastWebOpenSeqRef = useRef<number>(0)
+  const playGenRef = useRef<number>(0)
+  const lastToastIdRef = useRef<number>(0)
+  const toastTimerRef = useRef<number | null>(null)
+  const localLoopRef = useRef<AbLoop>({ a: null, b: null })
+  const activeLocalTrackRef = useRef<LocalTrack | null>(null)
+  const localPlayingRef = useRef<boolean>(false)
+  const prevTargetKindRef = useRef<'web' | 'local'>('web')
+
+  localLoopRef.current = localLoop
+  activeLocalTrackRef.current = activeLocalTrack
+  localPlayingRef.current = localPlaying
+
+  const showInlineToast = useCallback(
+    (message: string, tone: 'info' | 'warning' | 'error' = 'info'): void => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current)
+      }
+      setStatusToast({ message, tone })
+      toastTimerRef.current = window.setTimeout(() => {
+        setStatusToast(null)
+        toastTimerRef.current = null
+      }, 4200)
+    },
+    []
+  )
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current)
+    }
+  }, [])
+
+  // Hydrate and subscribe to main process state + lightweight telemetry-only ticks
+  useEffect(() => {
+    let mounted = true
+    void window.singcomfy.getState().then((snapshot) => {
+      if (mounted) setAppState(snapshot)
+    })
+    const unsubState = window.singcomfy.onStateChanged((snapshot) => {
+      if (mounted) setAppState(snapshot)
+    })
+    const unsubTelemetry = window.singcomfy.onTelemetryChanged((update) => {
+      if (!mounted) return
+      setAppState((prev) => ({
+        ...prev,
+        browser: update.browser,
+        loop: update.loop,
+      }))
+    })
+    return () => {
+      mounted = false
+      unsubState()
+      unsubTelemetry()
+    }
+  }, [])
+
+  // Key toast timer strictly by lastToast.id
+  const incomingToastId = appState.lastToast?.id ?? 0
+  useEffect(() => {
+    const t = appState.lastToast
+    if (!t || t.id <= lastToastIdRef.current) return
+    lastToastIdRef.current = t.id
+    showInlineToast(t.message, t.tone ?? 'info')
+  }, [incomingToastId, showInlineToast])
+
+  // Mount one permanent <video> inside the always-mounted LibraryView host (never detached!)
+  useEffect(() => {
+    const host = videoHostRef.current
+    if (!host) return
+
+    const el = document.createElement('video')
+    el.playsInline = true
+    el.style.width = '100%'
+    el.style.maxHeight = '300px'
+    el.style.display = 'block'
+    el.style.background = '#000'
+    host.appendChild(el)
+    mediaElRef.current = el
+
+    const engine = new LocalAudioEngine(
+      el,
+      (mode) => setLocalDspMode(mode),
+      (errMessage) => {
+        setLocalPlaying(false)
+        void window.singcomfy.window.setKeepAwake(false)
+        showInlineToast(errMessage, 'error')
+      },
+      (warningMessage) => {
+        showInlineToast(warningMessage, 'warning')
+      }
+    )
+    localEngineRef.current = engine
+
+    const syncVideoFlag = (): void => {
+      setLocalHasVideo(el.videoWidth > 0 && el.videoHeight > 0)
+    }
+    const onPlay = (): void => {
+      setLocalPlaying(true)
+      void engine.resume()
+      void window.singcomfy.window.setKeepAwake(true)
+    }
+    const onStop = (): void => {
+      if (engine.isRecovering()) return
+      setLocalPlaying(false)
+      void window.singcomfy.window.setKeepAwake(false)
+    }
+    const onTime = (): void => setLocalTime(el.currentTime || 0)
+    const onMeta = (): void => {
+      setLocalDuration(Number.isFinite(el.duration) ? el.duration : 0)
+      syncVideoFlag()
+    }
+    const onEmptied = (): void => {
+      if (engine.isRecovering()) return
+      setLocalHasVideo(false)
+      setLocalPlaying(false)
+      void window.singcomfy.window.setKeepAwake(false)
+    }
+
+    el.addEventListener('play', onPlay)
+    el.addEventListener('playing', onPlay)
+    el.addEventListener('pause', onStop)
+    el.addEventListener('ended', onStop)
+    el.addEventListener('emptied', onEmptied)
+    el.addEventListener('timeupdate', onTime)
+    el.addEventListener('loadedmetadata', onMeta)
+    el.addEventListener('durationchange', onMeta)
+    el.addEventListener('resize', syncVideoFlag)
+
+    const onBeforeUnload = (): void => {
+      void window.singcomfy.window.setKeepAwake(false)
+    }
+    window.addEventListener('beforeunload', onBeforeUnload)
+
+    return () => {
+      window.removeEventListener('beforeunload', onBeforeUnload)
+      el.removeEventListener('play', onPlay)
+      el.removeEventListener('playing', onPlay)
+      el.removeEventListener('pause', onStop)
+      el.removeEventListener('ended', onStop)
+      el.removeEventListener('emptied', onEmptied)
+      el.removeEventListener('timeupdate', onTime)
+      el.removeEventListener('loadedmetadata', onMeta)
+      el.removeEventListener('durationchange', onMeta)
+      el.removeEventListener('resize', syncVideoFlag)
+      engine.destroy()
+      el.pause()
+      el.removeAttribute('src')
+      el.load()
+      el.remove()
+      mediaElRef.current = null
+      localEngineRef.current = null
+      void window.singcomfy.window.setKeepAwake(false)
+    }
+  }, [showInlineToast])
+
+  // Sync FxParams into LocalAudioEngine
+  useEffect(() => {
+    localEngineRef.current?.applyFx(appState.fx, appState.liveRunning)
+  }, [appState.fx, appState.liveRunning])
+
+  // Apply selected audio output device to LocalAudioEngine safely
+  useEffect(() => {
+    let cancelled = false
+    const deviceId = appState.settings.outputDeviceId
+    void localEngineRef.current
+      ?.setOutputDevice(deviceId)
+      .then((ok) => {
+        if (!cancelled && ok === false) {
+          showInlineToast(
+            deviceId
+              ? 'Audio output device unavailable; using system default'
+              : 'Could not switch back to system default output',
+            'warning'
+          )
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          showInlineToast('Could not switch audio output device', 'warning')
+        }
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [appState.settings.outputDeviceId, showInlineToast])
+
+  useEffect(() => {
+    localEngineRef.current?.setLoop(localLoop.a, localLoop.b)
+  }, [localLoop])
+
+  const pauseLocalPlayback = useCallback((): void => {
+    playGenRef.current += 1
+    localEngineRef.current?.pause()
+    setLocalPlaying(false)
+    void window.singcomfy.window.setKeepAwake(false)
+  }, [])
+
+  // If main hands active playback target back to web (e.g. user pressed Play inside Sing Browser),
+  // immediately cancel any pending slow local stream load or recovery resume.
+  useEffect(() => {
+    const prev = prevTargetKindRef.current
+    prevTargetKindRef.current = appState.activeTarget.kind
+    if (prev === 'local' && appState.activeTarget.kind === 'web') {
+      pauseLocalPlayback()
+    }
+  }, [appState.activeTarget.kind, pauseLocalPlayback])
+
+  const startLocalTrack = useCallback(
+    async (track: LocalTrack): Promise<void> => {
+      const gen = ++playGenRef.current
+      await window.singcomfy.songbook.activateLocalTrack(track.id)
+      if (gen !== playGenRef.current) return
+
+      setActiveLocalTrack(track)
+      setDirectStreamTitle(null)
+      setLocalHasVideo(track.isVideo)
+      setLocalLoop({ a: null, b: null })
+      setActiveTab('library')
+
+      const engine = localEngineRef.current
+      if (!engine) return
+      engine.loadSource(track.mediaUrl, false)
+      void engine.play().catch((err: unknown) => {
+        if (gen !== playGenRef.current) return
+        const msg = err instanceof Error ? err.message : 'Unable to start local playback'
+        showInlineToast(msg, 'error')
+      })
+    },
+    [showInlineToast]
+  )
+
+  const startDirectStream = useCallback(
+    async (url: string, title?: string): Promise<void> => {
+      const gen = ++playGenRef.current
+      await window.singcomfy.songbook.activateLocalTrack(null)
+      if (gen !== playGenRef.current) return
+
+      setActiveLocalTrack(null)
+      setDirectStreamTitle(title ?? url)
+      setLocalHasVideo(false)
+      setLocalLoop({ a: null, b: null })
+      setActiveTab('library')
+
+      const engine = localEngineRef.current
+      if (!engine) return
+      const isHls = /\.m3u8(\?|$)/i.test(url)
+      engine.loadSource(url, isHls)
+      void engine.play().catch((err: unknown) => {
+        if (gen !== playGenRef.current) return
+        const msg = err instanceof Error ? err.message : 'Unable to start stream playback'
+        showInlineToast(msg, 'error')
+      })
+    },
+    [showInlineToast]
+  )
+
+  // Consume local play requests from main process
+  useEffect(() => {
+    const req = appState.localPlayRequest
+    if (!req || req.seq <= lastPlaySeqRef.current) return
+    lastPlaySeqRef.current = req.seq
+    void window.singcomfy.library.consumePlayRequest(req.seq)
+    if (req.track) {
+      void startLocalTrack(req.track)
+    } else if (req.directUrl) {
+      void startDirectStream(req.directUrl, req.title)
+    }
+  }, [appState.localPlayRequest, startLocalTrack, startDirectStream])
+
+  // Explicit web-open request from main (Queue playItem/playNext or Library non-direct HTTPS link)
+  useEffect(() => {
+    const req = appState.webOpenRequest
+    if (!req || req.seq <= lastWebOpenSeqRef.current) return
+    lastWebOpenSeqRef.current = req.seq
+    pauseLocalPlayback()
+    setActiveTab('sing')
+  }, [appState.webOpenRequest, pauseLocalPlayback])
+
+  // In-app keyboard shortcuts (when Studio DOM has focus)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent): void => {
+      const target = e.target as HTMLElement | null
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey) return
+
+      if (e.code === 'BracketRight') {
+        e.preventDefault()
+        void window.singcomfy.fx.stepPitch(e.shiftKey ? 0.5 : 1)
+      } else if (e.code === 'BracketLeft') {
+        e.preventDefault()
+        void window.singcomfy.fx.stepPitch(e.shiftKey ? -0.5 : -1)
+      } else if (e.key === '0') {
+        e.preventDefault()
+        void window.singcomfy.fx.update({ pitchSemitones: 0 })
+      } else if (e.key.toLowerCase() === 'v') {
+        e.preventDefault()
+        void window.singcomfy.fx.update({ vocalRemoval: appState.fx.vocalRemoval > 0.05 ? 0 : 0.85 })
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [appState.fx.vocalRemoval])
+
+  // Always derive active transport & FX target from main's authoritative activeTarget!
+  const isLocalContext = appState.activeTarget.kind === 'local'
+  const activeLoop = isLocalContext ? localLoop : appState.loop
+  const activeHasMedia = isLocalContext
+    ? activeLocalTrack !== null || directStreamTitle !== null
+    : appState.browser.hasMedia
+
+  const handleSetLoopA = useCallback((): void => {
+    if (isLocalContext) {
+      const cur = mediaElRef.current?.currentTime ?? 0
+      setLocalLoop({ a: cur, b: null })
+    } else {
+      void window.singcomfy.browser.setLoopA()
+    }
+  }, [isLocalContext])
+
+  const handleSetLoopB = useCallback((): void => {
+    if (isLocalContext) {
+      const cur = mediaElRef.current?.currentTime ?? 0
+      const a = localLoopRef.current.a
+      if (a !== null && cur > a + 0.25) {
+        setLocalLoop({ a, b: cur })
+        if (mediaElRef.current) mediaElRef.current.currentTime = a
+      }
+    } else {
+      void window.singcomfy.browser.setLoopB()
+    }
+  }, [isLocalContext])
+
+  const handleClearLoop = useCallback((): void => {
+    if (isLocalContext) {
+      setLocalLoop({ a: null, b: null })
+    } else {
+      void window.singcomfy.browser.clearLoop()
+    }
+  }, [isLocalContext])
+
+  const handleToggleLocalPlay = useCallback(async (): Promise<void> => {
+    const el = mediaElRef.current
+    const engine = localEngineRef.current
+    if (!el || !engine) return
+    if (!localPlayingRef.current && el.paused && !engine.hasPlayIntent()) {
+      const gen = ++playGenRef.current
+      // Explicitly reactivate local target & pause Sing Browser before resuming
+      await window.singcomfy.songbook.activateLocalTrack(activeLocalTrackRef.current?.id ?? null)
+      if (gen !== playGenRef.current) return
+      if (engine.isRecovering()) {
+        setLocalPlaying(true)
+        void window.singcomfy.window.setKeepAwake(true)
+      }
+      void engine.play().catch((err: unknown) => {
+        if (gen !== playGenRef.current) return
+        setLocalPlaying(false)
+        void window.singcomfy.window.setKeepAwake(false)
+        const msg = err instanceof Error ? err.message : 'Unable to resume local playback'
+        showInlineToast(msg, 'error')
+      })
+    } else {
+      pauseLocalPlayback()
+    }
+  }, [pauseLocalPlayback, showInlineToast])
+
+  // Handle global Windows hotkey & main handoff events for local playback transport
+  useEffect(() => {
+    const onLocalTransport = (e: Event): void => {
+      const action = (e as CustomEvent<string>).detail
+      const el = mediaElRef.current
+      if (action === 'pause') {
+        pauseLocalPlayback()
+      } else if (action === 'togglePlay') {
+        void handleToggleLocalPlay()
+      } else if (action === 'setLoopA') {
+        setLocalLoop({ a: el?.currentTime ?? 0, b: null })
+      } else if (action === 'setLoopB') {
+        const cur = el?.currentTime ?? 0
+        const a = localLoopRef.current.a
+        if (a !== null && cur > a + 0.25) {
+          setLocalLoop({ a, b: cur })
+          if (el) el.currentTime = a
+        }
+      } else if (action === 'clearLoop') {
+        setLocalLoop({ a: null, b: null })
+      }
+    }
+    window.addEventListener('singcomfy:local-transport', onLocalTransport)
+    return () => window.removeEventListener('singcomfy:local-transport', onLocalTransport)
+  }, [handleToggleLocalPlay, pauseLocalPlayback])
+
+  const handlePlayQueueItem = (item: QueueItem): void => {
+    void window.singcomfy.queue.playItem(item.uid)
+  }
+
+  const currentBookmarkId = extractBookmarkIdentity(appState.browser.url)
+  const isCurrentBookmarked = appState.bookmarks.some((b) => {
+    const bid = extractBookmarkIdentity(b.url)
+    return b.url === appState.browser.url || (currentBookmarkId !== null && bid === currentBookmarkId)
+  })
+
+  const activeDspMode = isLocalContext ? localDspMode : appState.browser.dspMode
+  const engineStatusText = (() => {
+    if (appState.liveRunning) return 'Live FX Active'
+    if (appState.fx.masterBypass) return 'Master Bypass'
+    if (activeDspMode === 'cors_unsupported') return 'Stream blocks Web Audio'
+    if (activeDspMode === 'unsupported') return 'Web Audio unsupported'
+    if (activeDspMode === 'wsola_fallback') return 'WSOLA Fallback Active'
+    if (activeDspMode === 'signalsmith') {
+      if (Math.abs(appState.fx.pitchSemitones) < 0.01) return 'Zero-Latency Bypass (0 st)'
+      return appState.fx.pitchProfile === 'low'
+        ? 'Signalsmith WASM · Low-Latency'
+        : 'Signalsmith WASM · Max Clarity'
+    }
+    return activeDspMode === 'loading' ? 'Loading Signalsmith…' : 'Signalsmith Ready'
+  })()
+
+  const nowPlayingText = isLocalContext
+    ? `${localPlaying ? 'Playing' : 'Paused'} · ${activeLocalTrack?.title ?? directStreamTitle ?? 'Local Player'}`
+    : `${appState.browser.playing ? 'Playing' : 'Ready'} · ${appState.browser.title || 'Sing Browser'}`
+
+  const dockOpen = appState.settings.dockOpen
+
+  return (
+    <div className="app-shell">
+      <TopChrome
+        browser={appState.browser}
+        isBookmarked={isCurrentBookmarked}
+        onNavigate={(q, karaoke) => {
+          pauseLocalPlayback()
+          setActiveTab('sing')
+          void window.singcomfy.browser.navigate(q, karaoke)
+        }}
+        onBack={() => void window.singcomfy.browser.goBack()}
+        onForward={() => void window.singcomfy.browser.goForward()}
+        onReload={() => void window.singcomfy.browser.reload()}
+        onToggleBookmark={() =>
+          void window.singcomfy.songbook.toggleBookmark(appState.browser.url, appState.browser.title)
+        }
+        onMinimize={() => void window.singcomfy.window.minimize()}
+        onMaximize={() => void window.singcomfy.window.maximize()}
+        onClose={() => void window.singcomfy.window.close()}
+      />
+
+      <div className={`studio-body${dockOpen ? '' : ' dock-closed'}`}>
+        <NavRail
+          activeTab={activeTab}
+          queueCount={appState.queue.length}
+          onSelectTab={(tab) => setActiveTab(tab)}
+        />
+
+        <main className="main-pane" aria-label={`${activeTab} view`}>
+          {activeTab === 'sing' ? (
+            <SingStageHost
+              visible={activeTab === 'sing'}
+              browser={appState.browser}
+              onNavigate={(url) => {
+                pauseLocalPlayback()
+                void window.singcomfy.browser.navigate(url, false)
+              }}
+              onResetRestored={() => {
+                void window.singcomfy.fx.update({ pitchSemitones: 0, tempo: 1, vocalRemoval: 0 })
+                void window.singcomfy.browser.dismissRestoredHint()
+              }}
+              onDismissHint={() => void window.singcomfy.browser.dismissRestoredHint()}
+              onReloadAfterCrash={() => void window.singcomfy.browser.reloadAfterCrash()}
+              onAddCurrentToQueue={() =>
+                void window.singcomfy.queue.add({
+                  kind: 'web',
+                  title: appState.browser.title || 'Web Song',
+                  subtitle: appState.browser.url,
+                  url: appState.browser.url,
+                  videoKey: appState.browser.videoKey,
+                })
+              }
+            />
+          ) : null}
+
+          {/* Always kept mounted (toggled with hidden) so local <video> NEVER detaches or auto-pauses on tab switches */}
+          <div hidden={activeTab !== 'library'}>
+            <LibraryView
+              tracks={appState.localTracks}
+              watchedFolders={appState.settings.watchedFolders}
+              memories={appState.memories}
+              activeTrack={activeLocalTrack}
+              directStreamTitle={directStreamTitle}
+              playing={localPlaying}
+              currentTime={localTime}
+              duration={localDuration}
+              loop={localLoop}
+              videoHostRef={videoHostRef}
+              isVideoActive={localHasVideo}
+              onSelectTrack={(track) => void startLocalTrack(track)}
+              onTogglePlay={() => void handleToggleLocalPlay()}
+              onSeek={(sec) => {
+                if (mediaElRef.current) mediaElRef.current.currentTime = sec
+                setLocalTime(sec)
+              }}
+              onAddToQueue={(track) =>
+                void window.singcomfy.queue.add({
+                  kind: 'local',
+                  title: track.title,
+                  subtitle: track.artist || track.format,
+                  trackId: track.id,
+                })
+              }
+              onOpenFiles={() => void window.singcomfy.library.openFilesDialog()}
+              onOpenDirectLink={(url) => void window.singcomfy.library.openDirectLink(url)}
+              onAddFolder={() => void window.singcomfy.library.addWatchedFolder()}
+              onRescan={() => void window.singcomfy.library.rescan()}
+              onDropFiles={(paths) => void window.singcomfy.library.ingestPaths(paths)}
+            />
+          </div>
+
+          {activeTab === 'songbook' ? (
+            <SongbookView
+              bookmarks={appState.bookmarks}
+              memories={appState.memories}
+              onOpenBookmark={(url) => {
+                pauseLocalPlayback()
+                setActiveTab('sing')
+                void window.singcomfy.browser.navigate(url, false)
+              }}
+              onRemoveBookmark={(url) => void window.singcomfy.songbook.removeBookmark(url)}
+              onAddToQueue={(b) =>
+                void window.singcomfy.queue.add({
+                  kind: 'web',
+                  title: b.title,
+                  subtitle: b.url,
+                  url: b.url,
+                  videoKey: b.videoKey,
+                })
+              }
+              onExportJson={() => void window.singcomfy.songbook.exportJson()}
+              onImportJson={() => void window.singcomfy.songbook.importJson()}
+            />
+          ) : null}
+
+          {activeTab === 'queue' ? (
+            <QueueView
+              queue={appState.queue}
+              onPlayItem={handlePlayQueueItem}
+              onPlayNext={() => void window.singcomfy.queue.playNext()}
+              onMove={(uid, dir) => void window.singcomfy.queue.move(uid, dir)}
+              onRemove={(uid) => void window.singcomfy.queue.remove(uid)}
+              onClear={() => void window.singcomfy.queue.clear()}
+            />
+          ) : null}
+
+          {activeTab === 'settings' ? (
+            <SettingsView
+              settings={appState.settings}
+              onUpdateSettings={(partial) => void window.singcomfy.settings.update(partial)}
+              onSelectOutputDevice={(deviceId, label) => {
+                void window.singcomfy.settings.update({
+                  outputDeviceId: deviceId,
+                  outputDeviceLabel: label,
+                })
+                void window.singcomfy.browser.setOutputDevice(deviceId, label)
+              }}
+              onAddWatchedFolder={() => void window.singcomfy.library.addWatchedFolder()}
+              onRemoveWatchedFolder={(dir) => void window.singcomfy.library.removeWatchedFolder(dir)}
+              onExportJson={() => void window.singcomfy.songbook.exportJson()}
+              onImportJson={() => void window.singcomfy.songbook.importJson()}
+            />
+          ) : null}
+        </main>
+
+        {dockOpen ? (
+          <SoundStudioDock
+            fx={appState.fx}
+            loop={activeLoop}
+            hasMedia={activeHasMedia}
+            liveRunning={appState.liveRunning}
+            wsolaFallbackActive={activeDspMode === 'wsola_fallback'}
+            dockTab={dockTab}
+            customEqPresets={appState.settings.customEqPresets}
+            onSelectTab={setDockTab}
+            onCollapse={() => void window.singcomfy.settings.update({ dockOpen: false })}
+            onUpdateFx={(partial) => void window.singcomfy.fx.update(partial)}
+            onStepPitch={(delta) => void window.singcomfy.fx.stepPitch(delta)}
+            onResetAll={() => void window.singcomfy.fx.resetAll()}
+            onSaveCustomEq={(name, gains) => void window.singcomfy.fx.saveCustomEq(name, gains)}
+            onDeleteCustomEq={(name) => void window.singcomfy.fx.deleteCustomEq(name)}
+            onSetLoopA={handleSetLoopA}
+            onSetLoopB={handleSetLoopB}
+            onClearLoop={handleClearLoop}
+          />
+        ) : null}
+      </div>
+
+      {!dockOpen ? (
+        <div className="bottom-dock-bar">
+          <button
+            type="button"
+            className="icon-btn bordered"
+            aria-label="Key down"
+            onClick={() => void window.singcomfy.fx.stepPitch(-1)}
+          >
+            <Icon name="minus" />
+          </button>
+          <span className="badge key mono">KEY {fmtSemis(appState.fx.pitchSemitones)}</span>
+          <button
+            type="button"
+            className="icon-btn bordered"
+            aria-label="Key up"
+            onClick={() => void window.singcomfy.fx.stepPitch(1)}
+          >
+            <Icon name="plus" />
+          </button>
+          <button
+            type="button"
+            className="btn-soft"
+            aria-pressed={appState.fx.vocalRemoval > 0.05}
+            onClick={() =>
+              void window.singcomfy.fx.update({
+                vocalRemoval: appState.fx.vocalRemoval > 0.05 ? 0 : 0.85,
+              })
+            }
+          >
+            Vocal {appState.fx.vocalRemoval > 0.05 ? `${Math.round(appState.fx.vocalRemoval * 100)}%` : 'Off'}
+          </button>
+          <button
+            type="button"
+            className="btn-primary"
+            onClick={() => void window.singcomfy.settings.update({ dockOpen: true })}
+          >
+            <Icon name="sliders" />
+            Sound Studio
+          </button>
+        </div>
+      ) : null}
+
+      <footer className="status-bar">
+        <span className="status-engine">
+          <i
+            className={`status-dot${
+              appState.liveRunning || activeDspMode === 'cors_unsupported'
+                ? ' warn'
+                : activeDspMode === 'idle'
+                  ? ' idle'
+                  : ''
+            }`}
+            aria-hidden="true"
+          />
+          {engineStatusText}
+        </span>
+
+        {statusToast ? (
+          <span
+            className="status-song"
+            role="status"
+            style={{
+              color:
+                statusToast.tone === 'error'
+                  ? 'var(--danger)'
+                  : statusToast.tone === 'warning'
+                    ? 'var(--gold)'
+                    : 'var(--text)',
+              fontWeight: 500,
+            }}
+          >
+            {statusToast.message}
+          </span>
+        ) : (
+          <span className="status-song">{nowPlayingText}</span>
+        )}
+
+        <span className="badge key mono">KEY {fmtSemis(appState.fx.pitchSemitones)}</span>
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, whiteSpace: 'nowrap' }}>
+          <Icon name="headphones" />
+          {appState.settings.outputDeviceLabel}
+        </span>
+      </footer>
+    </div>
+  )
+}

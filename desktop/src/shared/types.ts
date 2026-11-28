@@ -1,0 +1,234 @@
+export type PitchProfile = 'low' | 'clarity'
+export type AppTab = 'sing' | 'library' | 'live' | 'songbook' | 'queue' | 'settings'
+export type DockTab = 'fx' | 'eq' | 'mic'
+
+export interface FxParams {
+  /** −12 to +12 semitones in 0.5-semitone steps. */
+  pitchSemitones: number
+  /** 0.5 to 1.5 times the original speed. */
+  tempo: number
+  /** 0 to 1. */
+  vocalRemoval: number
+  eqEnabled: boolean
+  /** Ten gains in EQ_FREQS order. */
+  eqGains: number[]
+  /** −6 to +12 dB. */
+  gainDb: number
+  /** −1 (left) to +1 (right). */
+  balance: number
+  pitchProfile: PitchProfile
+  formantPreserve: boolean
+  masterBypass: boolean
+}
+
+export interface EqPreset {
+  name: string
+  gains: number[]
+  custom?: boolean
+}
+
+export interface SongFxMemory {
+  pitchSemitones: number
+  tempo: number
+  vocalRemoval: number
+  updatedAt: number
+}
+
+export interface WebBookmark {
+  url: string
+  title: string
+  videoKey: string | null
+  savedAt: number
+}
+
+export interface LocalTrack {
+  id: string
+  filePath: string
+  mediaUrl: string
+  title: string
+  artist: string
+  album?: string
+  durationSec: number
+  isVideo: boolean
+  format: string
+  folder: string
+  sizeBytes: number
+  addedAt: number
+  coverDataUrl?: string
+}
+
+export interface QueueItem {
+  uid: string
+  kind: 'web' | 'local'
+  title: string
+  subtitle: string
+  url?: string
+  trackId?: string
+  videoKey?: string | null
+  singer?: string
+  addedAt: number
+}
+
+export interface AbLoop {
+  a: number | null
+  b: number | null
+}
+
+export interface SingBrowserTelemetry {
+  url: string
+  title: string
+  canGoBack: boolean
+  canGoForward: boolean
+  isLoading: boolean
+  hasMedia: boolean
+  playing: boolean
+  currentTime: number
+  duration: number
+  dspMode:
+    | 'idle'
+    | 'loading'
+    | 'signalsmith'
+    | 'wsola_fallback'
+    | 'bypass'
+    | 'cors_unsupported'
+    | 'unsupported'
+  isFullscreen: boolean
+  videoKey: string | null
+  restoredHint: string | null
+  crashed: boolean
+}
+
+export interface HotkeyBindings {
+  keyUp: string
+  keyDown: string
+  keyUpHalf: string
+  keyDownHalf: string
+  resetKey: string
+  toggleVocalRemover: string
+  togglePlay: string
+  toggleMicMute: string
+  setLoopA: string
+  setLoopB: string
+  clearLoop: string
+  toggleMiniOverlay: string
+}
+
+export interface AppSettings {
+  outputDeviceId: string
+  outputDeviceLabel: string
+  globalHotkeysEnabled: boolean
+  watchedFolders: string[]
+  dockOpen: boolean
+  customEqPresets: EqPreset[]
+}
+
+export interface LocalPlayRequest {
+  seq: number
+  track?: LocalTrack
+  directUrl?: string
+  title?: string
+}
+
+export interface ActivePlaybackTarget {
+  kind: 'web' | 'local'
+  key: string | null
+}
+
+export interface WebOpenRequest {
+  seq: number
+  url: string
+}
+
+export interface BrowserTelemetryUpdate {
+  browser: SingBrowserTelemetry
+  loop: AbLoop
+}
+
+export interface AppStateSnapshot {
+  fx: FxParams
+  liveRunning: boolean
+  activeTarget: ActivePlaybackTarget
+  bookmarks: WebBookmark[]
+  memories: Record<string, SongFxMemory>
+  queue: QueueItem[]
+  settings: AppSettings
+  browser: SingBrowserTelemetry
+  loop: AbLoop
+  localTracks: LocalTrack[]
+  localPlayRequest: LocalPlayRequest | null
+  webOpenRequest: WebOpenRequest | null
+  lastToast: { id: number; message: string; tone?: 'info' | 'warning' | 'error' } | null
+}
+
+export interface SingComfyApi {
+  getState(): Promise<AppStateSnapshot>
+  onStateChanged(cb: (state: AppStateSnapshot) => void): () => void
+  onTelemetryChanged(cb: (update: BrowserTelemetryUpdate) => void): () => void
+  fx: {
+    update(partial: Partial<FxParams>): Promise<void>
+    stepPitch(delta: number): Promise<void>
+    resetAll(): Promise<void>
+    saveCustomEq(name: string, gains: number[]): Promise<void>
+    deleteCustomEq(name: string): Promise<void>
+  }
+  browser: {
+    setVisible(visible: boolean): Promise<void>
+    setBounds(bounds: { x: number; y: number; width: number; height: number }): Promise<void>
+    navigate(urlOrQuery: string, karaokeSuffix?: boolean): Promise<void>
+    goBack(): Promise<void>
+    goForward(): Promise<void>
+    reload(): Promise<void>
+    setLoopA(sec?: number): Promise<void>
+    setLoopB(sec?: number): Promise<void>
+    clearLoop(): Promise<void>
+    seek(sec: number): Promise<void>
+    togglePlay(): Promise<void>
+    pauseAll(): Promise<void>
+    dismissRestoredHint(): Promise<void>
+    reloadAfterCrash(): Promise<void>
+    setOutputDevice(deviceId: string, label?: string): Promise<void>
+  }
+  songbook: {
+    toggleBookmark(url: string, title: string): Promise<void>
+    removeBookmark(url: string): Promise<void>
+    activateLocalTrack(trackId: string | null): Promise<SongFxMemory | null>
+    saveSongMemory(key: string, params: FxParams): Promise<void>
+    restoreSongMemory(key: string): Promise<SongFxMemory | null>
+    clearMemory(key: string): Promise<void>
+    exportJson(): Promise<void>
+    importJson(): Promise<void>
+  }
+  queue: {
+    add(item: Omit<QueueItem, 'uid' | 'addedAt'>): Promise<void>
+    remove(uid: string): Promise<void>
+    move(uid: string, direction: 'up' | 'down'): Promise<void>
+    playItem(uid: string): Promise<void>
+    playNext(): Promise<void>
+    clear(): Promise<void>
+  }
+  library: {
+    addWatchedFolder(): Promise<void>
+    removeWatchedFolder(folderPath: string): Promise<void>
+    rescan(): Promise<void>
+    openFilesDialog(): Promise<void>
+    openDirectLink(url: string): Promise<void>
+    ingestPaths(paths: string[]): Promise<void>
+    consumePlayRequest(seq: number): Promise<void>
+    getPathForFile(file: File): string
+  }
+  window: {
+    minimize(): Promise<void>
+    maximize(): Promise<void>
+    close(): Promise<void>
+    setKeepAwake(active: boolean): Promise<void>
+  }
+  settings: {
+    update(partial: Partial<AppSettings>): Promise<void>
+  }
+}
+
+declare global {
+  interface Window {
+    singcomfy: SingComfyApi
+  }
+}

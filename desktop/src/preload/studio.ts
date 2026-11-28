@@ -1,0 +1,112 @@
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
+import type { TransportHotkey } from '../main/hotkeys'
+import type { AppStateSnapshot, BrowserTelemetryUpdate, SingComfyApi } from '../shared/types'
+
+function invoke<T = void>(channel: string, ...args: unknown[]): Promise<T> {
+  return ipcRenderer.invoke('singcomfy:' + channel, ...args)
+}
+
+const stateListeners = new Set<(state: AppStateSnapshot) => void>()
+const telemetryListeners = new Set<(update: BrowserTelemetryUpdate) => void>()
+let latestState: AppStateSnapshot | undefined
+let latestTelemetry: BrowserTelemetryUpdate | undefined
+let stateRevision = 0
+
+ipcRenderer.on('singcomfy:state', (_event: IpcRendererEvent, state: AppStateSnapshot) => {
+  stateRevision++
+  latestTelemetry = undefined
+  latestState = state
+  for (const listener of stateListeners) listener(state)
+})
+ipcRenderer.on('singcomfy:telemetry', (_event: IpcRendererEvent, { browser, loop }: BrowserTelemetryUpdate) => {
+  const update = { browser, loop }
+  latestTelemetry = update
+  for (const listener of telemetryListeners) listener(update)
+})
+
+const api: SingComfyApi = {
+  async getState() {
+    const revision = stateRevision
+    const telemetry = latestTelemetry
+    const snapshot = await invoke<AppStateSnapshot>('getState')
+    const current = revision !== stateRevision && latestState ? latestState : snapshot
+    return latestTelemetry && telemetry !== latestTelemetry ? { ...current, ...latestTelemetry } : current
+  },
+  onStateChanged(cb) {
+    stateListeners.add(cb)
+    return () => { stateListeners.delete(cb) }
+  },
+  onTelemetryChanged(cb) {
+    telemetryListeners.add(cb)
+    return () => { telemetryListeners.delete(cb) }
+  },
+  fx: {
+    update: (partial) => invoke('fx:update', partial),
+    stepPitch: (delta) => invoke('fx:stepPitch', delta),
+    resetAll: () => invoke('fx:resetAll'),
+    saveCustomEq: (name, gains) => invoke('fx:saveCustomEq', name, gains),
+    deleteCustomEq: (name) => invoke('fx:deleteCustomEq', name),
+  },
+  browser: {
+    setVisible: (visible) => invoke('browser:setVisible', visible),
+    setBounds: (bounds) => invoke('browser:setBounds', bounds),
+    navigate: (query, suffix) => invoke('browser:navigate', query, suffix),
+    goBack: () => invoke('browser:goBack'),
+    goForward: () => invoke('browser:goForward'),
+    reload: () => invoke('browser:reload'),
+    setLoopA: (sec) => invoke('browser:setLoopA', sec),
+    setLoopB: (sec) => invoke('browser:setLoopB', sec),
+    clearLoop: () => invoke('browser:clearLoop'),
+    seek: (sec) => invoke('browser:seek', sec),
+    togglePlay: () => invoke('browser:togglePlay'),
+    pauseAll: () => invoke('browser:pauseAll'),
+    dismissRestoredHint: () => invoke('browser:dismissRestoredHint'),
+    reloadAfterCrash: () => invoke('browser:reloadAfterCrash'),
+    setOutputDevice: (deviceId, label) => invoke('browser:setOutputDevice', deviceId, label),
+  },
+  songbook: {
+    toggleBookmark: (url, title) => invoke('songbook:toggleBookmark', url, title),
+    removeBookmark: (url) => invoke('songbook:removeBookmark', url),
+    activateLocalTrack: (trackId) => invoke('songbook:activateLocalTrack', trackId),
+    saveSongMemory: (key, params) => invoke('songbook:saveSongMemory', key, params),
+    restoreSongMemory: (key) => invoke('songbook:restoreSongMemory', key),
+    clearMemory: (key) => invoke('songbook:clearMemory', key),
+    exportJson: () => invoke('songbook:exportJson'),
+    importJson: () => invoke('songbook:importJson'),
+  },
+  queue: {
+    add: (item) => invoke('queue:add', item),
+    remove: (uid) => invoke('queue:remove', uid),
+    move: (uid, direction) => invoke('queue:move', uid, direction),
+    playItem: (uid) => invoke('queue:playItem', uid),
+    playNext: () => invoke('queue:playNext'),
+    clear: () => invoke('queue:clear'),
+  },
+  library: {
+    addWatchedFolder: () => invoke('library:addWatchedFolder'),
+    removeWatchedFolder: (folder) => invoke('library:removeWatchedFolder', folder),
+    rescan: () => invoke('library:rescan'),
+    openFilesDialog: () => invoke('library:openFilesDialog'),
+    openDirectLink: (url) => invoke('library:openDirectLink', url),
+    ingestPaths: (paths) => invoke('library:ingestPaths', paths),
+    consumePlayRequest: (seq) => invoke('library:consumePlayRequest', seq),
+    getPathForFile: (file: File) => webUtils.getPathForFile(file),
+  },
+  window: {
+    minimize: () => invoke('window:minimize'),
+    maximize: () => invoke('window:maximize'),
+    close: () => invoke('window:close'),
+    setKeepAwake: (active) => invoke('window:setKeepAwake', active),
+  },
+  settings: {
+    update: (partial) => invoke('settings:update', partial),
+  },
+}
+
+contextBridge.exposeInMainWorld('singcomfy', api)
+
+// The renderer owns local transport and receives only the action, never an IPC event.
+const studioWindow = globalThis as typeof globalThis & { dispatchEvent(event: Event): boolean }
+ipcRenderer.on('singcomfy:local-transport', (_event, action: TransportHotkey | 'pause') => {
+  studioWindow.dispatchEvent(new CustomEvent('singcomfy:local-transport', { detail: action }))
+})

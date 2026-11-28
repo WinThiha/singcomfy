@@ -1,0 +1,35 @@
+/* SingComfy Desktop Design Tokens — Calm Matte Studio Palette (Android Parity + Modern Web Guidance) */
+:root {
+  --bg: #0c0a12;
+  --stage: #08070d;
+  --surface-1: #14111d;
+  --surface-2: #1d192a;
+  --surface-3: #272238;
+  --border: #2c263f;
+  --border-strong: #494066;
+  --text: #f4f1fa;
+  --muted: #b6aecb;
+  --subtle: #8b82a4;
+  --pink: #ff3d8b;
+  --pink-soft: color-mix(in oklab, #ff3d8b 18%, #14111d);
+  --pink-border: color-mix(in oklab, #ff3d8b 52%, #2c263f);
+  --violet: #8b5cf6;
+  --gold: #ffd23f;
+  --gold-soft: color-mix(in oklab, #ffd23f 15%, #14111d);
+  --gold-border: color-mix(in oklab, #ffd23f 48%, #2c263f);
+  --green: #4ade80;
+  --green-soft: color-mix(in oklab, #4ade80 14%, #14111d);
+  --danger: #ff6b6b;
+  --target-size: 24px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --font-sans: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "Cascadia Mono", "Consolas", ui-monospace, monospace;
+}
+
+@media (pointer: coarse) {
+  :root {
+    --target-size: 44px;
+  }
+}

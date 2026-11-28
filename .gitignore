@@ -2,6 +2,8 @@
 .gradle/
 .kotlin/
 build/
+!desktop/build/
+!desktop/build/icon.ico
 /app/build/
 captures/
 *.apk

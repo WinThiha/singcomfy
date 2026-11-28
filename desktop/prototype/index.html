@@ -1,0 +1,2818 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SingComfy Desktop — UI Prototype v2</title>
+<style>
+:root {
+  --bg: #0c0a12;
+  --stage: #08070d;
+  --surface-1: #14111d;
+  --surface-2: #1d192a;
+  --surface-3: #272238;
+  --border: #2c263f;
+  --border-strong: #494066;
+  --text: #f4f1fa;
+  --muted: #b6aecb;
+  --subtle: #8b82a4;
+  --pink: #ff3d8b;
+  --pink-soft: color-mix(in oklab, #ff3d8b 18%, #14111d);
+  --pink-border: color-mix(in oklab, #ff3d8b 52%, #2c263f);
+  --violet: #8b5cf6;
+  --gold: #ffd23f;
+  --gold-soft: color-mix(in oklab, #ffd23f 15%, #14111d);
+  --gold-border: color-mix(in oklab, #ffd23f 48%, #2c263f);
+  --green: #4ade80;
+  --green-soft: color-mix(in oklab, #4ade80 14%, #14111d);
+  --target-size: 24px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --font-sans: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --font-mono: "Cascadia Mono", "Consolas", ui-monospace, monospace;
+}
+
+@media (pointer: coarse) {
+  :root { --target-size: 44px; }
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  font-family: var(--font-sans);
+  font-size: 0.875rem;
+  line-height: 1.45;
+  color: var(--text);
+  overflow-wrap: break-word;
+  text-align: start;
+}
+
+#proto-root, dialog, #fs-layer {
+  color-scheme: dark;
+  accent-color: var(--pink);
+}
+
+::selection {
+  background: color-mix(in oklab, var(--pink) 38%, transparent);
+  color: #fff;
+}
+
+:where(a, code, .url-text) { overflow-wrap: anywhere; }
+h1, h2, h3, h4 { margin: 0; text-wrap: balance; line-height: 1.2; }
+p, li { margin: 0; text-wrap: pretty; }
+svg.ico {
+  inline-size: 16px;
+  block-size: 16px;
+  display: block;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+[hidden] { display: none !important; }
+
+button, input, select { font: inherit; color: inherit; }
+button {
+  cursor: pointer;
+  border: 0;
+  background: none;
+  padding: 0;
+  min-block-size: var(--target-size);
+  min-inline-size: var(--target-size);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+button:disabled { opacity: 0.4; cursor: not-allowed; }
+button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible {
+  outline: 2px solid var(--pink);
+  outline-offset: 2px;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Native range sliders (modern-web-guidance: slider) */
+input[type="range"].sc-range {
+  --slider-track-size: 6px;
+  --slider-thumb-size: 16px;
+  --slider-track-radius: 999px;
+  --slider-thumb-radius: 50%;
+  --slider-track-color: #362f4d;
+  --slider-fill-color: var(--pink);
+  --slider-thumb-color: #ffffff;
+  --slider-direction: to right;
+  --attr-min: attr(min type(<number>), 0);
+  --attr-max: attr(max type(<number>), 100);
+  --control-value: attr(value type(<number>), 50);
+  --slider-progress: calc(progress(var(--control-value), var(--attr-min), var(--attr-max)) * 100%);
+
+  appearance: none;
+  inline-size: 100%;
+  block-size: var(--target-size);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  display: block;
+}
+input[type="range"].sc-range:dir(rtl) { --slider-direction: to left; }
+input[type="range"].sc-range:disabled { opacity: 0.42; cursor: not-allowed; }
+
+@supports not (opacity: progress(1, 0, 100)) {
+  input[type="range"].sc-range {
+    --slider-progress: calc((var(--control-value) - var(--attr-min)) / (var(--attr-max) - var(--attr-min)) * 100%);
+  }
+}
+
+input[type="range"].sc-range::-webkit-slider-runnable-track {
+  block-size: var(--slider-track-size);
+  border: 0;
+  border-radius: var(--slider-track-radius);
+  background: linear-gradient(
+    var(--slider-direction),
+    var(--slider-fill-color) var(--slider-progress),
+    var(--slider-track-color) var(--slider-progress)
+  );
+}
+input[type="range"].sc-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  inline-size: var(--slider-thumb-size);
+  block-size: var(--slider-thumb-size);
+  margin-block-start: calc((var(--slider-track-size) - var(--slider-thumb-size)) / 2);
+  border: 3px solid var(--slider-thumb-color);
+  border-radius: var(--slider-thumb-radius);
+  background: var(--slider-fill-color);
+}
+input[type="range"].sc-range::-moz-range-track {
+  block-size: var(--slider-track-size);
+  border: 0;
+  border-radius: var(--slider-track-radius);
+  background: var(--slider-track-color);
+}
+input[type="range"].sc-range::-moz-range-progress {
+  block-size: var(--slider-track-size);
+  border-radius: var(--slider-track-radius);
+  background: var(--slider-fill-color);
+}
+input[type="range"].sc-range::-moz-range-thumb {
+  inline-size: var(--slider-thumb-size);
+  block-size: var(--slider-thumb-size);
+  border: 3px solid var(--slider-thumb-color);
+  border-radius: var(--slider-thumb-radius);
+  background: var(--slider-fill-color);
+}
+
+/* Expressive thick-bar slider variant (inspired by Android SingComfy panel.png) */
+input[type="range"].sc-range.thick {
+  --slider-track-size: 10px;
+  --slider-thumb-size: 18px;
+}
+
+/* Prototype Window Mode Switcher (transparent outer wrapper for html_render) */
+#proto-root {
+  container: studio / inline-size;
+}
+.proto-switcher {
+  display: flex;
+  justify-content: center;
+  padding-block: 4px 10px;
+}
+.mode-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--surface-1);
+  border: 1px solid var(--border-strong);
+  user-select: none;
+}
+.mode-tabs button {
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--muted);
+  min-block-size: 28px;
+}
+.mode-tabs button:hover { color: var(--text); background: var(--surface-2); }
+.mode-tabs button[aria-pressed="true"] {
+  color: var(--text);
+  background: var(--surface-3);
+}
+.mode-tabs button[aria-pressed="true"] .ico { color: var(--pink); }
+
+/* Desktop App Shell */
+.app-window {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  grid-template-areas:
+    "chrome"
+    "body"
+    "mini-bar"
+    "status";
+  block-size: 670px;
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  overflow: clip;
+}
+.app-window.maximized { border-radius: 0; block-size: 686px; }
+.app-window.minimized { block-size: auto; grid-template-rows: auto; }
+.app-window.minimized > :not(.chrome) { display: none; }
+
+/* Unified Frameless Windows 11 Top Chrome */
+.chrome {
+  grid-area: chrome;
+  display: flex;
+  align-items: safe center;
+  gap: 6px;
+  min-block-size: 46px;
+  padding-inline-start: 12px;
+  background: var(--surface-1);
+  border-block-end: 1px solid var(--border);
+  user-select: none;
+}
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 0.875rem;
+  letter-spacing: -0.02em;
+  flex: none;
+}
+.brand-mark {
+  inline-size: 26px;
+  block-size: 26px;
+  border-radius: 7px;
+  background: linear-gradient(135deg, var(--pink), var(--violet));
+  display: grid;
+  place-items: center;
+  flex: none;
+}
+.brand-mark svg { inline-size: 16px; block-size: 16px; display: block; }
+.brand-label { display: none; }
+
+.chrome-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  flex: none;
+}
+.icon-btn {
+  inline-size: 28px;
+  min-block-size: 28px;
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+}
+.icon-btn:hover:not(:disabled) {
+  background: var(--surface-2);
+  color: var(--text);
+}
+.icon-btn.bordered {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+.icon-btn.bordered:hover:not(:disabled) {
+  background: var(--surface-3);
+  border-color: var(--border-strong);
+}
+.icon-btn.starred {
+  color: var(--gold);
+  background: var(--gold-soft);
+  border: 1px solid var(--gold-border);
+}
+.icon-btn.starred .ico { fill: currentColor; }
+
+.address-form {
+  flex: 1 1 160px;
+  min-inline-size: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 3px 2px 10px;
+  border-radius: 999px;
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+}
+.address-form:focus-within { border-color: var(--pink); }
+.address-form .ico { color: var(--subtle); inline-size: 14px; block-size: 14px; }
+.address-form input {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  font-size: 0.78rem;
+  min-block-size: 26px;
+}
+.address-form input::placeholder { color: var(--subtle); }
+.karaoke-chip {
+  padding: 2px 9px;
+  min-block-size: 24px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  background: var(--pink-soft);
+  border: 1px solid var(--pink-border);
+  color: #ff8fbc;
+  flex: none;
+}
+.karaoke-chip:hover { background: var(--pink); color: #160912; border-color: var(--pink); }
+
+.chrome-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+}
+.btn-soft {
+  padding: 4px 10px;
+  min-block-size: 28px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--text);
+  white-space: nowrap;
+}
+.btn-soft:hover:not(:disabled) {
+  background: var(--surface-3);
+  border-color: var(--border-strong);
+}
+.btn-soft[aria-pressed="true"], .btn-soft.active {
+  background: var(--pink-soft);
+  border-color: var(--pink-border);
+  color: #ff9bc4;
+}
+.btn-primary {
+  padding: 5px 12px;
+  min-block-size: 30px;
+  border-radius: var(--radius-sm);
+  background: var(--pink);
+  color: #160812;
+  font-size: 0.75rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.btn-primary:hover:not(:disabled) { background: #ff5fa0; }
+
+.win-captions {
+  display: inline-flex;
+  align-self: stretch;
+  margin-inline-start: 4px;
+  border-inline-start: 1px solid var(--border);
+}
+.win-captions button {
+  inline-size: 34px;
+  min-block-size: 100%;
+  border-radius: 0;
+  color: var(--muted);
+}
+.win-captions button:hover { background: var(--surface-2); color: var(--text); }
+.win-captions button.close-btn:hover { background: #c42b4b; color: #fff; }
+.win-captions .ico { inline-size: 12px; block-size: 12px; }
+
+/* 3-Region Studio Body */
+.studio-body {
+  grid-area: body;
+  display: grid;
+  grid-template-columns: var(--rail-w, 52px) minmax(0, 1fr) var(--dock-w, 268px);
+  min-block-size: 0;
+  transition: grid-template-columns 180ms ease;
+}
+.studio-body.dock-closed { grid-template-columns: var(--rail-w, 52px) minmax(0, 1fr) 0; }
+
+/* Left Navigation Rail */
+.rail {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 6px;
+  background: var(--surface-1);
+  border-inline-end: 1px solid var(--border);
+  min-inline-size: 0;
+  user-select: none;
+}
+.rail button {
+  position: relative;
+  justify-content: center;
+  padding: 7px 6px;
+  min-block-size: 36px;
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.rail button:hover { background: var(--surface-2); color: var(--text); }
+.rail button[aria-current="page"] {
+  background: var(--surface-2);
+  color: var(--text);
+  font-weight: 600;
+}
+.rail button[aria-current="page"] .ico { color: var(--pink); }
+.rail button[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  inset-block: 8px;
+  inset-inline-start: -6px;
+  inline-size: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--pink);
+}
+.rail .nav-label, .rail .nav-count { display: none; }
+.rail .nav-settings { margin-block-start: auto; }
+.rail .live-pip {
+  inline-size: 6px;
+  block-size: 6px;
+  border-radius: 50%;
+  background: var(--gold);
+  position: absolute;
+  inset-block-start: 7px;
+  inset-inline-end: 7px;
+}
+
+/* Main Center Stage */
+.main-pane {
+  container: stage / inline-size;
+  min-inline-size: 0;
+  min-block-size: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  scrollbar-color: var(--border-strong) transparent;
+  overscroll-behavior: contain;
+  background: var(--bg);
+}
+.pane-inner {
+  padding: 12px 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Quick site strip (calm, clear) */
+.site-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.pill-row {
+  display: flex;
+  flex-wrap: wrap;
+  flex-wrap: balance;
+  gap: 5px;
+  align-items: center;
+}
+.pill {
+  padding: 2px 8px;
+  min-block-size: 25px;
+  border-radius: 999px;
+  font-size: 0.71rem;
+  font-weight: 500;
+  color: var(--muted);
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  white-space: nowrap;
+}
+.pill:hover { background: var(--surface-2); color: var(--text); border-color: var(--border-strong); }
+.pill[aria-pressed="true"] {
+  background: var(--pink-soft);
+  border-color: var(--pink-border);
+  color: var(--text);
+}
+.pill .ico { inline-size: 13px; block-size: 13px; }
+
+/* Bypass Notice (Icon + Text, never color alone) */
+.bypass-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 11px;
+  border-radius: var(--radius-sm);
+  background: var(--gold-soft);
+  border: 1px solid var(--gold-border);
+  color: #ffe699;
+  font-size: 0.75rem;
+}
+
+/* Crystal-Clear Karaoke Video Stage (No busy AI wallpaper!) */
+.stage-card {
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--stage);
+  overflow: clip;
+}
+.video-canvas {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  max-block-size: 328px;
+  inline-size: 100%;
+  background:
+    radial-gradient(ellipse 68% 54% at 50% 46%, color-mix(in oklab, var(--pink) 8%, #08070d), #08070d 74%),
+    var(--stage);
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  padding: 12px 16px 14px;
+  overflow: clip;
+}
+.video-canvas video {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: contain;
+  background: #000;
+}
+.stage-meta-top {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.69rem;
+  font-weight: 600;
+  color: var(--muted);
+  background: rgba(20, 17, 29, 0.86);
+  border: 1px solid var(--border);
+  white-space: nowrap;
+}
+.badge .ico { inline-size: 12px; block-size: 12px; }
+.badge.key {
+  color: #ff9bc4;
+  background: var(--pink-soft);
+  border-color: var(--pink-border);
+}
+.badge.gold {
+  color: var(--gold);
+  background: var(--gold-soft);
+  border-color: var(--gold-border);
+}
+.badge.green {
+  color: var(--green);
+  background: var(--green-soft);
+  border-color: color-mix(in oklab, var(--green) 42%, var(--border));
+}
+
+/* Razor-clear lyrics display */
+.lyrics-stage {
+  position: relative;
+  z-index: 2;
+  align-self: center;
+  justify-self: center;
+  text-align: center;
+  max-inline-size: 92%;
+  padding-block: 6px;
+}
+.lyric-active {
+  font-size: clamp(1.12rem, 4.1cqi, 2.15rem);
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.24;
+  color: rgba(255, 255, 255, 0.94);
+  text-wrap: balance;
+}
+.lyric-active .w { transition: color 90ms linear; }
+.lyric-active .w.sung { color: var(--pink); }
+.lyric-upcoming {
+  margin-block-start: 8px;
+  font-size: clamp(0.82rem, 2.2cqi, 1.05rem);
+  font-weight: 500;
+  color: var(--muted);
+  text-wrap: balance;
+}
+
+.stage-bottom-row {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-block-size: 26px;
+}
+.progress-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.progress-dots i {
+  inline-size: 5px;
+  block-size: 5px;
+  border-radius: 999px;
+  background: var(--border-strong);
+  transition: inline-size 180ms ease, background-color 180ms ease;
+}
+.progress-dots i.on {
+  inline-size: 18px;
+  background: var(--pink);
+}
+
+/* Clean non-overlapping restored-key toast (sits in bottom row, never over lyrics) */
+.restore-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 6px 3px 10px;
+  border-radius: 999px;
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  font-size: 0.72rem;
+  color: var(--text);
+}
+.restore-pill button {
+  min-block-size: 20px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 0.69rem;
+  font-weight: 600;
+  color: var(--pink);
+  background: var(--pink-soft);
+}
+.restore-pill button:hover { background: var(--pink); color: #160912; }
+
+/* Player Transport */
+.transport {
+  padding: 8px 12px 10px;
+  background: var(--surface-1);
+  border-block-start: 1px solid var(--border);
+  display: grid;
+  gap: 6px;
+}
+.seek-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.loop-overlay {
+  position: absolute;
+  inset-block-start: 50%;
+  translate: 0 -50%;
+  block-size: 6px;
+  border-radius: 999px;
+  background: color-mix(in oklab, var(--gold) 52%, transparent);
+  pointer-events: none;
+}
+.loop-pin {
+  position: absolute;
+  inset-block-start: 50%;
+  translate: -50% -50%;
+  inline-size: 3px;
+  block-size: 14px;
+  border-radius: 2px;
+  background: var(--gold);
+  pointer-events: none;
+}
+.transport-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.transport-left, .transport-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.play-btn {
+  inline-size: 32px;
+  min-block-size: 32px;
+  border-radius: 50%;
+  background: var(--pink);
+  color: #160812;
+}
+.play-btn:hover { background: #ff5fa0; }
+.time-readout {
+  font-size: 0.75rem;
+  color: var(--muted);
+  margin-inline-start: 4px;
+}
+
+/* Now Playing Info Strip */
+.now-playing {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.song-ident {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-inline-size: 0;
+  flex: 1 1 auto;
+}
+.art-thumb {
+  inline-size: 38px;
+  block-size: 38px;
+  border-radius: 8px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+}
+.art-thumb.accent-0 { background: color-mix(in oklab, #ff3d8b 24%, #1d192a); color: #ff9bc4; border-color: color-mix(in oklab, #ff3d8b 40%, #2c263f); }
+.art-thumb.accent-1 { background: color-mix(in oklab, #8b5cf6 24%, #1d192a); color: #c4b5fd; border-color: color-mix(in oklab, #8b5cf6 40%, #2c263f); }
+.art-thumb.accent-2 { background: color-mix(in oklab, #38bdf8 22%, #1d192a); color: #7dd3fc; border-color: color-mix(in oklab, #38bdf8 38%, #2c263f); }
+.art-thumb.accent-3 { background: color-mix(in oklab, #fbbf24 20%, #1d192a); color: #fde68a; border-color: color-mix(in oklab, #fbbf24 38%, #2c263f); }
+.song-text { min-inline-size: 0; flex: 1 1 auto; }
+.song-name {
+  font-weight: 650;
+  font-size: 0.9rem;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.song-artist {
+  font-size: 0.75rem;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Related / Track Lists */
+.section-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.section-label h3 {
+  font-size: 0.72rem;
+  font-weight: 650;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--subtle);
+}
+.related-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 8px;
+}
+.track-card, .track-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  min-inline-size: 0;
+}
+.track-card:hover, .track-item:hover, .track-item.current {
+  background: var(--surface-2);
+  border-color: var(--border-strong);
+}
+.track-hit {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  justify-content: flex-start;
+  text-align: start;
+}
+.track-hit .art-thumb { inline-size: 32px; block-size: 32px; border-radius: 6px; }
+.track-hit .song-name { font-size: 0.8rem; }
+.track-hit .song-artist { font-size: 0.7rem; }
+
+/* Right Sound Inspector (Spacious, Uncluttered 3-Tab Design) */
+.dock {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  min-block-size: 0;
+  background: var(--surface-1);
+  border-inline-start: 1px solid var(--border);
+}
+.dock-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 10px 8px 14px;
+  gap: 8px;
+}
+.dock-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+.dock-title .ico { color: var(--pink); }
+
+.seg-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 2px;
+  margin-inline: 12px;
+  padding: 3px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  user-select: none;
+}
+.seg-tabs button {
+  min-block-size: 26px;
+  border-radius: 4px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.seg-tabs button:hover { color: var(--text); }
+.seg-tabs button[aria-pressed="true"] {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+.dock-content {
+  flex: 1 1 auto;
+  min-block-size: 0;
+  overflow-y: auto;
+  scrollbar-gutter: stable;
+  scrollbar-color: var(--border-strong) transparent;
+  overscroll-behavior: contain;
+  padding: 12px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* Hero Key Block (inspired directly by Android panel.png!) */
+.key-hero {
+  padding: 12px 10px 10px;
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  display: grid;
+  gap: 10px;
+}
+.key-hero-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.69rem;
+  font-weight: 650;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--subtle);
+}
+.key-stepper {
+  display: grid;
+  grid-template-columns: 38px 1fr 38px;
+  align-items: center;
+  gap: 8px;
+}
+.step-btn {
+  inline-size: 38px;
+  min-block-size: 38px;
+  border-radius: 50%;
+  background: var(--surface-3);
+  border: 1px solid var(--border-strong);
+  color: var(--text);
+}
+.step-btn:hover { background: var(--pink-soft); border-color: var(--pink-border); color: #fff; }
+.key-readout {
+  text-align: center;
+  display: grid;
+  justify-items: center;
+  line-height: 1;
+}
+.key-num {
+  font-family: var(--font-mono);
+  font-size: 2.35rem;
+  font-weight: 800;
+  letter-spacing: -0.05em;
+  color: var(--text);
+}
+.key-num.shifted { color: var(--pink); }
+.key-sub {
+  margin-block-start: 4px;
+  font-size: 0.69rem;
+  color: var(--subtle);
+}
+.key-presets {
+  display: grid;
+  grid-template-columns: 1.22fr 0.66fr 0.78fr 0.66fr 1.48fr;
+  gap: 3px;
+}
+.key-presets button {
+  min-block-size: 26px;
+  padding: 2px 2px;
+  border-radius: var(--radius-sm);
+  font-size: 0.67rem;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--muted);
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+}
+.key-presets button:hover { color: var(--text); border-color: var(--border-strong); }
+.key-presets button[aria-pressed="true"] {
+  background: var(--pink-soft);
+  border-color: var(--pink-border);
+  color: #ff9bc4;
+}
+
+/* Clean Control Blocks */
+.ctrl-block {
+  display: grid;
+  gap: 4px;
+}
+.ctrl-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ctrl-head label, .ctrl-label {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text);
+}
+.ctrl-val {
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--pink);
+}
+.ctrl-val.muted { color: var(--muted); font-weight: 500; }
+.ctrl-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.mini-chip {
+  min-block-size: 22px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 0.69rem;
+  font-weight: 600;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--muted);
+}
+.mini-chip:hover { color: var(--text); border-color: var(--border-strong); }
+.mini-chip[aria-pressed="true"] {
+  background: var(--pink-soft);
+  border-color: var(--pink-border);
+  color: #ff9bc4;
+}
+
+.loop-bar {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 6px;
+}
+.loop-bar button.is-set {
+  background: var(--gold-soft);
+  border-color: var(--gold-border);
+  color: var(--gold);
+}
+
+/* Native Progressive Disclosure (<details>) for Engine / Advanced */
+details.engine-box {
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+details.engine-box summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--muted);
+  user-select: none;
+}
+details.engine-box summary::-webkit-details-marker { display: none; }
+details.engine-box summary:hover { color: var(--text); }
+details.engine-box[open] summary { border-block-end: 1px solid var(--border); color: var(--text); }
+.engine-body {
+  padding: 10px;
+  display: grid;
+  gap: 10px;
+}
+
+/* Native accessible switch */
+.switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.76rem;
+}
+.switch {
+  position: relative;
+  inline-size: 34px;
+  min-block-size: 20px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  border: 1px solid var(--border-strong);
+  padding: 2px;
+  justify-content: flex-start;
+}
+.switch::after {
+  content: "";
+  inline-size: 14px;
+  block-size: 14px;
+  border-radius: 50%;
+  background: var(--muted);
+  transition: transform 150ms ease, background-color 150ms ease;
+}
+.switch[aria-pressed="true"] {
+  background: var(--pink);
+  border-color: var(--pink);
+}
+.switch[aria-pressed="true"]::after {
+  transform: translateX(14px);
+  background: #ffffff;
+}
+
+.sc-select {
+  min-block-size: 28px;
+  padding: 3px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  font-size: 0.75rem;
+  color: var(--text);
+  max-inline-size: 100%;
+}
+
+/* Spacious Dedicated 10-Band EQ Tab (True to Android panel.png!) */
+.eq-faders {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 2px;
+  padding: 10px 6px 8px;
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+.eq-faders.disabled { opacity: 0.42; }
+.eq-col {
+  display: grid;
+  grid-template-rows: 16px 136px 16px;
+  justify-items: center;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.64rem;
+  color: var(--subtle);
+}
+.eq-col output { color: var(--muted); font-family: var(--font-mono); }
+.eq-col output.nonzero { color: var(--pink); font-weight: 600; }
+.eq-rail {
+  position: relative;
+  inline-size: 100%;
+  block-size: 136px;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(
+    transparent calc(50% - 0.5px),
+    rgba(255, 255, 255, 0.14) 50%,
+    transparent calc(50% + 0.5px)
+  );
+}
+.eq-rail::before {
+  content: "";
+  position: absolute;
+  inline-size: 4px;
+  block-size: 100%;
+  border-radius: 999px;
+  background: var(--surface-3);
+}
+.eq-bar {
+  position: absolute;
+  inline-size: 4px;
+  border-radius: 999px;
+  background: var(--pink);
+  pointer-events: none;
+}
+.eq-thumb {
+  position: absolute;
+  inline-size: 12px;
+  block-size: 12px;
+  border-radius: 50%;
+  background: var(--pink);
+  border: 2.5px solid #fff;
+  translate: 0 -50%;
+  pointer-events: none;
+}
+.eq-native {
+  appearance: none;
+  writing-mode: vertical-lr;
+  direction: rtl;
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  margin: 0;
+  background: transparent;
+  cursor: ns-resize;
+}
+.eq-native::-webkit-slider-thumb { appearance: none; inline-size: 100%; block-size: 1px; background: transparent; }
+.eq-native::-moz-range-thumb { inline-size: 100%; block-size: 1px; border: 0; background: transparent; }
+
+/* Mic VU Meter */
+.vu-card {
+  padding: 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  display: grid;
+  gap: 6px;
+}
+.vu-strip {
+  display: grid;
+  grid-template-columns: repeat(20, 1fr);
+  gap: 3px;
+}
+.vu-strip i {
+  block-size: 10px;
+  border-radius: 2px;
+  background: var(--surface-3);
+}
+.vu-strip i.lit { background: var(--green); }
+.vu-strip i:nth-child(n+15).lit { background: var(--gold); }
+.vu-strip i:nth-child(n+19).lit { background: var(--pink); }
+
+/* Library, Live FX, Songbook, Queue Views */
+.view-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.view-header h2 { font-size: 1.15rem; font-weight: 700; letter-spacing: -0.02em; }
+.search-input {
+  flex: 1 1 160px;
+  min-inline-size: 0;
+  min-block-size: 32px;
+  padding: 4px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-1);
+  border: 1px solid var(--border-strong);
+  font-size: 0.78rem;
+}
+.drop-hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px dashed var(--border-strong);
+  background: var(--surface-1);
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+.drop-hint.over { border-color: var(--pink); background: var(--pink-soft); color: var(--text); }
+
+.wave-bars {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  block-size: 36px;
+  padding-inline: 2px;
+  overflow: clip;
+}
+.wave-bars b {
+  flex: 1;
+  block-size: var(--h);
+  border-radius: 2px;
+  background: var(--surface-3);
+}
+.wave-bars b.past { background: var(--pink); }
+
+/* Live FX Hero (Faithful to Android home.png / live.png!) */
+.live-hero {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding: 20px 16px;
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+}
+.live-hero.active {
+  background: linear-gradient(180deg, color-mix(in oklab, var(--pink) 16%, #14111d), var(--surface-1));
+  border-color: var(--pink-border);
+}
+.power-orb {
+  inline-size: 104px;
+  block-size: 104px;
+  border-radius: 50%;
+  flex-direction: column;
+  gap: 4px;
+  background: var(--surface-2);
+  border: 2px solid var(--pink-border);
+  color: var(--text);
+  font-weight: 800;
+  font-size: 0.78rem;
+  letter-spacing: 0.1em;
+}
+.power-orb .ico { inline-size: 28px; block-size: 28px; color: var(--pink); }
+.power-orb.on {
+  background: linear-gradient(135deg, var(--pink), var(--violet));
+  border-color: rgba(255, 255, 255, 0.7);
+  color: #fff;
+}
+.power-orb.on .ico { color: #fff; }
+.card-box {
+  padding: 12px;
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  display: grid;
+  gap: 8px;
+}
+.route-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  font-size: 0.78rem;
+  flex-wrap: wrap;
+}
+
+/* Collapsed Dock Bottom Karaoke Bar */
+.bottom-dock-bar {
+  grid-area: mini-bar;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 12px;
+  background: var(--surface-2);
+  border-block-start: 1px solid var(--border);
+  flex-wrap: wrap;
+}
+
+/* Status Footer */
+.status-bar {
+  grid-area: status;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-block-size: 30px;
+  padding-inline: 12px;
+  background: var(--surface-1);
+  border-block-start: 1px solid var(--border);
+  font-size: 0.7rem;
+  color: var(--muted);
+}
+.status-dot {
+  inline-size: 7px;
+  block-size: 7px;
+  border-radius: 50%;
+  background: var(--green);
+  flex: none;
+}
+.status-dot.live { background: var(--gold); }
+.status-engine {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+  font-weight: 500;
+  white-space: nowrap;
+}
+.status-song {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.status-bar select {
+  min-block-size: 22px;
+  padding: 1px 6px;
+  font-size: 0.69rem;
+  max-inline-size: 165px;
+}
+
+/* TV Stage Mode Split Preview */
+.tv-layout {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 12px;
+  align-items: stretch;
+  min-block-size: 670px;
+  padding: 12px;
+  background: var(--bg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+}
+.tv-col {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+}
+.monitor-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-block-end: 6px;
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+.monitor-head strong { color: var(--text); }
+.host-shell {
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: clip;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+}
+.host-inner {
+  padding: 10px 12px;
+  display: grid;
+  gap: 10px;
+  overflow-y: auto;
+  scrollbar-color: var(--border-strong) transparent;
+}
+.tv-bezel {
+  container: tvstage / inline-size;
+  border-radius: var(--radius-md);
+  border: 2px solid var(--border-strong);
+  background: #050408;
+  overflow: clip;
+  flex: 1 1 auto;
+  display: flex;
+}
+.tv-bezel .video-canvas {
+  flex: 1 1 auto;
+  max-block-size: none;
+  aspect-ratio: 16 / 9;
+  padding: 18px 24px;
+}
+.tv-bezel .lyric-active { font-size: clamp(1.2rem, 4.6cqi, 2.5rem); }
+
+/* Mini Overlay Preview */
+.mini-stage {
+  position: relative;
+  block-size: 640px;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--border-strong);
+  background: #11151f;
+  overflow: clip;
+  padding: 24px;
+}
+.ext-app {
+  max-inline-size: 760px;
+  margin-inline: auto;
+  border-radius: var(--radius-md);
+  border: 1px solid #2b3446;
+  background: #171c28;
+  overflow: clip;
+}
+.ext-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  background: #1e2534;
+  border-block-end: 1px solid #2b3446;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.ext-grid {
+  display: grid;
+  grid-template-columns: 140px minmax(0, 1fr);
+  min-block-size: 360px;
+}
+.ext-nav {
+  padding: 12px;
+  background: #141924;
+  border-inline-end: 1px solid #2b3446;
+  display: grid;
+  align-content: start;
+  gap: 6px;
+}
+.ext-main {
+  padding: 18px;
+  display: grid;
+  align-content: start;
+  gap: 14px;
+}
+.floating-pill {
+  position: absolute;
+  inset-block-start: 72%;
+  inset-inline-start: 50%;
+  translate: -50% 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: rgba(20, 17, 29, 0.94);
+  border: 1px solid var(--pink-border);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  user-select: none;
+  max-inline-size: calc(100% - 20px);
+}
+.drag-grip { cursor: grab; color: var(--subtle); touch-action: none; }
+.drag-grip:active { cursor: grabbing; }
+
+/* Fullscreen Karaoke Overlay */
+.fs-shell {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: #050408;
+  display: grid;
+  grid-template-rows: 1fr auto;
+}
+.fs-shell .video-canvas {
+  aspect-ratio: auto;
+  max-block-size: none;
+  block-size: 100%;
+  padding: 24px 36px;
+}
+.fs-corner {
+  position: absolute;
+  inset-block-start: 16px;
+  inset-inline-end: 16px;
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: rgba(20, 17, 29, 0.9);
+  border: 1px solid var(--border-strong);
+}
+
+/* Native Modal Dialog */
+dialog {
+  max-inline-size: min(380px, calc(100% - 24px));
+  padding: 16px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--surface-1);
+  color: var(--text);
+}
+dialog::backdrop { background: rgba(6, 4, 12, 0.72); }
+
+/* Container Queries (modern-web-guidance: responsive-design) */
+@container studio (inline-size >= 880px) {
+  .tv-layout { grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.45fr); }
+}
+@container studio (inline-size >= 980px) {
+  .brand-label { display: inline; }
+  .studio-body { --rail-w: 168px; --dock-w: 316px; }
+  .rail { padding: 10px 8px; }
+  .rail button { justify-content: flex-start; padding-inline: 10px; }
+  .rail button[aria-current="page"]::before { inset-inline-start: -8px; }
+  .rail .nav-label { display: inline; }
+  .rail .nav-count {
+    display: inline;
+    margin-inline-start: auto;
+    font-size: 0.7rem;
+    color: var(--subtle);
+  }
+}
+@container studio (inline-size < 680px) {
+  .studio-body { --rail-w: 44px; --dock-w: 236px; }
+  .chrome .hide-narrow { display: none; }
+  .status-song { display: none; }
+  .tv-layout { grid-template-columns: 1fr; }
+}
+
+/* Forced Colors Mode (Windows High Contrast — modern-web-guidance: color) */
+@media (forced-colors: active) {
+  .app-window, .stage-card, .key-hero, .card-box, .track-card, .track-item, .floating-pill {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+  .play-btn, .btn-primary, .power-orb.on, .switch[aria-pressed="true"] {
+    background: Highlight;
+    color: HighlightText;
+    border: 1px solid Highlight;
+  }
+  .rail button[aria-current="page"]::before { background: Highlight; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: 0.001ms !important; animation-duration: 0.001ms !important; }
+}
+</style>
+</head>
+<body>
+<div id="proto-root">
+  <div class="proto-switcher">
+    <nav class="mode-tabs" id="mode-tabs" aria-label="Window modes"></nav>
+  </div>
+  <main id="app"></main>
+  <dialog id="modal"></dialog>
+  <input id="file-picker" type="file" accept="audio/*,video/*,.flac,.wav,.mp3,.mp4" multiple hidden>
+</div>
+<div id="fs-layer"></div>
+
+<script>
+'use strict';
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+const fmtKey = k => k === 0 ? '0' : `${k > 0 ? '+' : '−'}${Math.abs(k)}`;
+const fmtTime = sec => `${Math.floor(sec / 60)}:${String(Math.floor(sec % 60)).padStart(2, '0')}`;
+
+const ICONS = {
+  studio: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M8 4v16m8-16v16"/>',
+  tv: '<rect x="2" y="4" width="20" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/>',
+  mini: '<rect x="3" y="4" width="18" height="16" rx="2"/><rect x="11" y="12" width="7" height="5" rx="1"/>',
+  sing: '<rect x="3" y="6" width="18" height="12" rx="3"/><path d="m10 9 5 3-5 3z" fill="currentColor" stroke="none"/>',
+  library: '<rect x="3" y="4" width="4" height="16" rx="1"/><rect x="9" y="4" width="4" height="16" rx="1"/><path d="m16 5 4-1 3 15-4 1z"/>',
+  live: '<path d="M2 12h3l2-6 4 12 3-14 3 11 2-3h3"/>',
+  songbook: '<path d="M6 4h12v17l-6-4-6 4z"/>',
+  queue: '<path d="M3 6h14M3 11h14M3 16h8m5-1 5 3-5 3z"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+  back: '<path d="m14 6-6 6 6 6"/>',
+  fwd: '<path d="m10 6 6 6-6 6"/>',
+  reload: '<path d="M20 11a8 8 0 1 0 1 4m-1-9v5h-5"/>',
+  search: '<circle cx="10.5" cy="10.5" r="5.5"/><path d="m15 15 5 5"/>',
+  star: '<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2L12 17.3 6.4 20.2l1.1-6.2L3 9.6l6.2-.9z"/>',
+  min: '<path d="M5 12h14"/>',
+  max: '<rect x="5" y="5" width="14" height="14" rx="1"/>',
+  close: '<path d="m6 6 12 12M18 6 6 18"/>',
+  play: '<path d="m8 5 12 7-12 7z" fill="currentColor" stroke="none"/>',
+  pause: '<path d="M9 5v14m6-14v14" stroke-width="2.8"/>',
+  next: '<path d="m6 5 10 7-10 7z" fill="currentColor" stroke="none"/><path d="M18 5v14"/>',
+  plus: '<path d="M5 12h14m-7-7v14"/>',
+  minus: '<path d="M5 12h14"/>',
+  expand: '<path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/>',
+  shrink: '<path d="M4 9h5V4m11 5h-5V4M4 15h5v5m11-5h-5v5"/>',
+  sliders: '<path d="M4 7h6m4 0h6M4 12h10m4 0h2M4 17h4m4 0h8"/><circle cx="12" cy="7" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="10" cy="17" r="2"/>',
+  fold: '<path d="M19 4v16m-9-15 6 7-6 7M3 12h12"/>',
+  mic: '<rect x="9" y="2" width="6" height="11" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1m-7 8v4m-4 0h8"/>',
+  micOff: '<path d="M3 3l18 18M9 9v2a3 3 0 0 0 5 2.2M9 5a3 3 0 0 1 6 0v4M5 10v1a7 7 0 0 0 12 5m-5 2v4m-4 0h8"/>',
+  music: '<path d="M9 18V5l12-2v13M9 9l12-2"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="16" r="2.5"/>',
+  video: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m10 9 5 3-5 3z"/>',
+  folder: '<path d="M3 6h6l2 2h10v11H3z"/>',
+  link: '<path d="M10 13a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-2 2m3 5a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l2-2"/>',
+  power: '<path d="M12 2v9M7 5.2a8.5 8.5 0 1 0 10 0"/>',
+  check: '<path d="m5 12 5 5L20 7"/>',
+  shield: '<path d="m12 3 8 3v6c0 5-3.6 8-8 9.5C7.6 20 4 17 4 12V6z"/><path d="m9 12 2 2 4-4"/>',
+  chevDown: '<path d="m6 9 6 6 6-6"/>',
+  up: '<path d="m6 14 6-6 6 6"/>',
+  down: '<path d="m6 10 6 6 6-6"/>',
+  headphones: '<path d="M4 13v-2a8 8 0 0 1 16 0v2M4 13h4v6H5a1 1 0 0 1-1-1zm16 0h-4v6h3a1 1 0 0 0 1-1z"/>',
+  grip: '<path d="M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01" stroke-width="2.6"/>',
+  spark: '<path d="m12 3 2 6 6 2-6 2-2 6-2-6-6-2 6-2z"/>',
+  disc: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.2"/>',
+  cloud: '<path d="M6 17h11a4 4 0 0 0 .5-8A5.5 5.5 0 0 0 7 7.5 3.5 3.5 0 0 0 6 17z"/>',
+  warn: '<path d="M12 3 2.5 20h19zM12 9v5m0 3.5h.01"/>'
+};
+const ico = name => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ''}</svg>`;
+
+const BRAND_SVG = `<span class="brand"><span class="brand-mark"><svg viewBox="0 0 108 108" aria-hidden="true"><g transform="translate(26 24) scale(2.2)" fill="#fff"><path d="M12,14c1.66,0 3,-1.34 3,-3V5c0,-1.66 -1.34,-3 -3,-3S9,3.34 9,5v6c0,1.66 1.34,3 3,3zM17.3,11c0,3 -2.54,5.1 -5.3,5.1S6.7,14 6.7,11H5c0,3.41 2.72,6.23 6,6.72V21h2v-3.28c3.28,-0.48 6,-3.3 6,-6.72h-1.7z"/></g><path fill="#ffd23f" d="M74,30v14a4,4 0 1,1 -2,-3.4V26l8,2v4z"/></svg></span><span class="brand-label">SingComfy</span></span>`;
+
+const EQ_FREQS = ['31','62','125','250','500','1k','2k','4k','8k','16k'];
+const EQ_PRESETS = {
+  'Flat': [0,0,0,0,0,0,0,0,0,0],
+  'Karaoke': [3,2.5,1,0,-1.5,-4,-5,-3,0,1],
+  'Vocal boost': [-2,-1.5,-1,0.5,2,3.5,3.5,2.5,1,0],
+  'Bass boost': [7,6,4.5,2.5,0.5,0,0,0,0,0],
+  'Treble boost': [0,0,0,0,0,0.5,2,4,5.5,6.5],
+  'Loudness': [6,4.5,2,0,-1,0,0,1.5,4,5],
+  'Pop': [-1,0.5,2.5,3.5,3,1,-0.5,-1,-1,-1],
+  'Rock': [4.5,3.5,2,0.5,-1,-1,0.5,2.5,3.5,4],
+  'Small speaker': [-6,-3,2,3,1.5,0,1,2,2,1]
+};
+
+const SITES = [
+  { name: 'YouTube', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', ico: 'sing' },
+  { name: 'Karaoke Picks', url: 'https://www.youtube.com/results?search_query=karaoke+lyrics', ico: 'spark' },
+  { name: 'YouTube Music', url: 'https://music.youtube.com', ico: 'disc' },
+  { name: 'SoundCloud', url: 'https://soundcloud.com', ico: 'cloud' }
+];
+
+const OUTPUTS = ['Headphones · USB DAC', 'Living Room TV (HDMI)', 'Bluetooth Speaker'];
+const MICS = ['Shure MV7 USB', 'Realtek Headset Mic'];
+
+const SONGS = [
+  { id: 'yt:1', title: 'Golden Hour (Acoustic Karaoke)', artist: 'Karaoke Studio · Piano & Strings', duration: 228, source: 'YouTube', accent: 0,
+    lyrics: ['I was all alone with the love of my life', 'She’s got glitter for skin, my radiant beam in the night', 'I don’t need no light to see you shine', 'It’s your golden hour, you slow down time'] },
+  { id: 'yt:2', title: 'Shallow (Karaoke Duet Version)', artist: 'Sing King Karaoke', duration: 215, source: 'YouTube', accent: 1,
+    lyrics: ['Tell me something, girl, are you happy in this modern world?', 'Or do you need more, is there something else you’re searching for?', 'I’m falling in all the good times', 'I’m off the deep end, watch as I dive in'] },
+  { id: 'yt:3', title: 'Fly Me to the Moon (Jazz Backing)', artist: 'Real Backing Tracks', duration: 192, source: 'YouTube', accent: 2,
+    lyrics: ['Fly me to the moon and let me play among the stars', 'Let me see what spring is like on Jupiter and Mars', 'In other words, hold my hand', 'In other words, baby, kiss me'] },
+  { id: 'yt:4', title: 'A Thousand Years (Piano Karaoke)', artist: 'Piano Karaoke Instrumental', duration: 244, source: 'YouTube Music', accent: 3,
+    lyrics: ['Heart beats fast, colors and promises', 'How to be brave, how can I love when I’m afraid to fall', 'I have died every day waiting for you', 'Darling, don’t be afraid, I have loved you'] },
+  { id: 'local:1', title: 'Autumn Leaves (Backing Track)', artist: 'Home Studio Sessions', duration: 224, source: 'FLAC', kind: 'Audio', folder: 'Music', accent: 2 },
+  { id: 'local:2', title: 'Bohemian Rhapsody (Lyrics Video)', artist: 'Karaoke Archive', duration: 354, source: 'MP4', kind: 'Video', folder: 'Videos', accent: 0 },
+  { id: 'local:3', title: 'Stand By Me (Guitar + Bass)', artist: 'Acoustic Practice', duration: 184, source: 'MP3', kind: 'Audio', folder: 'Music', accent: 3 },
+  { id: 'local:4', title: 'Hotel California (Unplugged)', artist: 'Live Backing Collection', duration: 312, source: 'FLAC', kind: 'Audio', folder: 'Music', accent: 1 }
+];
+
+const state = {
+  mode: 'studio', // studio | tv | mini
+  view: 'sing',   // sing | library | live | songbook | queue | settings
+  dockOpen: true,
+  dockTab: 'fx',  // fx | eq | mic
+  fullscreen: false,
+  minimized: false,
+  maximized: false,
+  playing: true,
+  time: 74,
+  song: SONGS[0],
+  activeSite: 0,
+  url: SITES[0].url,
+  loop: { a: null, b: null },
+  memory: {
+    'yt:1': { key: -2, speed: 100, vocal: 85 },
+    'yt:2': { key: 2, speed: 100, vocal: 0 },
+    'yt:3': { key: -3, speed: 95, vocal: 85 },
+    'local:1': { key: -1, speed: 100, vocal: 0 },
+    'local:2': { key: 1.5, speed: 100, vocal: 85 }
+  },
+  bookmarks: new Set(['yt:1', 'yt:2', 'local:1']),
+  queue: [
+    { id: 'yt:2', singer: 'Alex' },
+    { id: 'local:2', singer: 'Maya' },
+    { id: 'yt:3', singer: 'You' }
+  ],
+  fx: {
+    key: -2,
+    speed: 100,
+    vocal: 85,
+    profile: 'low',
+    formant: false,
+    bypass: false,
+    eqOn: true,
+    eqPreset: 'Karaoke',
+    eq: [...EQ_PRESETS['Karaoke']],
+    boost: 0,
+    balance: 0
+  },
+  mic: {
+    device: MICS[0],
+    muted: false,
+    gain: 110,
+    gate: 22,
+    eq: 'Warm',
+    reverb: 28,
+    room: 'Hall',
+    echo: 12
+  },
+  output: OUTPUTS[0],
+  live: false,
+  liveApp: 'Spotify',
+  driverless: false,
+  liveVol: 82,
+  libFilter: 'All',
+  libSearch: '',
+  libFolder: '',
+  restoredBanner: 'Restored key −2 · vocal 85%',
+  tvNotice: 'Key −2 · Signalsmith Low-Latency',
+  miniPos: null,
+  engineOpen: false
+};
+
+const localAudio = new Audio();
+let lastFrame = performance.now();
+
+function findSong(id) { return SONGS.find(s => s.id === id); }
+function savedKey(id) { return state.memory[id]?.key ?? 0; }
+function syncMemory() {
+  const { key, speed, vocal } = state.fx;
+  if (key === 0 && speed === 100 && vocal === 0) {
+    delete state.memory[state.song.id];
+  } else {
+    state.memory[state.song.id] = { key, speed, vocal };
+  }
+}
+
+function loadSong(song, showRestore = true) {
+  state.song = song;
+  state.time = 0;
+  state.loop = { a: null, b: null };
+  state.playing = true;
+  if (song.url) {
+    localAudio.src = song.url;
+    localAudio.play().catch(() => {});
+  } else {
+    localAudio.pause();
+  }
+  const mem = state.memory[song.id];
+  if (mem) {
+    state.fx.key = mem.key;
+    state.fx.speed = mem.speed;
+    state.fx.vocal = mem.vocal;
+    const parts = [];
+    if (mem.key) parts.push(`key ${fmtKey(mem.key)}`);
+    if (mem.vocal) parts.push(`vocal ${mem.vocal}%`);
+    if (mem.speed !== 100) parts.push(`speed ${mem.speed}%`);
+    state.restoredBanner = showRestore && parts.length ? `Restored ${parts.join(' · ')}` : null;
+  } else {
+    state.fx.key = 0;
+    state.fx.speed = 100;
+    state.fx.vocal = 0;
+    state.restoredBanner = null;
+  }
+  state.tvNotice = `${song.title} · Key ${fmtKey(state.fx.key)}`;
+  if (!song.kind && state.view !== 'sing') state.view = 'sing';
+  render();
+}
+
+function engineLabel() {
+  if (state.live) return 'Native WASAPI Live FX';
+  if (state.fx.bypass) return 'Master Bypass (Dry)';
+  if (state.fx.key === 0) return 'Zero-Latency Bypass';
+  return state.fx.profile === 'low' ? 'Signalsmith WASM · 38 ms' : 'Signalsmith Max Clarity';
+}
+
+function renderModeTabs() {
+  const items = [
+    ['studio', 'Main Studio', 'studio'],
+    ['tv', 'TV Stage Mode', 'tv'],
+    ['mini', 'Mini Overlay', 'mini']
+  ];
+  $('#mode-tabs').innerHTML = items.map(([id, label, iconName]) =>
+    `<button type="button" data-action="mode" data-val="${id}" aria-pressed="${state.mode === id}">${ico(iconName)}<span>${label}</span></button>`
+  ).join('');
+}
+
+function renderChrome() {
+  const starred = state.bookmarks.has(state.song.id);
+  return `<header class="chrome">
+    ${BRAND_SVG}
+    <div class="chrome-nav">
+      <button type="button" class="icon-btn" data-action="nav-back" aria-label="Back" title="Back">${ico('back')}</button>
+      <button type="button" class="icon-btn" data-action="nav-fwd" aria-label="Forward" title="Forward" disabled>${ico('fwd')}</button>
+      <button type="button" class="icon-btn" data-action="nav-reload" aria-label="Reload" title="Reload">${ico('reload')}</button>
+    </div>
+    <form class="address-form" data-form="url">
+      ${ico('search')}
+      <input type="text" name="q" value="${esc(state.url)}" placeholder="Search songs or paste https:// URL" aria-label="Search songs or enter HTTPS URL" autocomplete="off" spellcheck="false">
+      <button type="submit" name="intent" value="karaoke" class="karaoke-chip">+ Karaoke</button>
+    </form>
+    <div class="chrome-actions">
+      <button type="button" class="icon-btn bordered${starred ? ' starred' : ''}" data-action="bookmark" data-val="${state.song.id}" aria-label="${starred ? 'Remove bookmark' : 'Bookmark song'}" aria-pressed="${starred}" title="Bookmark">${ico('star')}</button>
+      <button type="button" class="btn-soft" data-action="mode" data-val="tv" title="Send to TV (Ctrl+Shift+T)">${ico('tv')}<span class="hide-narrow">TV</span></button>
+      <button type="button" class="btn-soft" data-action="mode" data-val="mini" title="Mini Overlay (Ctrl+K)">${ico('mini')}<span class="hide-narrow">Mini</span></button>
+    </div>
+    <div class="win-captions">
+      <button type="button" data-action="win-min" aria-label="Minimize window">${ico('min')}</button>
+      <button type="button" data-action="win-max" aria-label="Maximize window">${ico('max')}</button>
+      <button type="button" class="close-btn" data-action="win-close" aria-label="Close window">${ico('close')}</button>
+    </div>
+  </header>`;
+}
+
+function renderRail() {
+  const nav = [
+    ['sing', 'Sing', 'sing'],
+    ['library', 'Library', 'library'],
+    ['live', 'Live FX', 'live'],
+    ['songbook', 'Songbook', 'songbook'],
+    ['queue', 'Queue', 'queue'],
+    ['settings', 'Settings', 'settings']
+  ];
+  return `<nav class="rail" aria-label="Primary navigation">
+    ${nav.map(([id, label, iconName]) => `
+      <button type="button" data-action="view" data-val="${id}" ${state.view === id ? 'aria-current="page"' : ''} class="${id === 'settings' ? 'nav-settings' : ''}" aria-label="${label}" title="${label}">
+        ${ico(iconName)}
+        <span class="nav-label">${label}</span>
+        ${id === 'queue' ? `<span class="nav-count mono">${state.queue.length}</span>` : ''}
+        ${id === 'live' && state.live ? '<span class="live-pip" aria-hidden="true"></span>' : ''}
+      </button>
+    `).join('')}
+  </nav>`;
+}
+
+function lyricWordsHtml(line, progressRatio) {
+  const words = line.split(' ');
+  const litCount = Math.floor(progressRatio * (words.length + 0.5));
+  return words.map((w, i) => `<span class="w${i < litCount ? ' sung' : ''}">${esc(w)}</span>`).join(' ');
+}
+
+function renderVideoStage({ tv = false, fs = false } = {}) {
+  const s = state.song;
+  const lines = s.lyrics || [s.title, s.artist];
+  const segLen = Math.max(1, s.duration / lines.length);
+  const idx = clamp(Math.floor(state.time / segLen), 0, lines.length - 1);
+  const ratio = clamp((state.time % segLen) / segLen, 0, 1);
+  const nextLine = lines[(idx + 1) % lines.length];
+
+  return `<div class="video-canvas">
+    <div class="stage-meta-top">
+      <span class="badge">${ico(s.kind ? (s.kind === 'Video' ? 'video' : 'music') : 'sing')}${esc(s.source)} · HD</span>
+      <span class="badge key mono">KEY ${fmtKey(state.fx.key)}${state.fx.vocal > 0 ? ` · VOCAL ${state.fx.vocal}%` : ''}</span>
+    </div>
+    <div class="lyrics-stage">
+      <div class="lyric-active" data-lyric-cur>${lyricWordsHtml(lines[idx], ratio)}</div>
+      <div class="lyric-upcoming" data-lyric-next>${esc(nextLine)}</div>
+    </div>
+    <div class="stage-bottom-row">
+      <div class="progress-dots" aria-hidden="true">
+        ${lines.map((_, i) => `<i class="${i === idx ? 'on' : ''}"></i>`).join('')}
+      </div>
+      ${tv && state.tvNotice ? `<div class="restore-pill">${esc(state.tvNotice)}</div>` :
+        !tv && state.restoredBanner ? `<div class="restore-pill" role="status"><span>${esc(state.restoredBanner)}</span><button type="button" data-action="reset-restored">Reset</button></div>` :
+        '<span></span>'}
+    </div>
+  </div>`;
+}
+
+function renderTransport({ hideFs = false } = {}) {
+  const dur = state.song.duration;
+  const aPct = state.loop.a !== null ? (state.loop.a / dur) * 100 : null;
+  const bPct = state.loop.b !== null ? (state.loop.b / dur) * 100 : null;
+  return `<div class="transport">
+    <div class="seek-box">
+      ${aPct !== null && bPct !== null ? `<span class="loop-overlay" style="left:${aPct}%;width:${Math.max(1, bPct - aPct)}%"></span>` : ''}
+      ${aPct !== null ? `<span class="loop-pin" style="left:${aPct}%" title="Loop A"></span>` : ''}
+      ${bPct !== null ? `<span class="loop-pin" style="left:${bPct}%" title="Loop B"></span>` : ''}
+      <input type="range" class="sc-range" data-range="seek" min="0" max="${dur}" step="0.5" value="${state.time.toFixed(1)}" aria-label="Playback position" aria-valuetext="${fmtTime(state.time)} of ${fmtTime(dur)}">
+    </div>
+    <div class="transport-row">
+      <div class="transport-left">
+        <button type="button" class="play-btn" data-action="play-toggle" aria-label="${state.playing ? 'Pause' : 'Play'}">${ico(state.playing ? 'pause' : 'play')}</button>
+        <button type="button" class="icon-btn" data-action="next-queue" aria-label="Next in queue" title="Next in queue" ${state.queue.length ? '' : 'disabled'}>${ico('next')}</button>
+        <span class="time-readout mono"><span data-time>${fmtTime(state.time)}</span> / ${fmtTime(dur)}</span>
+      </div>
+      <div class="transport-right">
+        ${state.loop.a !== null ? `<span class="badge gold mono">A–B ${fmtTime(state.loop.a)}${state.loop.b !== null ? '–' + fmtTime(state.loop.b) : '…'}</span>` : ''}
+        ${hideFs ? '' : `<button type="button" class="icon-btn" data-action="fullscreen" aria-label="${state.fullscreen ? 'Exit fullscreen' : 'Fullscreen'}" title="Fullscreen">${ico(state.fullscreen ? 'shrink' : 'expand')}</button>`}
+      </div>
+    </div>
+  </div>`;
+}
+
+function renderBypassGuard() {
+  if (!state.live) return '';
+  return `<div class="bypass-banner" role="status">
+    <span style="display:inline-flex;align-items:center;gap:6px">${ico('shield')}<strong>Double-processing guard:</strong> In-app DSP bypassed while Windows Live FX is active.</span>
+    <button type="button" class="mini-chip" data-action="view" data-val="live">Open Live FX</button>
+  </div>`;
+}
+
+function renderSingView() {
+  const s = state.song;
+  const related = SONGS.filter(x => !x.kind && x.id !== s.id).slice(0, 3);
+  return `<div class="pane-inner">
+    <div class="site-strip">
+      <div class="pill-row" role="group" aria-label="Quick karaoke sites">
+        ${SITES.map((site, i) => `<button type="button" class="pill" data-action="site" data-val="${i}" aria-pressed="${state.activeSite === i}">${ico(site.ico)}${esc(site.name)}</button>`).join('')}
+      </div>
+    </div>
+    ${renderBypassGuard()}
+    <section class="stage-card" aria-label="Karaoke player">
+      ${renderVideoStage()}
+      ${renderTransport()}
+    </section>
+    <div class="now-playing">
+      <div class="song-ident">
+        <span class="art-thumb accent-${s.accent}" aria-hidden="true">${ico(s.kind ? 'music' : 'sing')}</span>
+        <div class="song-text">
+          <div class="song-name">${esc(s.title)}</div>
+          <div class="song-artist">${esc(s.artist)}</div>
+        </div>
+      </div>
+      <button type="button" class="btn-soft" data-action="add-queue" data-val="${s.id}">${ico('plus')}Queue</button>
+    </div>
+    <div class="section-label"><h3>Related Karaoke</h3></div>
+    <div class="related-grid">
+      ${related.map(item => `
+        <div class="track-card">
+          <button type="button" class="track-hit" data-action="load-song" data-val="${item.id}">
+            <span class="art-thumb accent-${item.accent}" aria-hidden="true">${ico('sing')}</span>
+            <span class="song-text">
+              <span class="song-name" style="display:block">${esc(item.title)}</span>
+              <span class="song-artist" style="display:block">${esc(item.artist)}</span>
+            </span>
+          </button>
+          <span class="badge key mono">${fmtKey(savedKey(item.id))}</span>
+        </div>
+      `).join('')}
+    </div>
+  </div>`;
+}
+
+function renderLibraryView() {
+  const q = state.libSearch.trim().toLowerCase();
+  const list = SONGS.filter(s => s.kind && (state.libFilter === 'All' || s.kind === state.libFilter) && (!state.libFolder || s.folder === state.libFolder) && (`${s.title} ${s.artist} ${s.source}`).toLowerCase().includes(q));
+  const waveHeights = Array.from({ length: 56 }, (_, i) => 18 + Math.round((Math.abs(Math.sin(i * 1.4)) * 0.68 + Math.abs(Math.cos(i * 0.45)) * 0.32) * 78));
+  const progressIdx = Math.floor((state.time / state.song.duration) * waveHeights.length);
+
+  return `<div class="pane-inner">
+    <div class="view-header">
+      <h2>Local Library</h2>
+      <div style="display:flex;gap:6px">
+        <button type="button" class="btn-soft" data-action="open-files">${ico('folder')}Open file</button>
+        <button type="button" class="btn-soft" data-action="open-link">${ico('link')}HTTPS link</button>
+      </div>
+    </div>
+    ${renderBypassGuard()}
+    <div class="pill-row">
+      ${['Music', 'Videos'].map(f => `<button type="button" class="pill" data-action="lib-folder" data-val="${f}" aria-pressed="${state.libFolder === f}">${ico('folder')}${f}</button>`).join('')}
+      <span class="badge">Watched folders</span>
+    </div>
+    <div class="drop-hint" data-dropzone>${ico('music')}Drop local audio/video files (.mp3, .flac, .wav, .mp4) here to play with Signalsmith DSP.</div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+      <div class="pill-row">
+        ${['All', 'Audio', 'Video'].map(f => `<button type="button" class="pill" data-action="lib-filter" data-val="${f}" aria-pressed="${state.libFilter === f}">${f}</button>`).join('')}
+      </div>
+      <input type="search" class="search-input" data-input="lib-search" value="${esc(state.libSearch)}" placeholder="Filter songs, artists, formats…" aria-label="Filter local library">
+    </div>
+    <div class="card-box">
+      <div class="now-playing">
+        <div class="song-ident">
+          <span class="art-thumb accent-${state.song.accent}">${ico(state.song.kind === 'Video' ? 'video' : 'music')}</span>
+          <div class="song-text"><div class="song-name">${esc(state.song.title)}</div><div class="song-artist">${esc(state.song.artist)} · ${esc(state.song.source)}</div></div>
+        </div>
+        <span class="badge key mono">KEY ${fmtKey(state.fx.key)}</span>
+      </div>
+      <div class="wave-bars" aria-hidden="true">
+        ${waveHeights.map((h, i) => `<b style="--h:${h}%" class="${i <= progressIdx ? 'past' : ''}"></b>`).join('')}
+      </div>
+      ${renderTransport({ hideFs: true })}
+    </div>
+    <div style="display:grid;gap:6px">
+      ${list.map(item => `
+        <div class="track-item${state.song.id === item.id ? ' current' : ''}">
+          <button type="button" class="track-hit" data-action="load-song" data-val="${item.id}">
+            <span class="art-thumb accent-${item.accent}">${ico(item.kind === 'Video' ? 'video' : 'music')}</span>
+            <span class="song-text">
+              <span class="song-name" style="display:block">${esc(item.title)}</span>
+              <span class="song-artist" style="display:block">${esc(item.artist)}</span>
+            </span>
+          </button>
+          <span class="badge">${esc(item.source)}</span>
+          <span class="mono" style="font-size:0.72rem;color:var(--subtle)">${fmtTime(item.duration)}</span>
+          <span class="badge key mono">${fmtKey(savedKey(item.id))}</span>
+        </div>
+      `).join('')}
+    </div>
+  </div>`;
+}
+
+function renderLiveView() {
+  const apps = ['Spotify', 'Chrome', 'YouTube Music', 'Tidal', 'Discord'];
+  return `<div class="pane-inner">
+    <div class="view-header">
+      <h2>Live FX</h2>
+      <span class="badge">${ico('live')}Windows WASAPI</span>
+    </div>
+    <div class="live-hero${state.live ? ' active' : ''}">
+      <button type="button" class="power-orb${state.live ? ' on' : ''}" data-action="toggle-live" aria-pressed="${state.live}">
+        ${ico('power')}<span>${state.live ? 'LIVE' : 'START'}</span>
+      </button>
+      <div style="text-align:center;display:grid;gap:3px">
+        <strong style="font-size:0.9rem">${state.live ? 'Live FX is processing Windows audio' : 'Start to shift key on any Windows app'}</strong>
+        <p style="font-size:0.76rem;color:var(--muted)">Signalsmith Stretch + 160 Hz Vocal Remover + 10-Band EQ on your system audio.</p>
+      </div>
+    </div>
+    <section class="card-box">
+      <div class="ctrl-head">
+        <strong style="font-size:0.8rem">Tier 1 · Virtual Cable (Zero Echo)</strong>
+        <span class="badge green">${ico('check')}VB-Cable ready</span>
+      </div>
+      <div class="route-line">
+        <strong>VB-Cable Input</strong>
+        ${ico('fwd')}
+        <strong>Signalsmith Rust DSP</strong>
+        ${ico('fwd')}
+        <strong>${esc(state.output)}</strong>
+      </div>
+      <div class="ctrl-head">
+        <span class="badge">${ico('shield')}Crash-safe device restore</span>
+        <button type="button" class="btn-soft" data-action="test-route">Verify route</button>
+      </div>
+    </section>
+    <section class="card-box">
+      <strong style="font-size:0.74rem;letter-spacing:0.06em;text-transform:uppercase;color:var(--subtle)">Sing with</strong>
+      <div class="pill-row">
+        ${apps.map(a => `<button type="button" class="pill" data-action="live-app" data-val="${a}" aria-pressed="${state.liveApp === a}">${esc(a)}</button>`).join('')}
+      </div>
+    </section>
+    <section class="card-box">
+      <div class="switch-row">
+        <span><strong>Tier 2 · Driverless Process Loopback</strong></span>
+        <button type="button" class="switch" data-action="toggle-driverless" aria-label="Driverless process loopback" aria-pressed="${state.driverless}"></button>
+      </div>
+      ${state.driverless ? `<div class="bypass-banner">${ico('warn')}<span>Capturing <strong>${esc(state.liveApp)}</strong> directly — use a separate output device to prevent echo.</span></div>` : ''}
+      <div class="ctrl-block">
+        <div class="ctrl-head"><label for="live-vol">Output Level</label><span class="ctrl-val mono">${state.liveVol}%</span></div>
+        <input id="live-vol" type="range" class="sc-range thick" data-range="liveVol" min="0" max="100" step="1" value="${state.liveVol}">
+      </div>
+    </section>
+  </div>`;
+}
+
+function renderSongbookView() {
+  const saved = [...state.bookmarks].map(findSong).filter(Boolean);
+  return `<div class="pane-inner">
+    <div class="view-header">
+      <h2>Songbook</h2>
+      <span class="badge">${saved.length} saved songs</span>
+    </div>
+    <div style="display:grid;gap:6px">
+      ${saved.length ? saved.map(item => `
+        <div class="track-item${state.song.id === item.id ? ' current' : ''}">
+          <button type="button" class="track-hit" data-action="load-song" data-val="${item.id}">
+            <span class="art-thumb accent-${item.accent}">${ico(item.kind ? 'music' : 'sing')}</span>
+            <span class="song-text">
+              <span class="song-name" style="display:block">${esc(item.title)}</span>
+              <span class="song-artist" style="display:block">${esc(item.artist)} · ${esc(item.source)}</span>
+            </span>
+          </button>
+          <span class="badge key mono">KEY ${fmtKey(savedKey(item.id))}</span>
+          <button type="button" class="icon-btn" data-action="bookmark" data-val="${item.id}" aria-label="Remove ${esc(item.title)}">${ico('close')}</button>
+        </div>
+      `).join('') : '<p style="color:var(--muted)">Star any song in Sing or Library to save it here with its key.</p>'}
+    </div>
+  </div>`;
+}
+
+function renderQueueView() {
+  return `<div class="pane-inner">
+    <div class="view-header">
+      <h2>Up Next Queue</h2>
+      <button type="button" class="btn-primary" data-action="add-queue" data-val="${state.song.id}">${ico('plus')}Add current song</button>
+    </div>
+    <div class="card-box">
+      <span class="ctrl-label" style="font-size:0.69rem;text-transform:uppercase;letter-spacing:0.06em;color:var(--subtle)">Now Playing</span>
+      <div class="now-playing">
+        <div class="song-ident">
+          <span class="art-thumb accent-${state.song.accent}">${ico(state.song.kind ? 'music' : 'sing')}</span>
+          <div class="song-text"><div class="song-name">${esc(state.song.title)}</div><div class="song-artist">${esc(state.song.artist)}</div></div>
+        </div>
+        <button type="button" class="btn-soft" data-action="next-queue" ${state.queue.length ? '' : 'disabled'}>${ico('next')}Skip</button>
+      </div>
+    </div>
+    <div style="display:grid;gap:6px">
+      ${state.queue.map((entry, idx) => {
+        const s = findSong(entry.id);
+        if (!s) return '';
+        return `<div class="track-item">
+          <span class="mono" style="inline-size:18px;text-align:center;color:var(--subtle);font-size:0.75rem">${idx + 1}</span>
+          <button type="button" class="track-hit" data-action="play-queue-idx" data-val="${idx}">
+            <span class="art-thumb accent-${s.accent}">${ico(s.kind ? 'music' : 'sing')}</span>
+            <span class="song-text">
+              <span class="song-name" style="display:block">${esc(s.title)}</span>
+              <span class="song-artist" style="display:block">${esc(s.artist)}</span>
+            </span>
+          </button>
+          <span class="badge">${esc(entry.singer)}</span>
+          <button type="button" class="icon-btn" data-action="q-up" data-val="${idx}" aria-label="Move up" ${idx === 0 ? 'disabled' : ''}>${ico('up')}</button>
+          <button type="button" class="icon-btn" data-action="q-down" data-val="${idx}" aria-label="Move down" ${idx === state.queue.length - 1 ? 'disabled' : ''}>${ico('down')}</button>
+        </div>`;
+      }).join('')}
+    </div>
+  </div>`;
+}
+
+function renderSettingsView() {
+  return `<div class="pane-inner">
+    <div class="view-header"><h2>Settings</h2></div>
+    <section class="card-box">
+      <strong style="font-size:0.82rem">Audio Output Device</strong>
+      <select class="sc-select" data-select="output" aria-label="Audio output device">
+        ${OUTPUTS.map(o => `<option value="${esc(o)}"${state.output === o ? ' selected' : ''}>${esc(o)}</option>`).join('')}
+      </select>
+    </section>
+    <section class="card-box">
+      <strong style="font-size:0.82rem">Global &amp; In-App Hotkeys</strong>
+      <p style="font-size:0.76rem;color:var(--muted)">Key: <code class="mono">Ctrl+Alt+↑/↓</code> · Reset: <code class="mono">Ctrl+Alt+0</code> · Vocal: <code class="mono">Ctrl+Alt+V</code> · Mic Mute: <code class="mono">Ctrl+Alt+M</code> · TV Stage: <code class="mono">Ctrl+Shift+T</code></p>
+    </section>
+    <section class="card-box">
+      <strong style="font-size:0.82rem">Songbook &amp; Key Memory Backup</strong>
+      <p style="font-size:0.76rem;color:var(--muted)">Compatible with SingComfy Android <code class="mono">SongMemoryStore</code> keys (<code class="mono">yt:</code>, <code class="mono">web:</code>, <code class="mono">local:</code>).</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <button type="button" class="btn-soft" data-action="export-json">Export JSON</button>
+      </div>
+    </section>
+  </div>`;
+}
+
+function renderDockFxTab() {
+  const { fx, loop, live } = state;
+  const presets = [['Male −5', -5], ['−½', -0.5], ['Orig', 0], ['+½', 0.5], ['Female +5', 5]];
+  return `
+    <section class="key-hero" aria-label="Key and pitch">
+      <div class="key-hero-head">
+        <span>Key / Pitch</span>
+        <span class="mono">±12 st</span>
+      </div>
+      <div class="key-stepper">
+        <button type="button" class="step-btn" data-action="key-delta" data-val="-1" aria-label="Lower key by 1 semitone">${ico('minus')}</button>
+        <div class="key-readout">
+          <span class="key-num${fx.key !== 0 ? ' shifted' : ''}" data-key-num>${fmtKey(fx.key)}</span>
+          <span class="key-sub">semitones</span>
+        </div>
+        <button type="button" class="step-btn" data-action="key-delta" data-val="1" aria-label="Raise key by 1 semitone">${ico('plus')}</button>
+      </div>
+      <div class="key-presets" role="group" aria-label="Quick key presets">
+        ${presets.map(([label, v]) => `<button type="button" data-action="key-set" data-val="${v}" aria-pressed="${fx.key === v}">${label}</button>`).join('')}
+      </div>
+    </section>
+
+    <div class="ctrl-block">
+      <div class="ctrl-head">
+        <label for="vocal-range">Vocal Remover</label>
+        <div class="ctrl-right">
+          <output class="ctrl-val mono" data-out="vocal">${fx.vocal === 0 ? 'Off' : fx.vocal + '%'}</output>
+          <button type="button" class="mini-chip" data-action="vocal-toggle" aria-pressed="${fx.vocal > 0}">85%</button>
+        </div>
+      </div>
+      <input id="vocal-range" type="range" class="sc-range thick" data-range="vocal" min="0" max="100" step="1" value="${fx.vocal}" aria-valuetext="${fx.vocal} percent vocal removal">
+    </div>
+
+    <div class="ctrl-block">
+      <div class="ctrl-head">
+        <label for="speed-range">Speed</label>
+        <div class="ctrl-right">
+          <output class="ctrl-val mono${fx.speed === 100 ? ' muted' : ''}" data-out="speed">${fx.speed}%</output>
+          ${fx.speed !== 100 ? '<button type="button" class="mini-chip" data-action="speed-reset">Reset</button>' : ''}
+        </div>
+      </div>
+      <input id="speed-range" type="range" class="sc-range" data-range="speed" min="50" max="150" step="5" value="${fx.speed}" ${live ? 'disabled' : ''} aria-valuetext="${fx.speed} percent playback speed">
+      ${live ? '<p style="font-size:0.7rem;color:var(--gold)">Speed is unavailable during live stream capture.</p>' : ''}
+    </div>
+
+    <div class="ctrl-block">
+      <div class="ctrl-head">
+        <span class="ctrl-label">A–B Loop</span>
+        ${loop.a !== null && loop.b !== null ? `<span class="badge gold mono">${fmtTime(loop.a)}–${fmtTime(loop.b)}</span>` : ''}
+      </div>
+      <div class="loop-bar">
+        <button type="button" class="btn-soft${loop.a !== null ? ' is-set' : ''}" data-action="loop" data-val="a">${loop.a !== null ? 'A ' + fmtTime(loop.a) : 'Set A'}</button>
+        <button type="button" class="btn-soft${loop.b !== null ? ' is-set' : ''}" data-action="loop" data-val="b" ${loop.a === null ? 'disabled' : ''}>${loop.b !== null ? 'B ' + fmtTime(loop.b) : 'Set B'}</button>
+        <button type="button" class="btn-soft" data-action="loop" data-val="clear" ${loop.a === null ? 'disabled' : ''}>Clear</button>
+      </div>
+    </div>
+
+    <details class="engine-box" ${state.engineOpen ? 'open' : ''} data-details="engine">
+      <summary>
+        <span>Signalsmith Engine &amp; Options</span>
+        ${ico('chevDown')}
+      </summary>
+      <div class="engine-body">
+        <div class="ctrl-head">
+          <label for="pitch-prof" style="font-size:0.74rem;color:var(--muted)">Profile</label>
+          <select id="pitch-prof" class="sc-select" data-select="profile">
+            <option value="low"${fx.profile === 'low' ? ' selected' : ''}>Low-Latency (~38 ms)</option>
+            <option value="clarity"${fx.profile === 'clarity' ? ' selected' : ''}>Max Clarity (~82 ms)</option>
+          </select>
+        </div>
+        <div class="switch-row">
+          <span>Formant preserve</span>
+          <button type="button" class="switch" data-action="toggle-fx" data-val="formant" aria-label="Formant preservation" aria-pressed="${fx.formant}"></button>
+        </div>
+        <div class="switch-row">
+          <span>Master bypass (A/B)</span>
+          <button type="button" class="switch" data-action="toggle-fx" data-val="bypass" aria-label="Master bypass" aria-pressed="${fx.bypass}"></button>
+        </div>
+        <button type="button" class="btn-soft" style="inline-size:100%" data-action="reset-all">${ico('reload')}Reset all effects</button>
+      </div>
+    </details>
+  `;
+}
+
+function renderDockEqTab() {
+  const { fx } = state;
+  const balText = fx.balance === 0 ? 'Center' : `${fx.balance < 0 ? 'L' : 'R'} ${Math.round(Math.abs(fx.balance) * 100)}%`;
+  return `
+    <div class="switch-row">
+      <strong style="font-size:0.82rem">10-Band Equalizer</strong>
+      <button type="button" class="switch" data-action="toggle-fx" data-val="eqOn" aria-label="Toggle 10-band equalizer" aria-pressed="${fx.eqOn}"></button>
+    </div>
+
+    <div class="pill-row" role="group" aria-label="EQ presets">
+      ${Object.keys(EQ_PRESETS).map(name => `<button type="button" class="mini-chip" data-action="eq-preset" data-val="${esc(name)}" aria-pressed="${fx.eqPreset === name}">${esc(name)}</button>`).join('')}
+    </div>
+
+    <div class="eq-faders${fx.eqOn ? '' : ' disabled'}" aria-label="10-band equalizer sliders">
+      ${EQ_FREQS.map((freq, idx) => {
+        const g = fx.eq[idx];
+        const pos = 50 - (g / 24) * 100;
+        const barTop = Math.min(50, pos);
+        const barH = Math.abs(pos - 50);
+        return `<label class="eq-col">
+          <output class="${g !== 0 ? 'nonzero' : ''}" data-eq-out="${idx}">${g > 0 ? '+' + g : g}</output>
+          <span class="eq-rail">
+            <span class="eq-bar" data-eq-bar="${idx}" style="top:${barTop}%;height:${barH}%"></span>
+            <span class="eq-thumb" data-eq-thumb="${idx}" style="top:${pos}%"></span>
+            <input type="range" class="eq-native" data-eq="${idx}" min="-12" max="12" step="0.5" value="${g}" ${fx.eqOn ? '' : 'disabled'} aria-label="${freq} Hz" aria-valuetext="${g} dB" title="${freq} Hz · Double-click to reset">
+          </span>
+          <span>${freq}</span>
+        </label>`;
+      }).join('')}
+    </div>
+
+    <div class="ctrl-block">
+      <div class="ctrl-head"><label for="boost-r">Output Boost (Limiter)</label><output class="ctrl-val mono" data-out="boost">${fx.boost > 0 ? '+' : ''}${fx.boost} dB</output></div>
+      <input id="boost-r" type="range" class="sc-range" data-range="boost" min="-6" max="12" step="1" value="${fx.boost}">
+    </div>
+
+    <div class="ctrl-block">
+      <div class="ctrl-head"><label for="bal-r">Stereo Balance</label><output class="ctrl-val mono muted" data-out="balance">${balText}</output></div>
+      <input id="bal-r" type="range" class="sc-range" data-range="balance" min="-1" max="1" step="0.05" value="${fx.balance}">
+    </div>
+  `;
+}
+
+function renderDockMicTab() {
+  const { mic } = state;
+  return `
+    <div class="ctrl-block">
+      <label for="mic-dev" class="ctrl-label">Windows Mic Input</label>
+      <select id="mic-dev" class="sc-select" data-select="mic">
+        ${MICS.map(m => `<option value="${esc(m)}"${mic.device === m ? ' selected' : ''}>${esc(m)}</option>`).join('')}
+      </select>
+    </div>
+
+    <div class="card-box" style="padding:8px 10px">
+      <div class="ctrl-head">
+        <span style="font-size:0.75rem;font-weight:600">WASAPI Low-Latency</span>
+        <span class="badge green mono">12 ms</span>
+      </div>
+      <span style="font-size:0.7rem;color:var(--muted)">Direct vocal bus — bypasses key shift &amp; vocal remover.</span>
+    </div>
+
+    <div class="vu-card">
+      <div class="ctrl-head">
+        <span style="font-size:0.72rem;font-weight:600">Input Level</span>
+        <span class="mono" style="font-size:0.7rem;color:var(--muted)" data-vu-db>−14 dB</span>
+      </div>
+      <div class="vu-strip" data-vu-strip aria-hidden="true">${'<i></i>'.repeat(20)}</div>
+    </div>
+
+    <div class="ctrl-block">
+      <div class="ctrl-head">
+        <label for="mic-gain">Mic Gain</label>
+        <div class="ctrl-right">
+          <output class="ctrl-val mono" data-out="micGain">${mic.gain}%</output>
+          <button type="button" class="mini-chip" data-action="mic-mute" aria-pressed="${mic.muted}">${mic.muted ? 'Muted' : 'Mute'}</button>
+        </div>
+      </div>
+      <input id="mic-gain" type="range" class="sc-range thick" data-range="micGain" min="0" max="200" step="1" value="${mic.gain}">
+    </div>
+
+    <div class="ctrl-block">
+      <div class="ctrl-head"><label for="mic-rev">Stereo Reverb</label><output class="ctrl-val mono" data-out="reverb">${mic.reverb}%</output></div>
+      <input id="mic-rev" type="range" class="sc-range" data-range="reverb" min="0" max="100" step="1" value="${mic.reverb}">
+      <div class="pill-row" style="margin-block-start:4px">
+        ${['Room', 'Hall', 'Arena'].map(r => `<button type="button" class="mini-chip" data-action="mic-room" data-val="${r}" aria-pressed="${mic.room === r}">${r}</button>`).join('')}
+      </div>
+    </div>
+
+    <div class="ctrl-block">
+      <div class="ctrl-head"><label for="mic-echo">Echo / Delay</label><output class="ctrl-val mono" data-out="echo">${mic.echo}%</output></div>
+      <input id="mic-echo" type="range" class="sc-range" data-range="echo" min="0" max="100" step="1" value="${mic.echo}">
+    </div>
+
+    <div class="ctrl-block">
+      <span class="ctrl-label">Vocal EQ</span>
+      <div class="pill-row">
+        ${['Natural', 'Warm', 'Bright', 'Stage'].map(p => `<button type="button" class="mini-chip" data-action="mic-eq" data-val="${p}" aria-pressed="${mic.eq === p}">${p}</button>`).join('')}
+      </div>
+    </div>
+  `;
+}
+
+function renderDock() {
+  return `<aside class="dock" aria-label="Sound studio controls">
+    <div class="dock-header">
+      <span class="dock-title">${ico('sliders')}Sound Studio</span>
+      <button type="button" class="icon-btn" data-action="toggle-dock" aria-label="Collapse Sound Studio" title="Collapse Sound Studio">${ico('fold')}</button>
+    </div>
+    <div class="seg-tabs" role="tablist" aria-label="Studio tabs">
+      <button type="button" data-action="dock-tab" data-val="fx" aria-pressed="${state.dockTab === 'fx'}">Key &amp; FX</button>
+      <button type="button" data-action="dock-tab" data-val="eq" aria-pressed="${state.dockTab === 'eq'}">EQ</button>
+      <button type="button" data-action="dock-tab" data-val="mic" aria-pressed="${state.dockTab === 'mic'}">Mic</button>
+    </div>
+    <div class="dock-content">
+      ${state.dockTab === 'fx' ? renderDockFxTab() : state.dockTab === 'eq' ? renderDockEqTab() : renderDockMicTab()}
+    </div>
+  </aside>`;
+}
+
+function renderQuickBar({ mini = false, showExpand = false } = {}) {
+  return `
+    <button type="button" class="icon-btn bordered" data-action="key-delta" data-val="-1" aria-label="Key down">${ico('minus')}</button>
+    <span class="badge key mono">KEY ${fmtKey(state.fx.key)}</span>
+    <button type="button" class="icon-btn bordered" data-action="key-delta" data-val="1" aria-label="Key up">${ico('plus')}</button>
+    <button type="button" class="btn-soft" data-action="vocal-toggle" aria-pressed="${state.fx.vocal > 0}">Vocal ${state.fx.vocal > 0 ? state.fx.vocal + '%' : 'Off'}</button>
+    <button type="button" class="btn-soft" data-action="mic-mute" aria-pressed="${state.mic.muted}">${ico(state.mic.muted ? 'micOff' : 'mic')}Mic</button>
+    ${showExpand ? `<button type="button" class="btn-primary" data-action="toggle-dock">${ico('sliders')}Sound Studio</button>` : ''}
+    ${mini ? `<button type="button" class="icon-btn bordered" data-action="mode" data-val="studio" aria-label="Return to Main Studio" title="Open Studio">${ico('expand')}</button>` : ''}
+  `;
+}
+
+function renderStatusBar() {
+  return `<footer class="status-bar">
+    <span class="status-engine"><i class="status-dot${state.live ? ' live' : ''}" aria-hidden="true"></i>${esc(engineLabel())}</span>
+    <span class="status-song">${state.playing ? 'Playing' : 'Paused'} · ${esc(state.song.title)}</span>
+    <span class="badge key mono">${fmtKey(state.fx.key)}</span>
+    <span style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap">${ico(state.mic.muted ? 'micOff' : 'mic')}${state.mic.muted ? 'Muted' : 'Live'}</span>
+    <label style="display:inline-flex;align-items:center;gap:4px">
+      ${ico('headphones')}
+      <select class="sc-select" data-select="output" aria-label="Audio output device">
+        ${OUTPUTS.map(o => `<option value="${esc(o)}"${state.output === o ? ' selected' : ''}>${esc(o)}</option>`).join('')}
+      </select>
+    </label>
+  </footer>`;
+}
+
+function renderMainStudio() {
+  const viewHtml = {
+    sing: renderSingView,
+    library: renderLibraryView,
+    live: renderLiveView,
+    songbook: renderSongbookView,
+    queue: renderQueueView,
+    settings: renderSettingsView
+  }[state.view]();
+
+  return `<section class="app-window${state.maximized ? ' maximized' : ''}${state.minimized ? ' minimized' : ''}" aria-label="SingComfy Desktop Studio">
+    ${renderChrome()}
+    <div class="studio-body${state.dockOpen ? '' : ' dock-closed'}">
+      ${renderRail()}
+      <section class="main-pane" aria-label="${esc(state.view)} view">${viewHtml}</section>
+      ${state.dockOpen ? renderDock() : ''}
+    </div>
+    <div class="bottom-dock-bar" ${state.dockOpen ? 'hidden' : ''}>${renderQuickBar({ showExpand: true })}</div>
+    ${renderStatusBar()}
+  </section>`;
+}
+
+function renderTvMode() {
+  return `<section class="tv-layout" aria-label="TV Stage Mode split view">
+    <div class="tv-col">
+      <div class="monitor-head">${ico('studio')}<strong>Display 1 · Laptop</strong><span>Host Control Deck</span></div>
+      <div class="host-shell">
+        <div class="chrome" style="min-block-size:40px;padding-inline:10px;justify-content:space-between">
+          ${BRAND_SVG}
+          <button type="button" class="btn-soft" data-action="mode" data-val="studio">${ico('close')}Exit TV</button>
+        </div>
+        <div class="host-inner">
+          <div class="now-playing">
+            <div class="song-ident">
+              <span class="art-thumb accent-${state.song.accent}">${ico('sing')}</span>
+              <div class="song-text"><div class="song-name">${esc(state.song.title)}</div><div class="song-artist">${esc(state.song.artist)}</div></div>
+            </div>
+          </div>
+          ${renderTransport({ hideFs: true })}
+          <div class="pill-row">${renderQuickBar()}</div>
+          <div class="section-label"><h3>Up Next (${state.queue.length})</h3></div>
+          <div style="display:grid;gap:6px">
+            ${state.queue.map((e, i) => {
+              const s = findSong(e.id);
+              return s ? `<div class="track-item"><span class="mono" style="color:var(--subtle);font-size:0.72rem">${i + 1}</span><button type="button" class="track-hit" data-action="play-queue-idx" data-val="${i}"><span class="song-text"><span class="song-name" style="display:block">${esc(s.title)}</span></span></button><span class="badge">${esc(e.singer)}</span></div>` : '';
+            }).join('')}
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="tv-col">
+      <div class="monitor-head">${ico('tv')}<strong>Display 2 · Living Room TV</strong><span>Borderless 4K HDMI Stage</span></div>
+      <div class="tv-bezel">${renderVideoStage({ tv: true })}</div>
+    </div>
+  </section>`;
+}
+
+function renderMiniMode() {
+  const posStyle = state.miniPos ? `left:${state.miniPos.x}px;top:${state.miniPos.y}px;translate:0 0` : '';
+  return `<section class="mini-stage" data-mini-stage aria-label="Floating Mini Overlay preview">
+    <div class="ext-app">
+      <div class="ext-bar">
+        <span style="display:inline-flex;align-items:center;gap:8px">${ico('music')}Desktop Music Player</span>
+        <span class="badge">External Windows App</span>
+      </div>
+      <div class="ext-grid">
+        <div class="ext-nav">
+          <span style="font-size:0.74rem;color:var(--text);font-weight:600">Home</span>
+          <span style="font-size:0.74rem;color:var(--muted)">Search</span>
+          <span style="font-size:0.74rem;color:var(--muted)">Karaoke Mix</span>
+        </div>
+        <div class="ext-main">
+          <div class="song-ident">
+            <span class="art-thumb accent-${state.song.accent}" style="inline-size:52px;block-size:52px">${ico('music')}</span>
+            <div class="song-text"><div class="song-name" style="font-size:1.05rem">${esc(state.song.title)}</div><div class="song-artist">${esc(state.song.artist)}</div></div>
+          </div>
+          ${renderTransport({ hideFs: true })}
+          <p style="font-size:0.75rem;color:var(--muted)">Drag the floating SingComfy bar below anywhere over your screen while Live FX shifts external app audio in real time.</p>
+        </div>
+      </div>
+    </div>
+    <div class="floating-pill" data-mini-pill style="${posStyle}">
+      <button type="button" class="icon-btn drag-grip" data-mini-drag aria-label="Drag floating overlay">${ico('grip')}</button>
+      <i class="status-dot${state.live ? ' live' : ''}" aria-hidden="true"></i>
+      ${renderQuickBar({ mini: true })}
+    </div>
+  </section>`;
+}
+
+function renderFullscreen() {
+  const fs = $('#fs-layer');
+  if (!state.fullscreen) { fs.innerHTML = ''; return; }
+  fs.innerHTML = `<div class="fs-shell" role="region" aria-label="Fullscreen karaoke">
+    ${renderVideoStage({ fs: true })}
+    <div class="fs-corner">${renderQuickBar()}</div>
+    ${renderTransport()}
+  </div>`;
+}
+
+function syncAllSliders(root = document) {
+  $$('input[type="range"].sc-range', root).forEach(el => {
+    el.style.setProperty('--attr-min', el.min || 0);
+    el.style.setProperty('--attr-max', el.max || 100);
+    el.style.setProperty('--control-value', el.value);
+  });
+}
+
+function render() {
+  const mainScroll = $('.main-pane')?.scrollTop ?? 0;
+  const dockScroll = $('.dock-content')?.scrollTop ?? 0;
+  renderModeTabs();
+  $('#app').innerHTML = state.mode === 'studio' ? renderMainStudio() : state.mode === 'tv' ? renderTvMode() : renderMiniMode();
+  renderFullscreen();
+  syncAllSliders();
+  const mp = $('.main-pane'); if (mp) mp.scrollTop = mainScroll;
+  const dc = $('.dock-content'); if (dc) dc.scrollTop = dockScroll;
+}
+
+// Event delegation
+document.addEventListener('click', e => {
+  const btn = e.target.closest('[data-action]');
+  if (!btn || btn.disabled) return;
+  const act = btn.dataset.action;
+  const val = btn.dataset.val;
+
+  if (act === 'mode') { state.mode = val; render(); }
+  else if (act === 'view') { state.view = val; render(); }
+  else if (act === 'dock-tab') { state.dockTab = val; render(); }
+  else if (act === 'toggle-dock') { state.dockOpen = !state.dockOpen; render(); }
+  else if (act === 'win-min') { state.minimized = !state.minimized; render(); }
+  else if (act === 'win-max') { state.maximized = !state.maximized; state.minimized = false; render(); }
+  else if (act === 'win-close') { state.minimized = true; render(); }
+  else if (act === 'play-toggle') {
+    state.playing = !state.playing;
+    if (state.song.url) { state.playing ? localAudio.play().catch(() => {}) : localAudio.pause(); }
+    render();
+  }
+  else if (act === 'fullscreen') { state.fullscreen = !state.fullscreen; render(); }
+  else if (act === 'site') {
+    const i = Number(val);
+    state.activeSite = i;
+    state.url = SITES[i].url;
+    state.view = 'sing';
+    render();
+  }
+  else if (act === 'load-song') {
+    const s = findSong(val);
+    if (s) loadSong(s);
+  }
+  else if (act === 'bookmark') {
+    if (state.bookmarks.has(val)) state.bookmarks.delete(val);
+    else state.bookmarks.add(val);
+    render();
+  }
+  else if (act === 'add-queue') {
+    state.queue.push({ id: val, singer: 'You' });
+    render();
+  }
+  else if (act === 'next-queue') {
+    const next = state.queue.shift();
+    if (next) { const s = findSong(next.id); if (s) loadSong(s); }
+  }
+  else if (act === 'play-queue-idx') {
+    const [picked] = state.queue.splice(Number(val), 1);
+    if (picked) { const s = findSong(picked.id); if (s) loadSong(s); }
+  }
+  else if (act === 'q-up') {
+    const i = Number(val);
+    if (i > 0) { [state.queue[i - 1], state.queue[i]] = [state.queue[i], state.queue[i - 1]]; render(); }
+  }
+  else if (act === 'q-down') {
+    const i = Number(val);
+    if (i < state.queue.length - 1) { [state.queue[i + 1], state.queue[i]] = [state.queue[i], state.queue[i + 1]]; render(); }
+  }
+  else if (act === 'key-delta') {
+    state.fx.key = clamp(state.fx.key + Number(val), -12, 12);
+    state.restoredBanner = null;
+    state.tvNotice = `Key ${fmtKey(state.fx.key)}`;
+    syncMemory();
+    render();
+  }
+  else if (act === 'key-set') {
+    state.fx.key = Number(val);
+    state.restoredBanner = null;
+    state.tvNotice = `Key ${fmtKey(state.fx.key)}`;
+    syncMemory();
+    render();
+  }
+  else if (act === 'vocal-toggle') {
+    state.fx.vocal = state.fx.vocal > 0 ? 0 : 85;
+    state.restoredBanner = null;
+    syncMemory();
+    render();
+  }
+  else if (act === 'speed-reset') {
+    state.fx.speed = 100;
+    syncMemory();
+    render();
+  }
+  else if (act === 'reset-restored') {
+    state.fx.key = 0; state.fx.speed = 100; state.fx.vocal = 0;
+    state.restoredBanner = null;
+    syncMemory();
+    render();
+  }
+  else if (act === 'reset-all') {
+    state.fx = { ...state.fx, key: 0, speed: 100, vocal: 0, formant: false, bypass: false, eqOn: true, eqPreset: 'Flat', eq: [...EQ_PRESETS.Flat], boost: 0, balance: 0 };
+    state.restoredBanner = null;
+    syncMemory();
+    render();
+  }
+  else if (act === 'loop') {
+    if (val === 'a') { state.loop = { a: state.time, b: null }; }
+    else if (val === 'b' && state.loop.a !== null && state.time > state.loop.a + 0.5) {
+      state.loop.b = state.time;
+      state.time = state.loop.a;
+    } else if (val === 'clear') { state.loop = { a: null, b: null }; }
+    render();
+  }
+  else if (act === 'toggle-fx') {
+    state.fx[val] = !state.fx[val];
+    render();
+  }
+  else if (act === 'eq-preset') {
+    state.fx.eqPreset = val;
+    state.fx.eq = [...EQ_PRESETS[val]];
+    state.fx.eqOn = true;
+    render();
+  }
+  else if (act === 'mic-mute') { state.mic.muted = !state.mic.muted; render(); }
+  else if (act === 'mic-room') { state.mic.room = val; render(); }
+  else if (act === 'mic-eq') { state.mic.eq = val; render(); }
+  else if (act === 'toggle-live') { state.live = !state.live; render(); }
+  else if (act === 'live-app') { state.liveApp = val; render(); }
+  else if (act === 'toggle-driverless') { state.driverless = !state.driverless; render(); }
+  else if (act === 'lib-filter') { state.libFilter = val; render(); }
+  else if (act === 'lib-folder') { state.libFolder = state.libFolder === val ? '' : val; render(); }
+  else if (act === 'open-files') { $('#file-picker').click(); }
+  else if (act === 'open-link') {
+    const dlg = $('#modal');
+    dlg.innerHTML = `<form method="dialog" style="display:grid;gap:10px" data-form="direct-link">
+      <h3 style="font-size:0.95rem">Open HTTPS Media Link</h3>
+      <input type="url" name="url" class="search-input" placeholder="https://example.com/backing-track.mp3" required>
+      <div style="display:flex;justify-content:flex-end;gap:6px">
+        <button type="button" class="btn-soft" onclick="this.closest('dialog').close()">Cancel</button>
+        <button type="submit" class="btn-primary">Open</button>
+      </div>
+    </form>`;
+    dlg.showModal();
+  }
+  else if (act === 'test-route') {
+    state.restoredBanner = 'VB-Cable route verified (28 ms round-trip)';
+    render();
+  }
+  else if (act === 'export-json') {
+    const blob = new Blob([JSON.stringify({ bookmarks: [...state.bookmarks], memory: state.memory }, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = 'singcomfy-desktop-backup.json';
+    a.click();
+    URL.revokeObjectURL(a.href);
+  }
+});
+
+document.addEventListener('toggle', e => {
+  if (e.target.matches('[data-details="engine"]')) {
+    state.engineOpen = e.target.open;
+  }
+}, true);
+
+document.addEventListener('input', e => {
+  const el = e.target;
+  if (el.matches('input[type="range"].sc-range')) {
+    el.style.setProperty('--control-value', el.value);
+    const kind = el.dataset.range;
+    const v = Number(el.value);
+    if (kind === 'seek') {
+      state.time = v;
+      if (state.song.url && Number.isFinite(localAudio.duration)) localAudio.currentTime = v;
+      updateLivePlaybackDom();
+    } else if (kind === 'vocal') {
+      state.fx.vocal = v;
+      const o = $('[data-out="vocal"]'); if (o) o.textContent = v === 0 ? 'Off' : `${v}%`;
+      syncMemory();
+    } else if (kind === 'speed') {
+      state.fx.speed = v;
+      const o = $('[data-out="speed"]'); if (o) o.textContent = `${v}%`;
+      syncMemory();
+    } else if (kind === 'boost') {
+      state.fx.boost = v;
+      const o = $('[data-out="boost"]'); if (o) o.textContent = `${v > 0 ? '+' : ''}${v} dB`;
+    } else if (kind === 'balance') {
+      state.fx.balance = v;
+      const o = $('[data-out="balance"]'); if (o) o.textContent = v === 0 ? 'Center' : `${v < 0 ? 'L' : 'R'} ${Math.round(Math.abs(v) * 100)}%`;
+    } else if (kind === 'micGain') {
+      state.mic.gain = v;
+      const o = $('[data-out="micGain"]'); if (o) o.textContent = `${v}%`;
+    } else if (kind === 'reverb') {
+      state.mic.reverb = v;
+      const o = $('[data-out="reverb"]'); if (o) o.textContent = `${v}%`;
+    } else if (kind === 'echo') {
+      state.mic.echo = v;
+      const o = $('[data-out="echo"]'); if (o) o.textContent = `${v}%`;
+    } else if (kind === 'liveVol') {
+      state.liveVol = v;
+      render();
+    }
+  } else if (el.matches('[data-eq]')) {
+    const idx = Number(el.dataset.eq);
+    const v = Number(el.value);
+    state.fx.eq[idx] = v;
+    state.fx.eqPreset = 'Custom';
+    const pos = 50 - (v / 24) * 100;
+    const out = $(`[data-eq-out="${idx}"]`);
+    const bar = $(`[data-eq-bar="${idx}"]`);
+    const thumb = $(`[data-eq-thumb="${idx}"]`);
+    if (out) { out.textContent = v > 0 ? `+${v}` : `${v}`; out.classList.toggle('nonzero', v !== 0); }
+    if (bar) { bar.style.top = `${Math.min(50, pos)}%`; bar.style.height = `${Math.abs(pos - 50)}%`; }
+    if (thumb) { thumb.style.top = `${pos}%`; }
+  } else if (el.matches('[data-input="lib-search"]')) {
+    state.libSearch = el.value;
+    render();
+    const focused = $('[data-input="lib-search"]');
+    if (focused) { focused.focus(); focused.setSelectionRange(focused.value.length, focused.value.length); }
+  }
+});
+
+document.addEventListener('dblclick', e => {
+  if (e.target.matches('[data-eq]')) {
+    const idx = Number(e.target.dataset.eq);
+    state.fx.eq[idx] = 0;
+    render();
+  }
+});
+
+document.addEventListener('change', e => {
+  const el = e.target;
+  if (el.matches('[data-select="output"]')) { state.output = el.value; render(); }
+  else if (el.matches('[data-select="profile"]')) { state.fx.profile = el.value; render(); }
+  else if (el.matches('[data-select="mic"]')) { state.mic.device = el.value; render(); }
+  else if (el.id === 'file-picker' && el.files.length) {
+    const file = el.files[0];
+    const url = URL.createObjectURL(file);
+    const added = {
+      id: `local:drop-${Date.now()}`,
+      title: file.name.replace(/\.[^.]+$/, ''),
+      artist: 'Local file',
+      duration: 180,
+      source: (file.name.split('.').pop() || 'AUDIO').toUpperCase(),
+      kind: file.type.startsWith('video/') ? 'Video' : 'Audio',
+      folder: 'Music',
+      accent: 0,
+      url
+    };
+    SONGS.unshift(added);
+    loadSong(added);
+    el.value = '';
+  }
+});
+
+document.addEventListener('submit', e => {
+  const form = e.target;
+  if (form.matches('[data-form="url"]')) {
+    e.preventDefault();
+    const raw = form.querySelector('input[name="q"]').value.trim();
+    if (!raw) return;
+    const isKaraoke = e.submitter?.value === 'karaoke';
+    if (raw.startsWith('http://')) {
+      state.restoredBanner = 'Only secure HTTPS links are supported';
+      render();
+      return;
+    }
+    state.url = raw.startsWith('https://') ? raw : `https://www.youtube.com/results?search_query=${encodeURIComponent(isKaraoke && !/karaoke/i.test(raw) ? raw + ' karaoke' : raw)}`;
+    const match = SONGS.find(s => !s.kind && (`${s.title} ${s.artist}`).toLowerCase().includes(raw.toLowerCase()));
+    if (match) loadSong(match);
+    else render();
+  } else if (form.matches('[data-form="direct-link"]')) {
+    e.preventDefault();
+    const url = form.querySelector('input[name="url"]').value.trim();
+    if (url.startsWith('https://')) {
+      const added = { id: `web:${Date.now()}`, title: url.split('/').pop() || 'Stream', artist: new URL(url).host, duration: 210, source: 'HTTPS', kind: 'Audio', folder: 'Music', accent: 2, url };
+      SONGS.unshift(added);
+      loadSong(added);
+    }
+    $('#modal').close();
+  }
+});
+
+// Dragging Mini Overlay
+let dragState = null;
+document.addEventListener('pointerdown', e => {
+  const grip = e.target.closest('[data-mini-drag]');
+  if (!grip) return;
+  const pill = $('[data-mini-pill]');
+  const stage = $('[data-mini-stage]');
+  if (!pill || !stage) return;
+  const pr = pill.getBoundingClientRect();
+  const sr = stage.getBoundingClientRect();
+  dragState = { pill, sr, ox: e.clientX - pr.left, oy: e.clientY - pr.top };
+  grip.setPointerCapture(e.pointerId);
+});
+document.addEventListener('pointermove', e => {
+  if (!dragState) return;
+  const { pill, sr, ox, oy } = dragState;
+  const x = clamp(e.clientX - sr.left - ox, 10, sr.width - pill.offsetWidth - 10);
+  const y = clamp(e.clientY - sr.top - oy, 10, sr.height - pill.offsetHeight - 10);
+  state.miniPos = { x, y };
+  pill.style.left = `${x}px`;
+  pill.style.top = `${y}px`;
+  pill.style.translate = '0 0';
+});
+document.addEventListener('pointerup', () => { dragState = null; });
+
+function updateLivePlaybackDom() {
+  const s = state.song;
+  const lines = s.lyrics || [s.title, s.artist];
+  const segLen = Math.max(1, s.duration / lines.length);
+  const idx = clamp(Math.floor(state.time / segLen), 0, lines.length - 1);
+  const ratio = clamp((state.time % segLen) / segLen, 0, 1);
+  const nextLine = lines[(idx + 1) % lines.length];
+
+  $$('[data-time]').forEach(el => { el.textContent = fmtTime(state.time); });
+  $$('[data-range="seek"]').forEach(el => {
+    el.value = state.time.toFixed(1);
+    el.style.setProperty('--control-value', el.value);
+  });
+  const html = lyricWordsHtml(lines[idx], ratio);
+  $$('[data-lyric-cur]').forEach(el => { if (el.innerHTML !== html) el.innerHTML = html; });
+  $$('[data-lyric-next]').forEach(el => { if (el.textContent !== nextLine) el.textContent = nextLine; });
+  $$('.progress-dots').forEach(dots => {
+    [...dots.children].forEach((dot, i) => dot.classList.toggle('on', i === idx));
+  });
+}
+
+function tick(now) {
+  const dt = Math.min(0.25, (now - lastFrame) / 1000);
+  lastFrame = now;
+  if (state.playing) {
+    state.time += dt * (state.live ? 1 : state.fx.speed / 100);
+    if (state.loop.a !== null && state.loop.b !== null && state.time >= state.loop.b) {
+      state.time = state.loop.a;
+    } else if (state.time >= state.song.duration) {
+      state.time = 0;
+    }
+    updateLivePlaybackDom();
+  }
+  const vuStrip = $('[data-vu-strip]');
+  if (vuStrip) {
+    const level = state.mic.muted ? 0 : Math.round((0.35 + 0.42 * Math.abs(Math.sin(now / 210)) + 0.18 * Math.abs(Math.cos(now / 95))) * (state.mic.gain / 120) * 20);
+    [...vuStrip.children].forEach((bar, i) => bar.classList.toggle('lit', i < level));
+    const db = $('[data-vu-db]');
+    if (db) db.textContent = state.mic.muted ? '−∞ dB' : `${Math.round(-36 + (clamp(level, 0, 20) / 20) * 34)} dB`;
+  }
+  requestAnimationFrame(tick);
+}
+
+render();
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>

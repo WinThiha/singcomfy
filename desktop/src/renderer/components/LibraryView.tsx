@@ -1,0 +1,356 @@
+import React, { useMemo, useRef, useState } from 'react'
+import type { AbLoop, LocalTrack, SongFxMemory } from '@shared/types'
+import { Icon } from './Icons'
+import { RangeSlider } from './RangeSlider'
+import { fmtSec, fmtSemis } from './SoundStudioDock'
+
+interface LibraryViewProps {
+  tracks: LocalTrack[]
+  watchedFolders: string[]
+  memories: Record<string, SongFxMemory>
+  activeTrack: LocalTrack | null
+  directStreamTitle: string | null
+  playing: boolean
+  currentTime: number
+  duration: number
+  loop: AbLoop
+  videoHostRef: React.RefObject<HTMLDivElement | null>
+  isVideoActive: boolean
+  onSelectTrack: (track: LocalTrack) => void
+  onTogglePlay: () => void
+  onSeek: (sec: number) => void
+  onAddToQueue: (track: LocalTrack) => void
+  onOpenFiles: () => void
+  onOpenDirectLink: (url: string) => void
+  onAddFolder: () => void
+  onRescan: () => void
+  onDropFiles: (paths: string[]) => void
+}
+
+export function LibraryView({
+  tracks,
+  watchedFolders,
+  memories,
+  activeTrack,
+  directStreamTitle,
+  playing,
+  currentTime,
+  duration,
+  loop,
+  videoHostRef,
+  isVideoActive,
+  onSelectTrack,
+  onTogglePlay,
+  onSeek,
+  onAddToQueue,
+  onOpenFiles,
+  onOpenDirectLink,
+  onAddFolder,
+  onRescan,
+  onDropFiles,
+}: LibraryViewProps): React.ReactElement {
+  const [filter, setFilter] = useState<'all' | 'audio' | 'video'>('all')
+  const [folderFilter, setFolderFilter] = useState<string>('')
+  const [query, setQuery] = useState('')
+  const [dragOver, setDragOver] = useState(false)
+  const [linkUrl, setLinkUrl] = useState('')
+  const dialogRef = useRef<HTMLDialogElement | null>(null)
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    return tracks.filter((t) => {
+      if (filter === 'audio' && t.isVideo) return false
+      if (filter === 'video' && !t.isVideo) return false
+      if (folderFilter && t.folder !== folderFilter) return false
+      if (q && !`${t.title} ${t.artist} ${t.format}`.toLowerCase().includes(q)) return false
+      return true
+    })
+  }, [tracks, filter, folderFilter, query])
+
+  const folderName = (fullPath: string): string => {
+    const normalized = fullPath.replace(/[\\/]+$/, '')
+    const parts = normalized.split(/[\\/]/)
+    return parts[parts.length - 1] || fullPath
+  }
+
+  const hasPlayer = activeTrack !== null || directStreamTitle !== null
+  const safeDur = duration > 0 ? duration : activeTrack?.durationSec || 1
+  const aPct = loop.a !== null ? (loop.a / safeDur) * 100 : null
+  const bPct = loop.b !== null ? (loop.b / safeDur) * 100 : null
+
+  return (
+    <div
+      className="pane-inner"
+      onDragOver={(e) => {
+        e.preventDefault()
+        setDragOver(true)
+      }}
+      onDragLeave={() => setDragOver(false)}
+      onDrop={(e) => {
+        e.preventDefault()
+        setDragOver(false)
+        const files = Array.from(e.dataTransfer.files)
+        const paths = files
+          .map((f) => window.singcomfy.library.getPathForFile(f))
+          .filter((p) => p.length > 0)
+        if (paths.length > 0) onDropFiles(paths)
+      }}
+    >
+      <div className="view-header">
+        <h2>Local Library</h2>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          <button type="button" className="btn-soft" onClick={onOpenFiles}>
+            <Icon name="folder" />
+            Open file
+          </button>
+          <button
+            type="button"
+            className="btn-soft"
+            onClick={() => dialogRef.current?.showModal()}
+          >
+            <Icon name="link" />
+            HTTPS link
+          </button>
+          <button type="button" className="icon-btn bordered" onClick={onRescan} aria-label="Rescan folders" title="Rescan folders">
+            <Icon name="reload" />
+          </button>
+        </div>
+      </div>
+
+      <div className="pill-row">
+        {watchedFolders.map((dir) => (
+          <button
+            key={dir}
+            type="button"
+            className="pill"
+            aria-pressed={folderFilter === dir}
+            onClick={() => setFolderFilter(folderFilter === dir ? '' : dir)}
+            title={dir}
+          >
+            <Icon name="folder" />
+            {folderName(dir)}
+          </button>
+        ))}
+        <button type="button" className="pill" onClick={onAddFolder}>
+          <Icon name="plus" />
+          Add folder
+        </button>
+      </div>
+
+      <div className={`drop-hint${dragOver ? ' over' : ''}`}>
+        <Icon name="music" />
+        <span>
+          Drop audio or video files (.mp3, .flac, .wav, .mp4, .webm) or folders here to play with Signalsmith DSP.
+        </span>
+      </div>
+
+      <section
+        className="local-video-stage"
+        aria-label="Local media player"
+        hidden={!hasPlayer}
+      >
+        <div
+          ref={videoHostRef}
+          style={{ display: hasPlayer && isVideoActive ? 'block' : 'none', background: '#000' }}
+        />
+        {hasPlayer ? (
+          <div className="local-transport">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+              <span className="art-thumb">
+                {activeTrack?.coverDataUrl ? (
+                  <img src={activeTrack.coverDataUrl} alt="" />
+                ) : (
+                  <Icon name={isVideoActive ? 'video' : 'music'} />
+                )}
+              </span>
+              <div className="song-text">
+                <div className="song-name">{activeTrack?.title ?? directStreamTitle}</div>
+                <div className="song-artist">
+                  {activeTrack
+                    ? `${activeTrack.artist || 'Local file'} · ${activeTrack.format}`
+                    : 'Direct HTTPS Stream'}
+                </div>
+              </div>
+              {activeTrack ? (
+                <button
+                  type="button"
+                  className="btn-soft"
+                  onClick={() => onAddToQueue(activeTrack)}
+                >
+                  <Icon name="plus" />
+                  Queue
+                </button>
+              ) : null}
+            </div>
+
+            <div className="seek-box">
+              {aPct !== null && bPct !== null ? (
+                <span
+                  className="loop-overlay"
+                  style={{ left: `${aPct}%`, width: `${Math.max(1, bPct - aPct)}%` }}
+                />
+              ) : null}
+              {aPct !== null ? <span className="loop-pin" style={{ left: `${aPct}%` }} /> : null}
+              {bPct !== null ? <span className="loop-pin" style={{ left: `${bPct}%` }} /> : null}
+              <RangeSlider
+                min={0}
+                max={safeDur}
+                step={0.25}
+                value={Math.min(currentTime, safeDur)}
+                ariaLabel="Playback position"
+                ariaValueText={`${fmtSec(currentTime)} of ${fmtSec(safeDur)}`}
+                onChange={onSeek}
+              />
+            </div>
+
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                <button
+                  type="button"
+                  className="play-btn"
+                  onClick={onTogglePlay}
+                  aria-label={playing ? 'Pause' : 'Play'}
+                >
+                  <Icon name={playing ? 'pause' : 'play'} />
+                </button>
+                <span className="mono" style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>
+                  {fmtSec(currentTime)} / {fmtSec(safeDur)}
+                </span>
+              </div>
+              {loop.a !== null ? (
+                <span className="badge gold mono">
+                  A–B {fmtSec(loop.a)}
+                  {loop.b !== null ? `–${fmtSec(loop.b)}` : '…'}
+                </span>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+      </section>
+
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+        <div className="pill-row">
+          {(['all', 'audio', 'video'] as const).map((kind) => (
+            <button
+              key={kind}
+              type="button"
+              className="pill"
+              aria-pressed={filter === kind}
+              onClick={() => setFilter(kind)}
+            >
+              {kind === 'all' ? 'All' : kind === 'audio' ? 'Audio' : 'Video'}
+            </button>
+          ))}
+        </div>
+        <input
+          type="search"
+          className="search-input"
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          placeholder="Filter library by title, artist, or format…"
+          aria-label="Filter local library"
+        />
+      </div>
+
+      <div style={{ display: 'grid', gap: 6 }}>
+        {filtered.length === 0 ? (
+          <div className="card-box">
+            <p style={{ color: 'var(--muted)', fontSize: '0.8rem' }}>
+              {tracks.length === 0
+                ? 'No audio or video files found yet. Add a watched folder or drop files here.'
+                : 'No tracks match your filter.'}
+            </p>
+          </div>
+        ) : (
+          filtered.map((track) => {
+            const mem = memories[track.id]
+            const isActive = activeTrack?.id === track.id
+            return (
+              <div key={track.id} className={`track-item${isActive ? ' current' : ''}`}>
+                <button
+                  type="button"
+                  className="track-hit"
+                  onClick={() => onSelectTrack(track)}
+                >
+                  <span className="art-thumb">
+                    {track.coverDataUrl ? (
+                      <img src={track.coverDataUrl} alt="" />
+                    ) : (
+                      <Icon name={track.isVideo ? 'video' : 'music'} />
+                    )}
+                  </span>
+                  <span className="song-text">
+                    <span className="song-name" style={{ display: 'block' }}>
+                      {track.title}
+                    </span>
+                    <span className="song-artist" style={{ display: 'block' }}>
+                      {track.artist || folderName(track.folder)}
+                    </span>
+                  </span>
+                </button>
+                <span className="badge">{track.format}</span>
+                {track.durationSec > 0 ? (
+                  <span className="mono" style={{ fontSize: '0.72rem', color: 'var(--subtle)' }}>
+                    {fmtSec(track.durationSec)}
+                  </span>
+                ) : null}
+                {mem && Math.abs(mem.pitchSemitones) > 0.01 ? (
+                  <span className="badge key mono">{fmtSemis(mem.pitchSemitones)}</span>
+                ) : null}
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label={`Add ${track.title} to queue`}
+                  title="Add to Queue"
+                  onClick={() => onAddToQueue(track)}
+                >
+                  <Icon name="plus" />
+                </button>
+              </div>
+            )
+          })
+        )}
+      </div>
+
+      <dialog ref={dialogRef} className="sc-dialog">
+        <form
+          style={{ display: 'grid', gap: 12 }}
+          onSubmit={(e) => {
+            e.preventDefault()
+            const trimmed = linkUrl.trim()
+            if (!trimmed) return
+            onOpenDirectLink(trimmed)
+            setLinkUrl('')
+            dialogRef.current?.close()
+          }}
+        >
+          <h3 style={{ fontSize: '0.95rem' }}>Open HTTPS Media Link</h3>
+          <p style={{ fontSize: '0.76rem', color: 'var(--muted)' }}>
+            Direct audio/video streams (.mp3, .flac, .mp4, .m3u8) play through Signalsmith DSP.
+            Websites open in Sing Browser.
+          </p>
+          <input
+            type="url"
+            className="search-input"
+            value={linkUrl}
+            onChange={(e) => setLinkUrl(e.target.value)}
+            placeholder="https://example.com/backing-track.mp3"
+            required
+          />
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+            <button
+              type="button"
+              className="btn-soft"
+              onClick={() => dialogRef.current?.close()}
+            >
+              Cancel
+            </button>
+            <button type="submit" className="btn-primary">
+              Open
+            </button>
+          </div>
+        </form>
+      </dialog>
+    </div>
+  )
+}

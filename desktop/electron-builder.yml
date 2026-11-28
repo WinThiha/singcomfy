@@ -1,0 +1,22 @@
+appId: com.singcomfy.desktop
+productName: SingComfy
+directories:
+  output: dist
+  buildResources: build
+files:
+  - out/**
+  - build/icon.ico
+win:
+  icon: build/icon.ico
+  target:
+    - target: nsis
+      arch: x64
+    - target: zip
+      arch: x64
+nsis:
+  artifactName: SingComfy-Setup-${version}.${ext}
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: SingComfy
