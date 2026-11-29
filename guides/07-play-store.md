@@ -30,8 +30,18 @@ SingComfy now separates the **Play Store (`play`)** and **GitHub (`github`)** bu
 
 ## Store listing checklist
 
-- [ ] App name: SingComfy. Short description (80 chars), e.g. `"Change song keys live. Karaoke key changer, vocal remover and EQ."`
-- [ ] Full description (mention real-time Web Audio karaoke browser + local file player; do not claim Spotify DRM support or YouTube downloading)
+- [ ] App name: `SingComfy`
+- [ ] Short description (78/80 chars): `Sing any song in your key. Karaoke player, pitch shifter, vocal remover & EQ.`
+- [ ] Full description (Play-safe — mentions real-time Web Audio karaoke browser + local player; no Spotify DRM claims, no YouTube downloading, no Live FX / system capture):
+  > Too high? Too low? Make every song fit your voice with SingComfy — a free, ad-free karaoke player and key changer.
+  >
+  > **Built-in Sing browser:** Open YouTube or your favorite karaoke websites and adjust the key (`±12` semitones), playback speed, vocal remover, A–B section loops, and 10-band EQ in real time. Audio plays cleanly over Bluetooth karaoke speakers and headphones with standard volume buttons.
+  >
+  > **Local Library player:** Play audio and video files stored on your device (MP3, FLAC, WAV, M4A, MP4, WebM) or direct HTTPS media links with real-time pitch shifting (`Male −5` / `Female +5` quick presets), tempo control, vocal reduction, EQ presets, and A–B loops.
+  >
+  > **Songbook & key memory:** Bookmark your go-to karaoke tracks and SingComfy automatically remembers your preferred key and vocal level the next time you sing them.
+  >
+  > **Private & open source:** No accounts, no ads, no tracking. All audio processing happens locally on your device.
 - [ ] Icon 512×512, feature graphic 1024×500, at least 2 phone screenshots (use `play` screenshots without the Live FX tab)
 - [ ] Privacy policy URL: `https://winthiha.github.io/singcomfy/privacy.html`
 - [ ] Data safety form: no data collected, no data shared (all settings, key memories, and bookmarks stay in private on-device storage with cloud backup disabled)
