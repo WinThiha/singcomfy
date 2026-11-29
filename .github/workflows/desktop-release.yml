@@ -1,0 +1,150 @@
+name: Desktop Release (Windows & Linux)
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'desktop-v*'
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: desktop/pnpm-lock.yaml
+
+      - name: Install dependencies
+        working-directory: desktop
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        working-directory: desktop
+        run: pnpm run typecheck
+
+      - name: Build Windows packages
+        working-directory: desktop
+        run: pnpm run dist:win
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: singcomfy-desktop-win-x64
+          path: |
+            desktop/dist/SingComfy-Setup-*.exe
+            desktop/dist/SingComfy-*-win.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  build-linux:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            runner: ubuntu-latest
+            experimental: false
+            artifact: singcomfy-desktop-linux-x64
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+            experimental: true
+            artifact: singcomfy-desktop-linux-arm64-experimental
+    runs-on: ${{ matrix.runner }}
+    continue-on-error: ${{ matrix.experimental }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: desktop/pnpm-lock.yaml
+
+      - name: Install RPM packaging dependency
+        run: sudo apt-get update && sudo apt-get install -y rpm
+
+      - name: Install dependencies
+        working-directory: desktop
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        working-directory: desktop
+        run: pnpm run typecheck
+
+      - name: Build Linux packages (${{ matrix.arch }})
+        working-directory: desktop
+        run: pnpm run dist:linux:${{ matrix.arch }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            desktop/dist/*.AppImage
+            desktop/dist/*.deb
+            desktop/dist/*.rpm
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    needs: [build-windows, build-linux]
+    if: startsWith(github.ref, 'refs/tags/desktop-v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Publish Desktop prerelease
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          VER="${TAG#desktop-v}"
+
+          printf '## SingComfy Desktop %s (Windows & Linux)\n\n' "$VER" > release-notes.md
+          cat >> release-notes.md <<'EOF'
+          - **Windows x64** — setup executable (`.exe`) or portable archive (`.zip`).
+          - **Linux x64** — `.deb`, `.rpm`, and portable `.AppImage` packages.
+          EOF
+
+          if compgen -G 'release-assets/*arm64*' > /dev/null || compgen -G 'release-assets/*aarch64*' > /dev/null; then
+            echo '- **Linux arm64 (experimental)** — `.deb`, `.rpm`, and `.AppImage` packages.' >> release-notes.md
+          fi
+
+          cat >> release-notes.md <<'EOF'
+
+          > **Ubuntu 24.04+ AppImage note:** Use the `.deb` package for out-of-the-box Chromium sandbox support; AppImages inside FUSE mounts may require an AppArmor profile or `--no-sandbox` on kernels restricting unprivileged user namespaces.
+          EOF
+
+          if gh release view "$TAG" --repo "${GITHUB_REPOSITORY}" > /dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber --repo "${GITHUB_REPOSITORY}"
+          else
+            gh release create "$TAG" release-assets/* --prerelease --repo "${GITHUB_REPOSITORY}" --title "SingComfy Desktop ${VER} (Windows & Linux)" --notes-file release-notes.md
+          fi
+
+  deploy-pages:
+    needs: [publish]
+    if: startsWith(github.ref, 'refs/tags/desktop-v')
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    uses: ./.github/workflows/deploy-pages.yml
