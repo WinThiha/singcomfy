@@ -23,6 +23,15 @@
 <script type="application/ld+json">
 {
  "@context": "https://schema.org",
+ "@type": "WebSite",
+ "name": "SingComfy",
+ "alternateName": "SingComfy Karaoke Key Changer",
+ "url": "https://winthiha.github.io/singcomfy/"
+}
+</script>
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
  "@type": "SoftwareApplication",
  "name": "SingComfy",
  "alternateName": "SingComfy Karaoke Key Changer",
@@ -32,6 +41,7 @@
  "applicationSubCategory": "Karaoke",
  "softwareVersion": "1.2.1",
  "url": "https://winthiha.github.io/singcomfy/",
+ "image": "https://winthiha.github.io/singcomfy/icon-192.png",
  "downloadUrl": "https://github.com/WinThiha/singcomfy/releases/latest/download/SingComfy.apk",
  "screenshot": [
   "https://winthiha.github.io/singcomfy/screenshots/home.png",
@@ -58,10 +68,18 @@
  "mainEntity": [
   {
    "@type": "Question",
-   "name": "How do I change the key of a YouTube song on Android?",
+   "name": "How do I change the key of a YouTube song on Android, Windows, or Linux?",
    "acceptedAnswer": {
     "@type": "Answer",
-    "text": "Install SingComfy, tap YouTube under \"Sing with\", allow the screen-share prompt, and play the song. Tap the floating bubble and use + or − to move the key up or down in half steps. The tempo stays the same."
+    "text": "On Windows or Linux, open SingComfy Desktop, play any YouTube or music page in the built-in Sing Browser, and adjust the key in Sound Studio or with keyboard shortcuts ([ and ]). On Android, use the built-in Sing browser directly or start Live FX over the YouTube app and adjust the key from the floating bubble."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Does SingComfy work on Windows and Linux PCs?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Yes. SingComfy Desktop is available for Windows 10/11 (installer and portable zip) and Linux (.deb, .rpm, and AppImage) with Signalsmith Stretch real-time pitch shifting, vocal removal, 10-band EQ, local library playback, Songbook key memory, and audio output device selection."
    }
   },
   {
@@ -69,15 +87,15 @@
    "name": "Can I remove the vocals from a YouTube song?",
    "acceptedAnswer": {
     "@type": "Answer",
-    "text": "Yes. SingComfy's vocal remover reduces the lead vocal on most studio recordings, so you can sing over the music."
+    "text": "Yes. SingComfy's vocal remover reduces the lead vocal on most studio recordings across Android, Windows, and Linux so you can sing over the music."
    }
   },
   {
    "@type": "Question",
-   "name": "Does SingComfy need root?",
+   "name": "Does SingComfy need root on Android?",
    "acceptedAnswer": {
     "@type": "Answer",
-    "text": "No. SingComfy uses Android's playback capture feature, which works on normal phones with Android 10 or newer."
+    "text": "No. The built-in Sing browser and local Library need no special permissions, and Live FX uses Android's standard playback capture feature on Android 10 or newer."
    }
   },
   {
@@ -85,15 +103,7 @@
    "name": "Does it work with a Bluetooth karaoke speaker?",
    "acceptedAnswer": {
     "@type": "Answer",
-    "text": "Yes. Turn on \"SingComfy audio output\" in Settings → Accessibility, and the processed music plays only through your Bluetooth speaker. If the switch is greyed out, open Settings → Apps → SingComfy → ⋮ → Allow restricted settings first."
-   }
-  },
-  {
-   "@type": "Question",
-   "name": "Which apps does it work with?",
-   "acceptedAnswer": {
-    "@type": "Answer",
-    "text": "YouTube, YouTube Music, Chrome and most other apps that play music. Apps that block audio capture, like Netflix and some music apps, can't be processed."
+    "text": "Yes. On Windows, Linux, and Android's Sing browser or Library, audio routes straight to your Bluetooth speaker. When using Live FX over external Android apps, turn on \"SingComfy audio output\" in Settings → Accessibility so only the processed sound plays through your speaker."
    }
   },
   {
@@ -101,13 +111,16 @@
    "name": "Is SingComfy free?",
    "acceptedAnswer": {
     "@type": "Answer",
-    "text": "Yes. SingComfy is free and open source, with no ads and no tracking."
+    "text": "Yes. SingComfy is free and open source (GPL-3.0) on Android, Windows, and Linux, with no ads and no tracking."
    }
   }
  ]
 }
 </script>
-<link rel="icon" type="image/png" href="icon.png">
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="48x48" href="icon-48.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <style>
   :root {
     color-scheme: dark;
@@ -201,12 +214,12 @@
 
   <h2>What it does</h2>
   <div class="grid">
-    <div class="card"><b>Key change for any app</b><p>Live FX processes the sound from YouTube, YouTube Music, Chrome and most other apps. Move the key up or down in half steps.</p></div>
-    <div class="card"><b>Floating controls</b><p>A bubble floats over the app you're singing with. Tap it for key, vocal remover, EQ and volume.</p></div>
-    <div class="card"><b>Vocal remover</b><p>Reduces the lead vocal on most studio tracks so you can sing over the music.</p></div>
-    <div class="card"><b>10-band EQ</b><p>Presets for karaoke, bass boost, vocal boost and more, plus an output boost with a limiter.</p></div>
-    <div class="card"><b>Sing browser &amp; local Library</b><p>Play m.youtube.com, music websites, direct HTTPS media links, or local songs and videos with real-time pitch shift, vocal remover, 10-band EQ, speed control, A–B loop, and saved song keys — works over Bluetooth speakers with no special permissions.</p></div>
-    <div class="card"><b>Volume buttons just work</b><p>While Live FX is on, your phone's volume buttons control the karaoke volume.</p></div>
+    <div class="card"><b>Real-time key &amp; tempo change</b><p>Shift any song's key up or down (±12 semitones) and adjust speed independently on Android, Windows, and Linux—powered by Signalsmith Stretch DSP on desktop.</p></div>
+    <div class="card"><b>Sing browser &amp; local Library</b><p>Play YouTube, YouTube Music, SoundCloud, direct HTTPS/HLS links, or local audio and video files with saved per-song keys, bookmarks, A–B section loops, and an Up Next queue.</p></div>
+    <div class="card"><b>Vocal remover</b><p>Reduces the lead vocal on most studio tracks while keeping bass punchy so you can sing right over the music.</p></div>
+    <div class="card"><b>10-band EQ &amp; output boost</b><p>Built-in presets for karaoke, bass boost, vocal boost and more, custom EQ presets on desktop, plus a clean output limiter.</p></div>
+    <div class="card"><b>Desktop Studio controls</b><p>Fullscreen karaoke overlay, keyboard &amp; global shortcuts (<code>[</code>, <code>]</code>, <code>0</code>, <code>V</code>), audio output device picker, and Songbook JSON backup on Windows and Linux.</p></div>
+    <div class="card"><b>Android Live FX &amp; floating bubble</b><p>On Android, process audio from external apps like YouTube or Chrome with a floating control bubble and normal hardware volume buttons.</p></div>
   </div>
 
   <section id="desktop" aria-labelledby="desktop-heading">
@@ -279,21 +292,32 @@
   </div>
 
   <h2>Sing with YouTube</h2>
-  <ol>
-    <li>Open SingComfy and finish the short setup on the home screen: allow the floating bubble and turn on <b>SingComfy audio output</b> in Accessibility. That setting gives SingComfy its own sound channel and lets the volume buttons control it. It never reads your screen.</li>
-    <li>Tap <b>YouTube</b> under "Sing with" and allow the screen-share prompt. Android requires this before one app can process another app's audio. Nothing is recorded or saved.</li>
-    <li>Play a song, then tap the bubble and change the key.</li>
-  </ol>
-  <p class="note"><b>"Restricted setting" when turning on SingComfy audio output?</b> Android blocks accessibility settings for apps installed from a download. Open <b>Settings → Apps → SingComfy</b>, tap the <b>⋮</b> menu (top right), choose <b>Allow restricted settings</b>, then go back and turn it on. SingComfy also works without it: sound then plays on the alarm channel, and the volume buttons work less smoothly.</p>
-  <p class="note">Apps that block audio capture (Netflix and some music apps) can't be processed. Live FX adds a small delay of about 0.1–0.2 seconds. The built-in player has none.</p>
+  <div class="install-guides">
+    <div class="card">
+      <h3>Windows &amp; Linux Desktop</h3>
+      <ol>
+        <li>Open SingComfy Desktop and search or pick a song in the built-in <b>Sing</b> browser (YouTube, YouTube Music, SoundCloud, or any HTTPS site)—or drop local songs and videos into <b>Library</b>.</li>
+        <li>Use the <b>Sound Studio</b> dock (or press <code>[</code> / <code>]</code> for ±1 semitone, <code>Shift+[</code> / <code>Shift+]</code> for half steps, <code>0</code> to reset, <code>V</code> for vocal removal) to dial in your key, tempo, vocal remover, A–B loop, and 10-band EQ.</li>
+        <li>SingComfy automatically remembers your saved key and vocal level per song and lets you pick your headphones or karaoke speaker in <b>Settings</b>.</li>
+      </ol>
+    </div>
+    <div class="card">
+      <h3>Android</h3>
+      <ol>
+        <li>Open SingComfy and sing right away in the built-in <b>Sing</b> browser or local <b>Library</b>—no extra permissions needed, and Bluetooth speakers work out of the box.</li>
+        <li>To process external apps with <b>Live FX</b>, finish the short setup on the home screen (floating bubble + <b>SingComfy audio output</b> in Accessibility), tap <b>YouTube</b> under "Sing with", allow the screen-share prompt, and use the floating bubble to change the key.</li>
+      </ol>
+      <p class="note"><b>"Restricted setting" when turning on SingComfy audio output?</b> Android blocks accessibility settings for sideloaded apps. Open <b>Settings → Apps → SingComfy</b>, tap <b>⋮</b> (top right), choose <b>Allow restricted settings</b>, then turn it on. Apps that block audio capture (like Netflix) can't be processed by Live FX.</p>
+    </div>
+  </div>
 
   <h2>Questions</h2>
-  <details><summary>How do I change the key of a YouTube song on Android?</summary><p>Install SingComfy, tap YouTube under "Sing with", allow the screen-share prompt, and play the song. Tap the floating bubble and use + or − to move the key up or down in half steps. The tempo stays the same.</p></details>
-  <details><summary>Can I remove the vocals from a YouTube song?</summary><p>Yes. SingComfy's vocal remover reduces the lead vocal on most studio recordings, so you can sing over the music.</p></details>
-  <details><summary>Does SingComfy need root?</summary><p>No. SingComfy uses Android's playback capture feature, which works on normal phones with Android 10 or newer.</p></details>
-  <details><summary>Does it work with a Bluetooth karaoke speaker?</summary><p>Yes. Turn on "SingComfy audio output" in Settings → Accessibility, and the processed music plays only through your Bluetooth speaker. If the switch is greyed out, open Settings → Apps → SingComfy → ⋮ → Allow restricted settings first.</p></details>
-  <details><summary>Which apps does it work with?</summary><p>YouTube, YouTube Music, Chrome and most other apps that play music. Apps that block audio capture, like Netflix and some music apps, can't be processed.</p></details>
-  <details><summary>Is SingComfy free?</summary><p>Yes. SingComfy is free and open source, with no ads and no tracking.</p></details>
+  <details><summary>How do I change the key of a YouTube song on Android, Windows, or Linux?</summary><p>On Windows or Linux, open SingComfy Desktop, play any YouTube or music page in the built-in Sing Browser, and adjust the key in Sound Studio or with keyboard shortcuts (<code>[</code> and <code>]</code>). On Android, use the built-in Sing browser directly or start Live FX over the YouTube app and adjust the key from the floating bubble.</p></details>
+  <details><summary>Does SingComfy work on Windows and Linux PCs?</summary><p>Yes. SingComfy Desktop is available for Windows 10/11 (installer and portable zip) and Linux (.deb, .rpm, and AppImage) with Signalsmith Stretch real-time pitch shifting, vocal removal, 10-band EQ, local library playback, Songbook key memory, and audio output device selection.</p></details>
+  <details><summary>Can I remove the vocals from a YouTube song?</summary><p>Yes. SingComfy's vocal remover reduces the lead vocal on most studio recordings across Android, Windows, and Linux so you can sing over the music.</p></details>
+  <details><summary>Does SingComfy need root on Android?</summary><p>No. The built-in Sing browser and local Library need no special permissions, and Live FX uses Android's standard playback capture feature on Android 10 or newer.</p></details>
+  <details><summary>Does it work with a Bluetooth karaoke speaker?</summary><p>Yes. On Windows, Linux, and Android's Sing browser or Library, audio routes straight to your Bluetooth speaker. When using Live FX over external Android apps, turn on "SingComfy audio output" in Settings → Accessibility so only the processed sound plays through your speaker.</p></details>
+  <details><summary>Is SingComfy free?</summary><p>Yes. SingComfy is free and open source (GPL-3.0) on Android, Windows, and Linux, with no ads and no tracking.</p></details>
 
   <footer>
     <a href="privacy.html">Privacy policy</a> · <a href="https://github.com/WinThiha/singcomfy/issues">Report a problem</a> · <a href="https://github.com/WinThiha/singcomfy/releases">All releases</a>

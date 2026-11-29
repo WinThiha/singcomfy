@@ -4,9 +4,9 @@
 
 # SingComfy: every song, in your key
 
-Too high? Too low? SingComfy is a karaoke key changer for Android. Shift any song's key up or down (`±12` semitones), reduce lead vocals, loop sections (A–B), and dial in a 10-band EQ directly inside the built-in **Sing** browser, local **Library** player, or **Live FX** (`github` flavor).
+Too high? Too low? SingComfy is a free, open-source karaoke key changer for **Android, Windows, and Linux**. Shift any song's key up or down (`±12` semitones), reduce lead vocals, loop sections (A–B), and dial in a 10-band EQ in the built-in **Sing** browser, local **Library** player, or Android **Live FX** (`github` flavor).
 
-**[⬇ Download the latest APK](https://github.com/WinThiha/singcomfy/releases/latest/download/SingComfy.apk)** · [Website](https://winthiha.github.io/singcomfy/) · [Privacy policy](https://winthiha.github.io/singcomfy/privacy.html)
+**[⬇ Download for Android (APK)](https://github.com/WinThiha/singcomfy/releases/latest/download/SingComfy.apk)** · **[⬇ Download for Windows & Linux](https://winthiha.github.io/singcomfy/#desktop)** · [Website](https://winthiha.github.io/singcomfy/) · [Privacy policy](https://winthiha.github.io/singcomfy/privacy.html)
 
 <p>
   <img src="docs/screenshots/home.png" width="220" alt="Home screen">
@@ -15,9 +15,10 @@ Too high? Too low? SingComfy is a karaoke key changer for Android. Shift any son
 </p>
 
 ## Features
-- **Sing browser (home screen):** Opens `m.youtube.com` and other HTTPS music/karaoke sites with real-time Web Audio DSP — pitch shift (`AudioWorklet` WSOLA with automatic fallback), 160 Hz bass-preserving vocal remover, 10-band EQ, gain limiter, speed control, A–B loop, fullscreen key controls, song bookmarks, and per-video saved key memory. Plays directly on the normal media stream for clean Bluetooth A2DP stereo output with standard volume buttons.
-- **Library player:** Local audio and video playback backed by ExoPlayer + custom PCM `DspChain` (`±12` semitones, `Male −5` / `Female +5` quick presets, tempo control, vocal remover, EQ, and A–B loop), plus direct HTTPS media links.
-- **Live FX (`github` flavor only):** System-wide `AudioPlaybackCapture` + optional Accessibility channel & floating bubble to process external apps (official YouTube app, YouTube Music, Chrome…) when sideloaded.
+- **Desktop app (Windows 10/11 & Linux):** Electron + React Studio in [`desktop/`](desktop/) powered by **Signalsmith Stretch** WASM AudioWorklet (`±12` semitones, Low-Latency & Max Clarity modes, optional formant preservation, `0.5×–1.5×` tempo), embedded Sing Browser with closed Shadow DOM fullscreen controls, local watched-folder & drag-and-drop media player (including HLS `.m3u8`), 10-band EQ with custom presets, Songbook key memory + JSON export/import, Up Next queue, audio output device routing, and global keyboard shortcuts.
+- **Android Sing browser:** Opens `m.youtube.com` and other HTTPS music/karaoke sites with real-time Web Audio DSP — pitch shift (`AudioWorklet` WSOLA with automatic fallback), 160 Hz bass-preserving vocal remover, 10-band EQ, gain limiter, speed control, A–B loop, fullscreen key controls, song bookmarks, and per-video saved key memory. Plays directly on the normal media stream for clean Bluetooth A2DP stereo output with standard volume buttons.
+- **Android Library player:** Local audio and video playback backed by ExoPlayer + custom PCM `DspChain` (`±12` semitones, `Male −5` / `Female +5` quick presets, tempo control, vocal remover, EQ, and A–B loop), plus direct HTTPS media links.
+- **Android Live FX (`github` flavor only):** System-wide `AudioPlaybackCapture` + optional Accessibility channel & floating bubble to process external apps (official YouTube app, YouTube Music, Chrome…) when sideloaded.
 - **Self-update check (`github` flavor only):** Checks GitHub Releases for newer APK versions.
 
 ## Build flavors
