@@ -37,7 +37,7 @@ export class GlobalHotkeys {
           continue
         }
       } catch {
-        // A shortcut can be unavailable or reserved by Windows.
+        // A shortcut can be unavailable or reserved by the OS or desktop environment.
       }
       unavailable.push('Ctrl+Alt+' + key)
     }

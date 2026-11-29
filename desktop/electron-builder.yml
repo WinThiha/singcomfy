@@ -6,6 +6,7 @@ directories:
 files:
   - out/**
   - build/icon.ico
+  - build/icon.png
 win:
   icon: build/icon.ico
   target:
@@ -20,3 +21,18 @@ nsis:
   createDesktopShortcut: true
   createStartMenuShortcut: true
   shortcutName: SingComfy
+linux:
+  executableName: singcomfy
+  syncDesktopName: true
+  icon: build/icons
+  category: AudioVideo
+  synopsis: Desktop karaoke studio with real-time pitch shift and vocal removal
+  artifactName: SingComfy-${version}-linux-${arch}.${ext}
+  desktop:
+    entry:
+      Name: SingComfy
+      Categories: AudioVideo;Audio;Music;Player;
+  target:
+    - AppImage
+    - deb
+    - rpm

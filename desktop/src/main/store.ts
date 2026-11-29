@@ -361,6 +361,24 @@ function isDirectory(path: string): boolean {
   }
 }
 
+function safeAppPath(name: 'home' | 'music' | 'videos'): string | null {
+  try {
+    return app.getPath(name)
+  } catch {
+    return null
+  }
+}
+
+function defaultWatchedFolders(): string[] {
+  const home = safeAppPath('home')
+  const homeKey = home ? pathKey(resolve(home)) : null
+  const candidates = [safeAppPath('music'), safeAppPath('videos')].filter((p): p is string => Boolean(p))
+  return sanitizePaths(candidates).filter((folder) => {
+    const key = pathKey(folder)
+    return key !== homeKey && key !== '/' && isDirectory(folder)
+  })
+}
+
 export class StateStore {
   private readonly file = join(app.getPath('userData'), 'singcomfy-state.json')
   private readonly readOnly: boolean
@@ -376,7 +394,7 @@ export class StateStore {
     this.readOnly = readOnly === true
     const savedSettings = asRecord(saved.settings)
     const watchedFolders = Array.isArray(savedSettings.watchedFolders) ? sanitizePaths(savedSettings.watchedFolders) :
-      sanitizePaths([app.getPath('music'), app.getPath('videos')]).filter(isDirectory)
+      defaultWatchedFolders()
     this.state = {
       fx: sanitizeFx(saved.fx),
       bookmarks: cappedBookmarks(Array.isArray(saved.bookmarks)

@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { app, BrowserWindow, ipcMain, net, powerSaveBlocker, screen } from 'electron'
+import { app, BrowserWindow, ipcMain, Menu, net, powerSaveBlocker, screen } from 'electron'
 import type { BrowserLoopAction } from '../dsp/webDspBridge'
 import { DASH_MANIFEST_MESSAGE, DEFAULT_FX, isDashManifestUrl, QUICK_SITES } from '../shared/constants'
 import { isDirectMediaUrl, normalizeInputToUrl } from '../shared/songKey'
@@ -39,7 +39,8 @@ function restoredBounds(saved: WindowBounds | undefined): Electron.Rectangle & {
 }
 
 function resolveWindowIconPath(): string | undefined {
-  const icon = join(app.getAppPath(), 'build', 'icon.ico')
+  const file = process.platform === 'win32' ? 'icon.ico' : 'icon.png'
+  const icon = join(app.getAppPath(), 'build', file)
   return existsSync(icon) ? icon : undefined
 }
 
@@ -64,6 +65,7 @@ async function createStudio(): Promise<void> {
   const devUrl = !app.isPackaged ? process.env.ELECTRON_RENDERER_URL : undefined
   const studioUrl = new URL(devUrl || pathToFileURL(rendererFile).href)
 
+  Menu.setApplicationMenu(null)
   const win = new BrowserWindow({
     ...restoredBounds(savedBounds),
     icon: resolveWindowIconPath(),
@@ -194,7 +196,10 @@ async function createStudio(): Promise<void> {
 
   const library = new LibraryIndexer(store, broadcast, (error) => {
     console.error('SingComfy library indexing failed', error)
-    toast('A library path could not be read or watched.', 'warning')
+    const message = (error as NodeJS.ErrnoException | null)?.code === 'ENOSPC'
+      ? 'Too many folders to watch (system file-watcher limit reached). Remove a large folder or increase fs.inotify.max_user_watches.'
+      : 'A library path could not be read or watched.'
+    toast(message, 'warning')
   })
 
   const browser = new SingBrowserController(win, join(__dirname, '../preload/singBrowser.js'), {

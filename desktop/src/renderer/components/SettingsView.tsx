@@ -66,7 +66,7 @@ export function SettingsView({
       <section className="card-box">
         <strong style={{ fontSize: '0.84rem' }}>Audio Output Device</strong>
         <p style={{ fontSize: '0.76rem', color: 'var(--muted)' }}>
-          Routes Sing Browser and Local Library audio to a specific Windows playback device.
+          Routes Sing Browser and Local Library audio to a specific system playback device.
         </p>
         <select
           className="sc-select"
@@ -89,7 +89,7 @@ export function SettingsView({
       <section className="card-box">
         <div className="switch-row">
           <div>
-            <strong style={{ fontSize: '0.84rem' }}>Global Windows Hotkeys</strong>
+            <strong style={{ fontSize: '0.84rem' }}>Global Hotkeys</strong>
             <p style={{ fontSize: '0.74rem', color: 'var(--muted)', marginBlockStart: 2 }}>
               Control pitch, vocal removal, playback, and A–B loop even while another window is focused.
             </p>
@@ -97,7 +97,7 @@ export function SettingsView({
           <button
             type="button"
             className="switch"
-            aria-label="Enable global Windows hotkeys"
+            aria-label="Enable global hotkeys"
             aria-pressed={settings.globalHotkeysEnabled}
             onClick={() => onUpdateSettings({ globalHotkeysEnabled: !settings.globalHotkeysEnabled })}
           />
@@ -109,6 +109,10 @@ export function SettingsView({
           <code className="mono">Ctrl+Alt+V</code> Vocal ·{' '}
           <code className="mono">Ctrl+Alt+Space</code> Play/Pause ·{' '}
           <code className="mono">Ctrl+Alt+A/B/X</code> Loop
+        </p>
+        <p style={{ fontSize: '0.72rem', color: 'var(--subtle)' }}>
+          On Linux, some Ctrl+Alt+↑/↓ shortcuts may be reserved by your desktop environment, and
+          Wayland sessions can restrict global shortcuts.
         </p>
       </section>
 

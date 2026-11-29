@@ -211,15 +211,15 @@ input[type="range"].sc-range::-moz-range-thumb {
   inline-size: 26px;
   block-size: 26px;
   border-radius: 7px;
-  background: linear-gradient(135deg, var(--pink), var(--violet));
+  background: transparent;
   display: grid;
   place-items: center;
   flex: none;
 }
 
-.brand-mark svg {
-  inline-size: 16px;
-  block-size: 16px;
+.brand-mark img {
+  inline-size: 26px;
+  block-size: 26px;
   display: block;
 }
 

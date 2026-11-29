@@ -1,4 +1,5 @@
 import React from 'react'
+import brandIconUrl from '../../../build/icons/64x64.png'
 
 const PATHS = {
   sing: '<rect x="3" y="6" width="18" height="12" rx="3"/><path d="m10 9 5 3-5 3z" fill="currentColor" stroke="none"/>',
@@ -56,12 +57,7 @@ export function BrandMark(): React.ReactElement {
   return (
     <span className="brand">
       <span className="brand-mark">
-        <svg viewBox="0 0 108 108" aria-hidden="true">
-          <g transform="translate(26 24) scale(2.2)" fill="#fff">
-            <path d="M12,14c1.66,0 3,-1.34 3,-3V5c0,-1.66 -1.34,-3 -3,-3S9,3.34 9,5v6c0,1.66 1.34,3 3,3zM17.3,11c0,3 -2.54,5.1 -5.3,5.1S6.7,14 6.7,11H5c0,3.41 2.72,6.23 6,6.72V21h2v-3.28c3.28,-0.48 6,-3.3 6,-6.72h-1.7z" />
-          </g>
-          <path fill="#ffd23f" d="M74,30v14a4,4 0 1,1 -2,-3.4V26l8,2v4z" />
-        </svg>
+        <img src={brandIconUrl} alt="" />
       </span>
       <span>SingComfy</span>
     </span>

@@ -10,7 +10,7 @@ import { replaceMediaTracks } from './protocol'
 import { MAX_IMPORTED_FILES, pathKey, sanitizePaths, type StateStore } from './store'
 
 const MEDIA_EXTENSIONS = [...SUPPORTED_AUDIO_EXTS, ...SUPPORTED_VIDEO_EXTS].map((ext) => ext.slice(1))
-const SKIPPED_DIRECTORIES = new Set(['node_modules', 'system volume information', '$recycle.bin'])
+const SKIPPED_DIRECTORIES = new Set(['node_modules', 'system volume information', '$recycle.bin', 'lost+found'])
 const COVER_MAX_BYTES = 120 * 1024
 
 function ignoredName(name: string): boolean {

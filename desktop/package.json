@@ -1,6 +1,11 @@
 {
   "name": "singcomfy-desktop",
-  "version": "0.1.0",
+  "productName": "SingComfy",
+  "desktopName": "singcomfy.desktop",
+  "version": "0.2.0",
+  "description": "Every song, in your key — desktop karaoke studio with real-time pitch shift, vocal removal, and 10-band EQ.",
+  "homepage": "https://winthiha.github.io/singcomfy/",
+  "author": "WinThiha <winstonwinn2000@gmail.com>",
   "private": true,
   "license": "GPL-3.0",
   "main": "./out/main/index.js",
@@ -8,7 +13,10 @@
     "dev": "install-electron && electron-vite dev",
     "build": "electron-vite build",
     "typecheck": "tsc --project tsconfig.node.json && tsc --project tsconfig.web.json",
-    "dist:win": "pnpm run build && electron-builder --win --x64"
+    "dist:win": "pnpm run build && electron-builder --win --x64",
+    "dist:linux": "pnpm run build && electron-builder --linux",
+    "dist:linux:x64": "pnpm run build && electron-builder --linux --x64",
+    "dist:linux:arm64": "pnpm run build && electron-builder --linux --arm64"
   },
   "dependencies": {
     "chokidar": "^6.0.0",
