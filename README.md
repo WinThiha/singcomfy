@@ -1,3 +1,7 @@
+<p>
+  <img src="docs/icon.png" width="84" height="84" alt="SingComfy icon">
+</p>
+
 # SingComfy: every song, in your key
 
 Too high? Too low? SingComfy is a karaoke key changer for Android. Shift any song's key up or down (`±12` semitones), reduce lead vocals, loop sections (A–B), and dial in a 10-band EQ directly inside the built-in **Sing** browser, local **Library** player, or **Live FX** (`github` flavor).
