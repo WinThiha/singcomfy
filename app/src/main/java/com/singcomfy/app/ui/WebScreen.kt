@@ -875,6 +875,7 @@ fun WebScreen(hasLiveFx: Boolean, onGoLive: () -> Unit) {
                                 },
                             )
                             HorizontalDivider()
+                            FlavorFeature.DonateMenuItem(onCloseMenu = { showMenu = false })
                             DropdownMenuItem(
                                 text = { Text("About SingComfy") },
                                 onClick = {

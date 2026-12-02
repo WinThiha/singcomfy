@@ -57,5 +57,8 @@ Release signing reads `keystore.properties` (git-ignored) with `storeFile`, `sto
 ## Maintaining
 Step-by-step guides for building, releasing, the signing key, Play Store submission, and troubleshooting: see [`guides/`](guides/README.md).
 
+## Support
+SingComfy is 100% free and open source with no ads. If you'd like to support development from Myanmar via **KBZPay** or **AYA Pay**, see the QR codes on the [Support section](https://winthiha.github.io/singcomfy/#donate).
+
 ## License
 [GPL-3.0](LICENSE).

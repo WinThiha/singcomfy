@@ -5,6 +5,7 @@ import android.app.Application
 import android.content.Context
 import android.widget.Toast
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -17,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.media3.common.util.UnstableApi
 import com.singcomfy.app.live.LiveFxPrefs
+import com.singcomfy.app.ui.DonateDialog
 import com.singcomfy.app.ui.LiveScreen
 import kotlinx.coroutines.launch
 
@@ -25,6 +27,7 @@ object FlavorFeature {
     const val hasLiveFx = true
     const val hasUpdateChecker = true
     const val hasVideoLibraryPermission = true
+    private val showDonateDialog = mutableStateOf(false)
 
     fun onAppCreate(app: Application) {
         // Never leave the phone's media volume muted if we crashed during Live FX.
@@ -71,11 +74,38 @@ object FlavorFeature {
     }
 
     @Composable
+    fun DonateMenuItem(onCloseMenu: () -> Unit) {
+        DropdownMenuItem(
+            text = { Text("Support SingComfy") },
+            onClick = {
+                onCloseMenu()
+                showDonateDialog.value = true
+            },
+        )
+    }
+
+    @Composable
+    fun DonateDialogHost() {
+        if (showDonateDialog.value) {
+            DonateDialog(onDismiss = { showDonateDialog.value = false })
+        }
+    }
+
+    fun openDonateDialog() {
+        showDonateDialog.value = true
+    }
+
+    @Composable
     fun AboutDialogExtra(onDismiss: () -> Unit) {
         val ctx = LocalContext.current
         val scope = rememberCoroutineScope()
         var checking by remember { mutableStateOf(false) }
         var found by remember { mutableStateOf<AppUpdate?>(null) }
+
+        TextButton(onClick = {
+            onDismiss()
+            showDonateDialog.value = true
+        }) { Text("Support SingComfy") }
 
         TextButton(enabled = !checking, onClick = {
             checking = true

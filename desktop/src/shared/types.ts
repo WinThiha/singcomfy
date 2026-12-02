@@ -1,5 +1,5 @@
 export type PitchProfile = 'low' | 'clarity'
-export type AppTab = 'sing' | 'library' | 'live' | 'songbook' | 'queue' | 'settings'
+export type AppTab = 'sing' | 'library' | 'live' | 'songbook' | 'queue' | 'support' | 'settings'
 export type DockTab = 'fx' | 'eq' | 'mic'
 
 export interface FxParams {

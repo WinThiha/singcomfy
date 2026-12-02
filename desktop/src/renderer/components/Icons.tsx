@@ -38,6 +38,9 @@ const PATHS = {
   download: '<path d="M12 3v12m-5-5 5 5 5-5M4 17v4h16v-4"/>',
   upload: '<path d="M12 17V5m-5 5 5-5 5 5M4 17v4h16v-4"/>',
   trash: '<path d="M3 6h18M8 6V4h8v2m-9 0 1 14h8l1-14"/>',
+  heart: '<path d="M12 20.5s-7.5-4.8-9.2-9.2C1.6 8.2 3.6 5 6.8 5c1.9 0 3.5 1 4.2 2.4h2C13.7 6 15.3 5 17.2 5c3.2 0 5.2 3.2 4 6.3-1.7 4.4-9.2 9.2-9.2 9.2z"/>',
+  copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+  check: '<path d="m5 12 5 5L20 7"/>',
 } as const
 
 export type IconName = keyof typeof PATHS

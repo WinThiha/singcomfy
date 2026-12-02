@@ -285,6 +285,7 @@ class MainActivity : ComponentActivity() {
             if (showPlayer) PlayerScreen(onClose = { playerOpen.value = false })
             busyText?.let { com.singcomfy.app.ui.BusyOverlay(it) }
             FlavorFeature.UpdateDialogHost(this@MainActivity)
+            FlavorFeature.DonateDialogHost()
         }
     }
 }

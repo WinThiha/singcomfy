@@ -410,7 +410,72 @@ input[type="range"].sc-range::-moz-range-thumb {
   background: var(--pink);
 }
 .rail .nav-label, .rail .nav-count { display: none; }
-.rail .nav-settings { margin-block-start: auto; }
+.rail .nav-support { margin-block-start: auto; }
+.rail .nav-support:hover .ico { color: var(--pink); }
+
+/* Support / Donate View */
+.support-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px;
+}
+.support-card {
+  justify-items: center;
+  text-align: center;
+  padding: 18px 16px;
+  gap: 14px;
+}
+.support-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #fff;
+  letter-spacing: 0.01em;
+}
+.support-qr-frame {
+  background: #ffffff;
+  padding: 12px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  display: inline-flex;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+}
+.support-qr-frame img {
+  inline-size: 196px;
+  block-size: 196px;
+  display: block;
+  border-radius: 6px;
+  object-fit: contain;
+}
+.support-meta {
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+}
+.support-name {
+  font-size: 0.88rem;
+  color: var(--text);
+}
+.support-number-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+.support-number {
+  font-size: 0.8rem;
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text);
+}
+.support-state {
+  justify-items: start;
+}
 
 /* Center Stage */
 .main-pane {

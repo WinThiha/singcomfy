@@ -39,5 +39,11 @@ object FlavorFeature {
     fun UpdateDialogHost(activity: Activity) {}
 
     @Composable
+    fun DonateMenuItem(onCloseMenu: () -> Unit) {}
+
+    @Composable
+    fun DonateDialogHost() {}
+
+    @Composable
     fun AboutDialogExtra(onDismiss: () -> Unit) {}
 }

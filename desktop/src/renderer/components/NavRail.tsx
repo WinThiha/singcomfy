@@ -13,6 +13,7 @@ const ITEMS: Array<{ id: AppTab; label: string; icon: IconName }> = [
   { id: 'library', label: 'Library', icon: 'library' },
   { id: 'songbook', label: 'Songbook', icon: 'songbook' },
   { id: 'queue', label: 'Queue', icon: 'queue' },
+  { id: 'support', label: 'Support', icon: 'heart' },
   { id: 'settings', label: 'Settings', icon: 'settings' },
 ]
 
@@ -23,7 +24,7 @@ export function NavRail({ activeTab, queueCount, onSelectTab }: NavRailProps): R
         <button
           key={item.id}
           type="button"
-          className={item.id === 'settings' ? 'nav-settings' : undefined}
+          className={item.id === 'support' ? 'nav-support' : undefined}
           aria-current={activeTab === item.id ? 'page' : undefined}
           aria-label={item.label}
           title={item.label}
