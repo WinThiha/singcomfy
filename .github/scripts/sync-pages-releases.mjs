@@ -86,19 +86,67 @@ if (!srcDir || !outDir) {
   throw new Error('Usage: node .github/scripts/sync-pages-releases.mjs <srcDir> <outDir>');
 }
 
-const repo = process.env.GITHUB_REPOSITORY || 'WinThiha/singcomfy';
-const headers = {
-  Accept: 'application/vnd.github+json',
-  'User-Agent': 'singcomfy-pages-sync',
-};
-if (process.env.GITHUB_TOKEN) headers.Authorization = 'Bearer ' + process.env.GITHUB_TOKEN;
+async function fetchReleases(repo, token) {
+  const headers = {
+    Accept: 'application/vnd.github+json',
+    'User-Agent': 'singcomfy-pages-sync',
+  };
+  if (token) headers.Authorization = 'Bearer ' + token;
 
-const response = await fetch('https://api.github.com/repos/' + repo + '/releases?per_page=30', { headers });
-if (!response.ok) {
-  throw new Error('GitHub releases request for ' + repo + ' failed: HTTP ' + response.status + ' ' + response.statusText);
+  // Prefer GraphQL when authenticated: GitHub's REST /releases list can lag behind newly created releases.
+  if (token) {
+    const [owner, name] = repo.split('/');
+    const query = `query($owner: String!, $name: String!) {
+      repository(owner: $owner, name: $name) {
+        releases(first: 30, orderBy: { field: CREATED_AT, direction: DESC }) {
+          nodes {
+            tagName
+            isDraft
+            isPrerelease
+            publishedAt
+            url
+            releaseAssets(first: 30) {
+              nodes { name downloadUrl }
+            }
+          }
+        }
+      }
+    }`;
+    const res = await fetch('https://api.github.com/graphql', {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query, variables: { owner, name } }),
+    });
+    if (!res.ok) {
+      throw new Error('GitHub GraphQL releases request for ' + repo + ' failed: HTTP ' + res.status + ' ' + res.statusText);
+    }
+    const body = await res.json();
+    if (body.errors?.length) {
+      throw new Error('GitHub GraphQL releases query failed: ' + body.errors.map((e) => e.message).join('; '));
+    }
+    const nodes = body.data?.repository?.releases?.nodes ?? [];
+    return nodes.map((node) => ({
+      tag_name: node.tagName,
+      draft: Boolean(node.isDraft),
+      prerelease: Boolean(node.isPrerelease),
+      published_at: node.publishedAt,
+      html_url: node.url,
+      assets: (node.releaseAssets?.nodes ?? []).map((a) => ({
+        name: a.name,
+        browser_download_url: a.downloadUrl,
+      })),
+    }));
+  }
+
+  const response = await fetch('https://api.github.com/repos/' + repo + '/releases?per_page=30', { headers });
+  if (!response.ok) {
+    throw new Error('GitHub releases request for ' + repo + ' failed: HTTP ' + response.status + ' ' + response.statusText);
+  }
+  return await response.json();
 }
 
-const releases = (await response.json())
+const repo = process.env.GITHUB_REPOSITORY || 'WinThiha/singcomfy';
+const releases = (await fetchReleases(repo, process.env.GITHUB_TOKEN))
   .filter((release) => !release.draft)
   .sort((a, b) => Date.parse(b.published_at) - Date.parse(a.published_at));
 const android = releases.find((release) => !release.prerelease && /^v\d/.test(release.tag_name));
