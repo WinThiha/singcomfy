@@ -166,15 +166,58 @@ input[type="range"].sc-range::-moz-range-thumb {
 .app-shell {
   container: studio / inline-size;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto auto;
+  grid-template-rows: auto auto minmax(0, 1fr) auto auto;
   grid-template-areas:
     "chrome"
+    "update"
     "body"
     "mini-bar"
     "status";
   inline-size: 100%;
   block-size: 100%;
   background: var(--bg);
+}
+
+.update-banner {
+  grid-area: update;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px;
+  background: var(--surface-2);
+  border-block-end: 1px solid var(--border);
+}
+
+.update-banner > svg {
+  flex: none;
+  color: var(--pink);
+}
+
+.update-controls,
+.update-progress {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 0.76rem;
+}
+
+.update-message {
+  overflow-wrap: anywhere;
+}
+
+.update-progress,
+.update-version {
+  color: var(--muted);
+}
+
+.update-version {
+  font-size: 0.76rem;
+}
+
+.update-progress progress {
+  inline-size: 92px;
+  accent-color: var(--pink);
 }
 
 /* Frameless Windows 11 Unified Top Chrome */

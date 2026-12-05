@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from 'react'
-import type { AppSettings } from '@shared/types'
+import type { AppSettings, UpdateState } from '@shared/types'
 import { Icon } from './Icons'
+import { UpdateControls } from './UpdateBanner'
 
 interface SettingsViewProps {
   settings: AppSettings
+  updateState: UpdateState | null
   onUpdateSettings: (partial: Partial<AppSettings>) => void
   onSelectOutputDevice: (deviceId: string, label: string) => void
   onAddWatchedFolder: () => void
@@ -19,6 +21,7 @@ interface AudioOutputOption {
 
 export function SettingsView({
   settings,
+  updateState,
   onUpdateSettings,
   onSelectOutputDevice,
   onAddWatchedFolder,
@@ -62,6 +65,26 @@ export function SettingsView({
       <div className="view-header">
         <h2>Settings</h2>
       </div>
+
+      <section className="card-box">
+        <div className="ctrl-head">
+          <strong style={{ fontSize: '0.84rem' }}>App Updates</strong>
+          <button
+            type="button"
+            className="btn-soft"
+            disabled={!updateState || ['checking', 'downloading', 'installing'].includes(updateState.status)}
+            onClick={() => void window.singcomfy.updater.check().catch((error) => console.error('Update check failed', error))}
+          >
+            Check for updates
+          </button>
+        </div>
+        {updateState && (
+          <>
+            <p className="update-version">SingComfy v{updateState.currentVersion}</p>
+            <UpdateControls state={updateState} />
+          </>
+        )}
+      </section>
 
       <section className="card-box">
         <strong style={{ fontSize: '0.84rem' }}>Audio Output Device</strong>

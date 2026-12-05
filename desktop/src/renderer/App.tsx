@@ -8,6 +8,7 @@ import type {
   DockTab,
   LocalTrack,
   QueueItem,
+  UpdateState,
 } from '@shared/types'
 import { LocalAudioEngine, type LocalDspMode } from './audio/localAudioEngine'
 import { Icon } from './components/Icons'
@@ -19,6 +20,7 @@ import { SingStageHost } from './components/SingStageHost'
 import { SongbookView } from './components/SongbookView'
 import { fmtSemis, SoundStudioDock } from './components/SoundStudioDock'
 import { TopChrome } from './components/TopChrome'
+import { UpdateBanner } from './components/UpdateBanner'
 
 const INITIAL_STATE: AppStateSnapshot = {
   fx: { ...DEFAULT_FX, eqGains: [...DEFAULT_FX.eqGains] },
@@ -60,6 +62,7 @@ const INITIAL_STATE: AppStateSnapshot = {
 
 export function App(): React.ReactElement {
   const [appState, setAppState] = useState<AppStateSnapshot>(INITIAL_STATE)
+  const [updateState, setUpdateState] = useState<UpdateState | null>(null)
   const [activeTab, setActiveTab] = useState<AppTab>('sing')
   const [dockTab, setDockTab] = useState<DockTab>('fx')
 
@@ -135,6 +138,23 @@ export function App(): React.ReactElement {
       mounted = false
       unsubState()
       unsubTelemetry()
+    }
+  }, [])
+
+  useEffect(() => {
+    let mounted = true
+    let receivedPush = false
+    const updater = window.singcomfy.updater
+    const unsubscribe = updater.onStateChanged((state) => {
+      receivedPush = true
+      setUpdateState(state)
+    })
+    void updater.getState().then((state) => {
+      if (mounted && !receivedPush) setUpdateState(state)
+    }).catch((error) => console.error('Could not load update status', error))
+    return () => {
+      mounted = false
+      unsubscribe()
     }
   }, [])
 
@@ -533,6 +553,7 @@ export function App(): React.ReactElement {
         onMaximize={() => void window.singcomfy.window.maximize()}
         onClose={() => void window.singcomfy.window.close()}
       />
+      {updateState && <UpdateBanner state={updateState} />}
 
       <div className={`studio-body${dockOpen ? '' : ' dock-closed'}`}>
         <NavRail
@@ -643,6 +664,7 @@ export function App(): React.ReactElement {
           {activeTab === 'settings' ? (
             <SettingsView
               settings={appState.settings}
+              updateState={updateState}
               onUpdateSettings={(partial) => void window.singcomfy.settings.update(partial)}
               onSelectOutputDevice={(deviceId, label) => {
                 void window.singcomfy.settings.update({

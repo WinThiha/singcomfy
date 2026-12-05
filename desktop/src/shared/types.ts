@@ -160,10 +160,38 @@ export interface AppStateSnapshot {
   lastToast: { id: number; message: string; tone?: 'info' | 'warning' | 'error' } | null
 }
 
+export type UpdateInstallKind = 'installer' | 'portable-zip' | 'appimage' | 'package' | 'reveal' | 'external'
+export type UpdateStatus = 'idle' | 'checking' | 'up-to-date' | 'available' | 'downloading' | 'downloaded' | 'installing' | 'error'
+
+export interface UpdateState {
+  currentVersion: string
+  status: UpdateStatus
+  version: string | null
+  notes: string
+  pageUrl: string | null
+  assetName: string | null
+  installKind: UpdateInstallKind
+  bytesDownloaded: number
+  totalBytes: number
+  error: string | null
+  bannerDismissed: boolean
+}
+
 export interface SingComfyApi {
   getState(): Promise<AppStateSnapshot>
   onStateChanged(cb: (state: AppStateSnapshot) => void): () => void
   onTelemetryChanged(cb: (update: BrowserTelemetryUpdate) => void): () => void
+  updater: {
+    getState(): Promise<UpdateState>
+    onStateChanged(cb: (state: UpdateState) => void): () => void
+    check(): Promise<UpdateState>
+    download(): Promise<void>
+    cancelDownload(): Promise<void>
+    install(): Promise<void>
+    skip(): Promise<void>
+    dismissBanner(): Promise<void>
+    openReleasePage(): Promise<void>
+  }
   fx: {
     update(partial: Partial<FxParams>): Promise<void>
     stepPitch(delta: number): Promise<void>

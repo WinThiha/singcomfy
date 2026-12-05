@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import type { TransportHotkey } from '../main/hotkeys'
-import type { AppStateSnapshot, BrowserTelemetryUpdate, SingComfyApi } from '../shared/types'
+import type { AppStateSnapshot, BrowserTelemetryUpdate, SingComfyApi, UpdateState } from '../shared/types'
 
 function invoke<T = void>(channel: string, ...args: unknown[]): Promise<T> {
   return ipcRenderer.invoke('singcomfy:' + channel, ...args)
@@ -39,6 +39,21 @@ const api: SingComfyApi = {
   onTelemetryChanged(cb) {
     telemetryListeners.add(cb)
     return () => { telemetryListeners.delete(cb) }
+  },
+  updater: {
+    getState: () => invoke('updater:getState'),
+    onStateChanged(cb) {
+      const listener = (_event: IpcRendererEvent, state: UpdateState): void => cb(state)
+      ipcRenderer.on('singcomfy:updater:state', listener)
+      return () => { ipcRenderer.removeListener('singcomfy:updater:state', listener) }
+    },
+    check: () => invoke('updater:check'),
+    download: () => invoke('updater:download'),
+    cancelDownload: () => invoke('updater:cancelDownload'),
+    install: () => invoke('updater:install'),
+    skip: () => invoke('updater:skip'),
+    dismissBanner: () => invoke('updater:dismissBanner'),
+    openReleasePage: () => invoke('updater:openReleasePage'),
   },
   fx: {
     update: (partial) => invoke('fx:update', partial),

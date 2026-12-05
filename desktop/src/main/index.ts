@@ -14,6 +14,7 @@ import {
   asRecord, httpsUrl, isSongKey, MAX_IMPORTED_FILES, MAX_TEXT_LENGTH, MAX_URL_LENGTH,
   sanitizeEqPreset, sanitizeFx, sanitizePaths, sanitizeQueueItem, songbookTrimMessage, StateStore, type WindowBounds,
 } from './store'
+import { DesktopUpdater } from './updater'
 
 const STATE_CHANNEL = 'singcomfy:state'
 const TELEMETRY_CHANNEL = 'singcomfy:telemetry'
@@ -80,12 +81,17 @@ async function createStudio(): Promise<void> {
     },
   })
   mainWindow = win
+  const updater = new DesktopUpdater((snapshot) => {
+    if (!win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send('singcomfy:updater:state', snapshot)
+  })
+  let updateTimer: ReturnType<typeof setTimeout> | undefined
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (event) => event.preventDefault())
   win.webContents.on('will-frame-navigate', (event) => event.preventDefault())
   win.once('ready-to-show', () => {
     if (savedBounds?.maximized) win.maximize()
     win.show()
+    updateTimer = setTimeout(() => void updater.startAutoCheck(), 3000)
   })
 
   const saveBounds = (): void => {
@@ -711,7 +717,18 @@ async function createStudio(): Promise<void> {
     broadcast()
   })
 
+  handle('updater:getState', () => updater.getState())
+  handle('updater:check', () => updater.check())
+  handle('updater:download', () => updater.download())
+  handle('updater:cancelDownload', () => updater.cancelDownload())
+  handle('updater:install', () => updater.install())
+  handle('updater:skip', () => updater.skip())
+  handle('updater:dismissBanner', () => updater.dismissBanner())
+  handle('updater:openReleasePage', () => updater.openReleasePage())
+
   shutdown = async () => {
+    clearTimeout(updateTimer)
+    await updater.dispose()
     if (!win.isDestroyed()) saveBounds()
     clearTimeout(telemetryTimer)
     hotkeys.disable()
