@@ -39,7 +39,7 @@
  "operatingSystem": "Android 10+, Windows 10/11, Linux",
  "applicationCategory": "MultimediaApplication",
  "applicationSubCategory": "Karaoke",
- "softwareVersion": "1.2.2",
+ "softwareVersion": "1.2.3",
  "url": "https://winthiha.github.io/singcomfy/",
  "image": "https://winthiha.github.io/singcomfy/icon-192.png",
  "downloadUrl": "https://github.com/WinThiha/singcomfy/releases/latest/download/SingComfy.apk",
@@ -184,17 +184,6 @@
   details { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 14px 18px; margin: 10px 0; }
   summary { cursor: pointer; font-weight: 700; }
   details p { color: var(--muted); margin: 10px 0 0; }
-  .donate-intro { color: var(--muted); margin: 0 0 16px; max-width: 640px; }
-  .donate-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
-  .donate-card { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 12px; }
-  .donate-badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px; border-radius: 999px; font-weight: 700; font-size: .88rem; color: #fff; }
-  .qr-frame { background: #fff; padding: 12px; border-radius: 14px; border: 1px solid var(--border); display: inline-flex; box-shadow: 0 6px 20px rgba(0,0,0,.18); }
-  .qr-frame img { width: 196px; height: 196px; display: block; border-radius: 6px; object-fit: contain; }
-  .donate-meta { width: 100%; display: grid; gap: 6px; }
-  .donate-name { font-weight: 700; color: var(--text); font-size: .98rem; }
-  .donate-number-row { display: inline-flex; align-items: center; justify-content: center; gap: 8px; flex-wrap: wrap; }
-  .copy-btn { background: var(--surface2); color: var(--text); border: 1px solid var(--control-border); border-radius: 999px; padding: 4px 12px; font: inherit; font-size: .82rem; font-weight: 600; cursor: pointer; }
-  .copy-btn:hover { border-color: var(--pink); }
   footer { color: var(--muted); font-size: .9rem; padding: 48px 0; text-align: center; }
 </style>
 </head>
@@ -330,119 +319,10 @@
   <details><summary>Does it work with a Bluetooth karaoke speaker?</summary><p>Yes. On Windows, Linux, and Android's Sing browser or Library, audio routes straight to your Bluetooth speaker. When using Live FX over external Android apps, turn on "SingComfy audio output" in Settings → Accessibility so only the processed sound plays through your speaker.</p></details>
   <details><summary>Is SingComfy free?</summary><p>Yes. SingComfy is free and open source (GPL-3.0) on Android, Windows, and Linux, with no ads and no tracking.</p></details>
 
-  <section id="donate" aria-labelledby="donate-heading">
-    <div class="section-heading">
-      <h2 id="donate-heading">Support SingComfy</h2>
-      <span class="badge">Myanmar · KBZPay &amp; AYA Pay</span>
-    </div>
-    <p class="donate-intro" data-donate-message>SingComfy is 100% free and open source with no ads. If it helps you sing in your key, you can support development via KBZPay or AYA Pay.</p>
-    <div class="donate-grid" data-donate-grid>
-      <div class="card donate-card">
-        <span class="donate-badge" style="background:#0054A6">KBZPay</span>
-        <div class="qr-frame"><img src="donate/kpay-qr.png?v=2" width="196" height="196" loading="lazy" alt="KBZPay QR code"></div>
-        <div class="donate-meta">
-          <div class="donate-name">Win Thiha</div>
-        </div>
-      </div>
-      <div class="card donate-card">
-        <span class="donate-badge" style="background:#C8102E">AYA Pay</span>
-        <div class="qr-frame"><img src="donate/ayapay-qr.png?v=2" width="196" height="196" loading="lazy" alt="AYA Pay QR code"></div>
-        <div class="donate-meta">
-          <div class="donate-name">Win Thiha</div>
-        </div>
-      </div>
-    </div>
-  </section>
 
   <footer>
-    <a href="#donate">Support</a> · <a href="privacy.html">Privacy policy</a> · <a href="https://github.com/WinThiha/singcomfy/issues">Report a problem</a> · <a href="https://github.com/WinThiha/singcomfy/releases">All releases</a>
+    <a href="privacy.html">Privacy policy</a> · <a href="https://github.com/WinThiha/singcomfy/issues">Report a problem</a> · <a href="https://github.com/WinThiha/singcomfy/releases">All releases</a>
   </footer>
 </div>
-<script>
-(function () {
-  function wireCopy(root) {
-    root.querySelectorAll('[data-copy]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        var val = btn.getAttribute('data-copy') || '';
-        if (!val || !navigator.clipboard) return;
-        navigator.clipboard.writeText(val).then(function () {
-          var prev = btn.textContent;
-          btn.textContent = 'Copied';
-          setTimeout(function () { btn.textContent = prev; }, 1600);
-        }).catch(function () {});
-      });
-    });
-  }
-  wireCopy(document);
-  fetch('donate/config.json', { cache: 'no-cache' })
-    .then(function (r) { return r.ok ? r.json() : null; })
-    .then(function (cfg) {
-      if (!cfg || !Array.isArray(cfg.methods)) return;
-      var msg = document.querySelector('[data-donate-message]');
-      if (msg && cfg.message) msg.textContent = cfg.message;
-      var grid = document.querySelector('[data-donate-grid]');
-      if (!grid) return;
-      var enabled = cfg.methods.filter(function (m) { return m && m.enabled !== false; });
-      grid.innerHTML = '';
-      if (!enabled.length) {
-        var empty = document.createElement('div');
-        empty.className = 'card';
-        var p = document.createElement('p');
-        p.textContent = 'Donations are currently paused. Thank you for using SingComfy!';
-        empty.appendChild(p);
-        grid.appendChild(empty);
-        return;
-      }
-      enabled.forEach(function (m) {
-        var card = document.createElement('div');
-        card.className = 'card donate-card';
-
-        var badge = document.createElement('span');
-        badge.className = 'donate-badge';
-        badge.style.background = /^#[0-9a-fA-F]{3,8}$/.test(m.accent || '') ? m.accent : '#ff3d8b';
-        badge.textContent = m.label || m.id || 'Donate';
-
-        var frame = document.createElement('div');
-        frame.className = 'qr-frame';
-        var img = document.createElement('img');
-        img.src = 'donate/' + String(m.qrImage || '').replace(/^\/+/, '');
-        img.width = 196;
-        img.height = 196;
-        img.loading = 'lazy';
-        img.alt = (m.label || 'Donation') + ' QR code';
-        frame.appendChild(img);
-
-        var meta = document.createElement('div');
-        meta.className = 'donate-meta';
-        var name = document.createElement('div');
-        name.className = 'donate-name';
-        name.textContent = m.accountName || '';
-        meta.appendChild(name);
-
-        if (m.accountNumber) {
-          var row = document.createElement('div');
-          row.className = 'donate-number-row';
-          var code = document.createElement('code');
-          code.textContent = m.accountNumber;
-          var btn = document.createElement('button');
-          btn.type = 'button';
-          btn.className = 'copy-btn';
-          btn.setAttribute('data-copy', m.accountNumber);
-          btn.textContent = 'Copy';
-          row.appendChild(code);
-          row.appendChild(btn);
-          meta.appendChild(row);
-        }
-
-        card.appendChild(badge);
-        card.appendChild(frame);
-        card.appendChild(meta);
-        grid.appendChild(card);
-      });
-      wireCopy(grid);
-    })
-    .catch(function () {});
-})();
-</script>
 </body>
 </html>

@@ -18,7 +18,6 @@ import { SettingsView } from './components/SettingsView'
 import { SingStageHost } from './components/SingStageHost'
 import { SongbookView } from './components/SongbookView'
 import { fmtSemis, SoundStudioDock } from './components/SoundStudioDock'
-import { SupportView } from './components/SupportView'
 import { TopChrome } from './components/TopChrome'
 
 const INITIAL_STATE: AppStateSnapshot = {
@@ -640,7 +639,6 @@ export function App(): React.ReactElement {
             />
           ) : null}
 
-          {activeTab === 'support' ? <SupportView /> : null}
 
           {activeTab === 'settings' ? (
             <SettingsView

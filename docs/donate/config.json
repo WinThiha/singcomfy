@@ -1,24 +1,5 @@
 {
-  "version": 2,
-  "message": "SingComfy is 100% free and open source with no ads. If it helps you sing in your key, you can support development via KBZPay or AYA Pay.",
-  "methods": [
-    {
-      "id": "kpay",
-      "label": "KBZPay",
-      "accent": "#0054A6",
-      "accountName": "Win Thiha",
-      "accountNumber": "",
-      "qrImage": "kpay-qr.png?v=2",
-      "enabled": true
-    },
-    {
-      "id": "ayapay",
-      "label": "AYA Pay",
-      "accent": "#C8102E",
-      "accountName": "Win Thiha",
-      "accountNumber": "",
-      "qrImage": "ayapay-qr.png?v=2",
-      "enabled": true
-    }
-  ]
+  "version": 3,
+  "message": "SingComfy is 100% free and open source with no ads.",
+  "methods": []
 }

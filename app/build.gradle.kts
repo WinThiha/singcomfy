@@ -22,8 +22,8 @@ android {
         applicationId = "com.singcomfy.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 5
-        versionName = "1.2.2"
+        versionCode = 6
+        versionName = "1.2.3"
         buildConfigField("String", "GITHUB_REPO", "\"WinThiha/singcomfy\"")
     }
 

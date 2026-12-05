@@ -323,7 +323,6 @@ private fun AboutRow() {
             }
         }) { Text(if (checking) "Checking…" else "Check for updates") }
         TextButton(onClick = { com.singcomfy.app.UpdateChecker.openExternalUrl(ctx, repoUrl) }) { Text("GitHub page") }
-        TextButton(onClick = { com.singcomfy.app.FlavorFeature.openDonateDialog() }) { Text("Support") }
     }
     found?.let { u ->
         androidx.compose.material3.AlertDialog(

@@ -410,7 +410,7 @@ input[type="range"].sc-range::-moz-range-thumb {
   background: var(--pink);
 }
 .rail .nav-label, .rail .nav-count { display: none; }
-.rail .nav-support { margin-block-start: auto; }
+.rail .nav-settings, .rail .nav-support { margin-block-start: auto; }
 .rail .nav-support:hover .ico { color: var(--pink); }
 
 /* Support / Donate View */
