@@ -1,0 +1,548 @@
+package com.singcomfy.app.recorder
+
+import android.annotation.SuppressLint
+import android.content.ContentValues
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Shader
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaCodec
+import android.media.MediaCodecInfo
+import android.media.MediaFormat
+import android.media.MediaMuxer
+import android.media.MediaRecorder
+import android.net.Uri
+import android.os.Environment
+import android.provider.MediaStore
+import android.view.Surface
+import java.io.BufferedOutputStream
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sqrt
+
+/**
+ * Hardware H.264 9:16 (720x1280 @ 30fps) dual-stream video compositor + dual-stem PCM recorder.
+ * Records Split (karaoke + camera) AND Selfie (full-frame camera) simultaneously when camera is on,
+ * so the user can choose Split, Selfie, or Audio (Visualizer / Image / Video) after recording.
+ */
+class VideoRecorderEngine(private val context: Context) {
+    companion object {
+        const val WIDTH = 720
+        const val HEIGHT = 1280
+        const val FPS = 30
+        const val BITRATE = 3_600_000
+        const val MIC_SAMPLE_RATE = 48000
+
+        fun saveMp4ToGallery(context: Context, mp4File: File, displayName: String): Uri? {
+            val safe = displayName.trim().ifEmpty { "SingComfy_Cover" }
+                .replace(Regex("[<>:\"/\\\\|?*\\x00-\\x1f]"), "_")
+                .take(72)
+            val values = ContentValues().apply {
+                put(MediaStore.Video.Media.DISPLAY_NAME, "$safe.mp4")
+                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/SingComfy")
+                put(MediaStore.Video.Media.IS_PENDING, 1)
+            }
+            val resolver = context.contentResolver
+            val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) ?: return null
+            return try {
+                resolver.openOutputStream(uri)?.use { out ->
+                    FileInputStream(mp4File).use { input -> input.copyTo(out) }
+                }
+                values.clear()
+                values.put(MediaStore.Video.Media.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+                uri
+            } catch (_: Throwable) {
+                resolver.delete(uri, null, null)
+                null
+            }
+        }
+
+        internal fun drawCover(
+            canvas: Canvas,
+            bmp: Bitmap,
+            dx: Float,
+            dy: Float,
+            dw: Float,
+            dh: Float,
+            mirror: Boolean,
+            paint: Paint,
+        ) {
+            val bw = bmp.width.toFloat()
+            val bh = bmp.height.toFloat()
+            if (bw <= 0f || bh <= 0f) return
+            val scale = max(dw / bw, dh / bh)
+            val matrix = Matrix().apply {
+                if (mirror) {
+                    postScale(-scale, scale)
+                    postTranslate(dx + (dw + bw * scale) * 0.5f, dy + (dh - bh * scale) * 0.5f)
+                } else {
+                    postScale(scale, scale)
+                    postTranslate(dx + (dw - bw * scale) * 0.5f, dy + (dh - bh * scale) * 0.5f)
+                }
+            }
+            canvas.save()
+            canvas.clipRect(dx, dy, dx + dw, dy + dh)
+            canvas.drawBitmap(bmp, matrix, paint)
+            canvas.restore()
+        }
+
+        internal fun drawWatermark(canvas: Canvas, w: Float, icon: Bitmap?) {
+            val s = w / 1080f
+            val x = 36f * s
+            val y = 44f * s
+            val h = 58f * s
+            val padX = 20f * s
+
+            val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.FILL
+                color = Color.argb(145, 12, 10, 18)
+            }
+            val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                style = Paint.Style.STROKE
+                strokeWidth = 1.5f
+                color = Color.argb(46, 255, 255, 255)
+            }
+            val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb(235, 255, 255, 255)
+                isFakeBoldText = true
+                textSize = 26f * s
+            }
+            val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+
+            val label = "SingComfy"
+            val textW = textPaint.measureText(label)
+            val iconSz = if (icon != null && !icon.isRecycled) 32f * s else 0f
+            val gap = if (iconSz > 0f) 12f * s else 0f
+            val pillW = padX * 2f + iconSz + gap + textW
+
+            val rect = RectF(x, y, x + pillW, y + h)
+            canvas.drawRoundRect(rect, h * 0.5f, h * 0.5f, bgPaint)
+            canvas.drawRoundRect(rect, h * 0.5f, h * 0.5f, borderPaint)
+            if (iconSz > 0f && icon != null) {
+                val iy = y + (h - iconSz) * 0.5f
+                canvas.drawBitmap(icon, null, RectF(x + padX, iy, x + padX + iconSz, iy + iconSz), bmpPaint)
+            }
+            val fm = textPaint.fontMetrics
+            val ty = y + h * 0.5f - (fm.ascent + fm.descent) * 0.5f
+            canvas.drawText(label, x + padX + iconSz + gap, ty, textPaint)
+        }
+    }
+
+    data class FrameSnapshot(
+        val showWatermark: Boolean,
+        val cameraBitmap: Bitmap?,
+        val mirrorCamera: Boolean,
+        val karaokeBitmap: Bitmap?,
+        val brandIcon: Bitmap?,
+    )
+
+    private class SurfaceEncoderSession(val file: File, width: Int, height: Int, bitrate: Int) {
+        val encoder: MediaCodec
+        val inputSurface: Surface
+        val muxer: MediaMuxer
+        private var muxerTrack = -1
+        private var muxerStarted = false
+        private var firstPtsUs = -1L
+        private val info = MediaCodec.BufferInfo()
+
+        init {
+            val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
+                setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
+                setInteger(MediaFormat.KEY_FRAME_RATE, FPS)
+                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
+            }
+            encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_VIDEO_AVC)
+            encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            inputSurface = encoder.createInputSurface()
+            encoder.start()
+            muxer = MediaMuxer(file.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        }
+
+        fun drawAndSubmit(draw: (Canvas) -> Unit) {
+            val canvas = runCatching { inputSurface.lockHardwareCanvas() }
+                .getOrElse { inputSurface.lockCanvas(null) }
+            try {
+                draw(canvas)
+            } finally {
+                inputSurface.unlockCanvasAndPost(canvas)
+            }
+            drain(endOfStream = false)
+        }
+
+        fun drain(endOfStream: Boolean) {
+            if (endOfStream) runCatching { encoder.signalEndOfInputStream() }
+            while (true) {
+                val outIdx = encoder.dequeueOutputBuffer(info, if (endOfStream) 10_000 else 0)
+                when {
+                    outIdx == MediaCodec.INFO_TRY_AGAIN_LATER -> {
+                        if (!endOfStream) break
+                    }
+                    outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        if (!muxerStarted) {
+                            muxerTrack = muxer.addTrack(encoder.outputFormat)
+                            muxer.start()
+                            muxerStarted = true
+                        }
+                    }
+                    outIdx >= 0 -> {
+                        val buf = encoder.getOutputBuffer(outIdx)
+                        if (buf != null && muxerStarted && (info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0 && info.size > 0) {
+                            if (firstPtsUs < 0L) firstPtsUs = info.presentationTimeUs
+                            val normalized = MediaCodec.BufferInfo().apply {
+                                set(info.offset, info.size, (info.presentationTimeUs - firstPtsUs).coerceAtLeast(0L), info.flags)
+                            }
+                            buf.position(normalized.offset)
+                            buf.limit(normalized.offset + normalized.size)
+                            muxer.writeSampleData(muxerTrack, buf, normalized)
+                        }
+                        encoder.releaseOutputBuffer(outIdx, false)
+                        if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) break
+                    }
+                }
+            }
+        }
+
+        fun finish() {
+            runCatching { drain(endOfStream = true) }
+            runCatching { encoder.stop() }
+            runCatching { encoder.release() }
+            runCatching { inputSurface.release() }
+            if (muxerStarted) runCatching { muxer.stop() }
+            runCatching { muxer.release() }
+        }
+    }
+
+    private val recording = AtomicBoolean(false)
+    private val micMonitorRunning = AtomicBoolean(false)
+    private var micThread: Thread? = null
+    private var videoThread: Thread? = null
+
+    @Volatile var micLevel: Float = 0f
+        private set
+    val visualizerBins = FloatArray(28)
+
+    private var vocalOut: BufferedOutputStream? = null
+    private var backingOut: BufferedOutputStream? = null
+    private var vocalFile: File? = null
+    private var backingFile: File? = null
+    private var splitVideoFile: File? = null
+    private var cameraVideoFile: File? = null
+    private val backingLock = Any()
+
+    @Volatile private var startNs: Long = 0L
+    @Volatile private var firstVocalWritten = false
+    @Volatile private var firstBackingWritten = false
+    @Volatile private var backingSampleRate = 48000
+    @Volatile private var backingChannels = 2
+    @Volatile private var activeListeningMode = ListeningMode.HEADPHONES
+    @Volatile private var activeSongTitle = ""
+    @Volatile private var activeShowWatermark = true
+
+    private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val blurScratch = Bitmap.createBitmap(40, 30, Bitmap.Config.ARGB_8888)
+    private val blurCanvas = Canvas(blurScratch)
+
+    /** Starts lightweight mic monitoring (for live meter & visualizer bins) and optional vocal PCM capture. */
+    @SuppressLint("MissingPermission")
+    fun startMicMonitor() {
+        if (micMonitorRunning.getAndSet(true)) return
+        micThread = Thread({
+            val minBuf = AudioRecord.getMinBufferSize(
+                MIC_SAMPLE_RATE,
+                AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+            ).coerceAtLeast(4096)
+            val recorder = runCatching {
+                AudioRecord(
+                    MediaRecorder.AudioSource.MIC,
+                    MIC_SAMPLE_RATE,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    minBuf * 2,
+                )
+            }.getOrNull()
+            if (recorder == null || recorder.state != AudioRecord.STATE_INITIALIZED) {
+                runCatching { recorder?.release() }
+                micMonitorRunning.set(false)
+                return@Thread
+            }
+            val readBuf = ShortArray(1024)
+            val byteBuf = ByteArray(readBuf.size * 2)
+            try {
+                recorder.startRecording()
+                while (micMonitorRunning.get()) {
+                    val count = recorder.read(readBuf, 0, readBuf.size)
+                    if (count <= 0) continue
+
+                    var sumSq = 0.0
+                    val binSpan = max(1, count / visualizerBins.size)
+                    for (i in 0 until count) {
+                        val v = readBuf[i] / 32768f
+                        sumSq += v * v
+                    }
+                    val rms = sqrt(sumSq / count).toFloat()
+                    micLevel = (rms * 3.4f).coerceIn(0f, 1f)
+                    for (b in visualizerBins.indices) {
+                        var peak = 0f
+                        val start = b * binSpan
+                        val end = min(count, start + binSpan)
+                        for (i in start until end) {
+                            val a = abs(readBuf[i] / 32768f)
+                            if (a > peak) peak = a
+                        }
+                        val target = (peak * 2.4f).coerceIn(0f, 1f)
+                        visualizerBins[b] = visualizerBins[b] * 0.68f + target * 0.32f
+                    }
+
+                    if (recording.get()) {
+                        val out = vocalOut
+                        if (out != null) {
+                            if (!firstVocalWritten) {
+                                firstVocalWritten = true
+                                val elapsedSec = (System.nanoTime() - startNs) / 1_000_000_000.0
+                                val chunkSec = count.toDouble() / MIC_SAMPLE_RATE
+                                val padSamples = ((elapsedSec - chunkSec).coerceAtLeast(0.0) * MIC_SAMPLE_RATE).toInt()
+                                if (padSamples > 0) writeZeroShorts(out, padSamples)
+                            }
+                            ByteBuffer.wrap(byteBuf).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().put(readBuf, 0, count)
+                            runCatching { out.write(byteBuf, 0, count * 2) }
+                        }
+                    }
+                }
+            } finally {
+                runCatching { recorder.stop() }
+                runCatching { recorder.release() }
+                micLevel = 0f
+            }
+        }, "SingComfyMicCapture").apply {
+            priority = Thread.MAX_PRIORITY
+            start()
+        }
+    }
+
+    fun stopMicMonitor() {
+        micMonitorRunning.set(false)
+        micThread?.join(400)
+        micThread = null
+    }
+
+    /** Called from ExoPlayer FxAudioProcessor or WebView DSP tap on their audio threads. */
+    fun pushBackingPcm(sampleRate: Int, channels: Int, pcm: ShortArray, sampleCount: Int) {
+        if (!recording.get() || sampleCount <= 0) return
+        synchronized(backingLock) {
+            val out = backingOut ?: return
+            backingSampleRate = sampleRate
+            backingChannels = channels.coerceIn(1, 2)
+            if (!firstBackingWritten) {
+                firstBackingWritten = true
+                val frames = sampleCount / backingChannels
+                val elapsedSec = (System.nanoTime() - startNs) / 1_000_000_000.0
+                val chunkSec = frames.toDouble() / sampleRate
+                val padFrames = ((elapsedSec - chunkSec).coerceAtLeast(0.0) * sampleRate).toInt()
+                if (padFrames > 0) writeZeroShorts(out, padFrames * backingChannels)
+            }
+            val bytes = ByteArray(sampleCount * 2)
+            ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().put(pcm, 0, sampleCount)
+            runCatching { out.write(bytes) }
+        }
+    }
+
+    private fun writeZeroShorts(out: BufferedOutputStream, count: Int) {
+        val zeros = ByteArray(4096)
+        var remainingBytes = count * 2
+        while (remainingBytes > 0) {
+            val n = min(zeros.size, remainingBytes)
+            runCatching { out.write(zeros, 0, n) }
+            remainingBytes -= n
+        }
+    }
+
+    fun startRecording(
+        cameraEnabled: Boolean,
+        listeningMode: ListeningMode,
+        songTitle: String,
+        showWatermark: Boolean,
+        snapshotProvider: () -> FrameSnapshot,
+    ) {
+        if (recording.get()) return
+        val dir = File(context.cacheDir, "recordings").apply { mkdirs() }
+        val stamp = System.currentTimeMillis()
+        val vocFile = File(dir, "vocal_$stamp.pcm")
+        val bakFile = File(dir, "backing_$stamp.pcm")
+
+        vocalFile = vocFile
+        backingFile = bakFile
+        splitVideoFile = null
+        cameraVideoFile = null
+        activeListeningMode = listeningMode
+        activeSongTitle = songTitle
+        activeShowWatermark = showWatermark
+        firstVocalWritten = false
+        firstBackingWritten = false
+
+        vocalOut = BufferedOutputStream(FileOutputStream(vocFile), 16384)
+        synchronized(backingLock) {
+            backingOut = BufferedOutputStream(FileOutputStream(bakFile), 16384)
+        }
+
+        // Start hardware video encoders only when camera is enabled.
+        val splitSession: SurfaceEncoderSession? = if (cameraEnabled) {
+            val f = File(dir, "split_$stamp.mp4")
+            runCatching { SurfaceEncoderSession(f, WIDTH, HEIGHT, BITRATE) }
+                .onSuccess { splitVideoFile = f }
+                .getOrNull()
+        } else null
+
+        val cameraSession: SurfaceEncoderSession? = if (cameraEnabled) {
+            val f = File(dir, "camera_$stamp.mp4")
+            runCatching { SurfaceEncoderSession(f, WIDTH, HEIGHT, BITRATE) }
+                .onSuccess { cameraVideoFile = f }
+                .getOrNull()
+        } else null
+
+        startNs = System.nanoTime()
+        recording.set(true)
+
+        if (splitSession != null || cameraSession != null) {
+            videoThread = Thread({
+                try {
+                    val frameIntervalMs = 1000L / FPS
+                    while (recording.get()) {
+                        val frameStart = System.currentTimeMillis()
+                        val snap = snapshotProvider()
+                        splitSession?.drawAndSubmit { canvas -> drawSplitFrame(canvas, snap) }
+                        cameraSession?.drawAndSubmit { canvas -> drawCameraFrame(canvas, snap) }
+                        val elapsed = System.currentTimeMillis() - frameStart
+                        val sleepMs = frameIntervalMs - elapsed
+                        if (sleepMs > 2L) Thread.sleep(sleepMs)
+                    }
+                } finally {
+                    splitSession?.finish()
+                    cameraSession?.finish()
+                }
+            }, "SingComfyDualVideoEncode").apply { start() }
+        }
+    }
+
+    fun stopRecording(): RecordedTake? {
+        if (!recording.getAndSet(false)) return null
+        val durationMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(300L)
+        videoThread?.join(5000)
+        videoThread = null
+
+        runCatching { vocalOut?.flush(); vocalOut?.close() }
+        vocalOut = null
+        synchronized(backingLock) {
+            runCatching { backingOut?.flush(); backingOut?.close() }
+            backingOut = null
+        }
+
+        val split = splitVideoFile?.takeIf { it.exists() && it.length() > 0L }
+        val cam = cameraVideoFile?.takeIf { it.exists() && it.length() > 0L }
+        val voc = vocalFile?.takeIf { it.exists() && it.length() > 0L }
+        val bak = backingFile?.takeIf { it.exists() && it.length() > 0L }
+
+        if (split == null && cam == null && voc == null && bak == null) return null
+
+        return RecordedTake(
+            splitVideoFile = split,
+            cameraVideoFile = cam,
+            vocalPcmFile = voc,
+            vocalSampleRate = MIC_SAMPLE_RATE,
+            backingPcmFile = bak,
+            backingSampleRate = backingSampleRate,
+            backingChannels = backingChannels,
+            durationMs = durationMs,
+            listeningMode = activeListeningMode,
+            songTitle = activeSongTitle,
+            showWatermark = activeShowWatermark,
+        )
+    }
+
+    private fun drawSplitFrame(canvas: Canvas, snap: FrameSnapshot) {
+        val w = canvas.width.toFloat()
+        val h = canvas.height.toFloat()
+
+        bgPaint.shader = LinearGradient(
+            0f, 0f, 0f, h,
+            intArrayOf(Color.parseColor("#130D1E"), Color.parseColor("#0C0A12"), Color.parseColor("#160D24")),
+            null,
+            Shader.TileMode.CLAMP,
+        )
+        canvas.drawRect(0f, 0f, w, h, bgPaint)
+        bgPaint.shader = null
+
+        val splitY = h * 0.44f
+        if (snap.karaokeBitmap != null && !snap.karaokeBitmap.isRecycled) {
+            drawContainWithBackdrop(canvas, snap.karaokeBitmap, 0f, 0f, w, splitY)
+        }
+        if (snap.cameraBitmap != null && !snap.cameraBitmap.isRecycled) {
+            drawCover(canvas, snap.cameraBitmap, 0f, splitY, w, h - splitY, snap.mirrorCamera, bitmapPaint)
+        }
+        bgPaint.shader = LinearGradient(
+            0f, splitY, w, splitY,
+            intArrayOf(Color.argb(40, 255, 61, 139), Color.argb(195, 255, 61, 139), Color.argb(40, 139, 92, 246)),
+            null,
+            Shader.TileMode.CLAMP,
+        )
+        canvas.drawRect(0f, splitY - 2f, w, splitY + 2f, bgPaint)
+        bgPaint.shader = null
+
+        if (snap.showWatermark) {
+            drawWatermark(canvas, w, snap.brandIcon)
+        }
+    }
+
+    private fun drawCameraFrame(canvas: Canvas, snap: FrameSnapshot) {
+        val w = canvas.width.toFloat()
+        val h = canvas.height.toFloat()
+        canvas.drawColor(Color.parseColor("#0C0A12"))
+        if (snap.cameraBitmap != null && !snap.cameraBitmap.isRecycled) {
+            drawCover(canvas, snap.cameraBitmap, 0f, 0f, w, h, snap.mirrorCamera, bitmapPaint)
+        }
+        if (snap.showWatermark) {
+            drawWatermark(canvas, w, snap.brandIcon)
+        }
+    }
+
+    private fun drawContainWithBackdrop(canvas: Canvas, bmp: Bitmap, dx: Float, dy: Float, dw: Float, dh: Float) {
+        val bw = bmp.width.toFloat()
+        val bh = bmp.height.toFloat()
+        if (bw <= 0f || bh <= 0f) return
+        canvas.save()
+        canvas.clipRect(dx, dy, dx + dw, dy + dh)
+
+        // Fast downscale-upscale ambient blur
+        blurCanvas.drawBitmap(bmp, null, Rect(0, 0, blurScratch.width, blurScratch.height), bitmapPaint)
+        canvas.drawBitmap(blurScratch, null, RectF(dx - 12f, dy - 12f, dx + dw + 12f, dy + dh + 12f), bitmapPaint)
+        bgPaint.color = Color.argb(132, 8, 7, 13)
+        canvas.drawRect(dx, dy, dx + dw, dy + dh, bgPaint)
+
+        val scale = min(dw / bw, dh / bh)
+        val rw = bw * scale
+        val rh = bh * scale
+        val rx = dx + (dw - rw) * 0.5f
+        val ry = dy + (dh - rh) * 0.5f
+        canvas.drawBitmap(bmp, null, RectF(rx, ry, rx + rw, ry + rh), bitmapPaint)
+        canvas.restore()
+    }
+}

@@ -22,6 +22,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
@@ -148,7 +149,10 @@ private fun fmtTime(ms: Long): String {
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
-fun PlayerScreen(onClose: () -> Unit) {
+fun PlayerScreen(
+    onClose: () -> Unit,
+    onOpenRecorder: (title: String) -> Unit = {},
+) {
     val ctx = LocalContext.current
     val activity = ctx as Activity
     val player = remember { PlayerHolder.get(ctx) }
@@ -212,6 +216,9 @@ fun PlayerScreen(onClose: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text(s.meta.title?.toString() ?: "Nothing playing", maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold)
                 s.meta.artist?.let { Text(it.toString(), maxLines = 1, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            }
+            IconButton(onClick = { onOpenRecorder(s.meta.title?.toString() ?: "") }) {
+                Icon(Icons.Default.FiberManualRecord, "Record video", tint = Pink)
             }
             Pill("KEY ${formatSemis(fx.pitchSemitones)}")
             Spacer(Modifier.width(10.dp))

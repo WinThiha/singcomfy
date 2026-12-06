@@ -1,0 +1,490 @@
+package com.singcomfy.app.recorder
+
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
+import android.media.MediaCodec
+import android.media.MediaCodecInfo
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.media.MediaMuxer
+import java.io.File
+import java.io.FileInputStream
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.pow
+import kotlin.math.sin
+import kotlin.math.tanh
+
+/**
+ * Native Kotlin DSP stem mixer for Android Recorder Mode.
+ * Supports real-time AudioTrack preview and fast offline AAC encoding + MP4 muxing.
+ */
+object AudioStemMixer {
+    const val OUT_SAMPLE_RATE = 48000
+
+    private class Biquad {
+        var b0 = 1f; var b1 = 0f; var b2 = 0f; var a1 = 0f; var a2 = 0f
+        private var z1 = 0f; private var z2 = 0f
+
+        fun reset() { z1 = 0f; z2 = 0f }
+
+        fun setHighPass(sr: Int, freq: Float, q: Float = 0.7071f) {
+            val w0 = (2.0 * PI * freq / sr).toFloat()
+            val cw = cos(w0)
+            val alpha = sin(w0) / (2f * q)
+            val a0 = 1f + alpha
+            b0 = ((1f + cw) * 0.5f) / a0
+            b1 = (-(1f + cw)) / a0
+            b2 = ((1f + cw) * 0.5f) / a0
+            a1 = (-2f * cw) / a0
+            a2 = (1f - alpha) / a0
+        }
+
+        fun setPeaking(sr: Int, freq: Float, gainDb: Float, q: Float = 1.0f) {
+            val a = 10.0.pow(gainDb / 40.0).toFloat()
+            val w0 = (2.0 * PI * freq / sr).toFloat()
+            val cw = cos(w0)
+            val alpha = sin(w0) / (2f * q)
+            val a0 = 1f + alpha / a
+            b0 = (1f + alpha * a) / a0
+            b1 = (-2f * cw) / a0
+            b2 = (1f - alpha * a) / a0
+            a1 = (-2f * cw) / a0
+            a2 = (1f - alpha / a) / a0
+        }
+
+        fun process(x: Float): Float {
+            val y = b0 * x + z1
+            z1 = b1 * x - a1 * y + z2
+            z2 = b2 * x - a2 * y
+            return y
+        }
+    }
+
+    /** Lightweight stereo Schroeder reverb (4 combs + 2 allpasses per channel). */
+    private class StereoReverb(sr: Int) {
+        private val scale = sr / 44100f
+        private val combL = intArrayOf(1116, 1188, 1277, 1356).map { FloatArray((it * scale).toInt().coerceAtLeast(32)) }
+        private val combR = intArrayOf(1139, 1211, 1300, 1379).map { FloatArray((it * scale).toInt().coerceAtLeast(32)) }
+        private val combIdxL = IntArray(4)
+        private val combIdxR = IntArray(4)
+        private val combLpL = FloatArray(4)
+        private val combLpR = FloatArray(4)
+        private val apL = intArrayOf(556, 441).map { FloatArray((it * scale).toInt().coerceAtLeast(16)) }
+        private val apR = intArrayOf(579, 464).map { FloatArray((it * scale).toInt().coerceAtLeast(16)) }
+        private val apIdxL = IntArray(2)
+        private val apIdxR = IntArray(2)
+
+        fun process(x: Float, outLR: FloatArray) {
+            val fb = 0.78f
+            val damp = 0.35f
+            var sumL = 0f
+            var sumR = 0f
+            for (i in 0 until 4) {
+                val bufL = combL[i]
+                val idxL = combIdxL[i]
+                val oL = bufL[idxL]
+                combLpL[i] = oL * (1f - damp) + combLpL[i] * damp
+                bufL[idxL] = x + combLpL[i] * fb
+                combIdxL[i] = (idxL + 1) % bufL.size
+                sumL += oL
+
+                val bufR = combR[i]
+                val idxR = combIdxR[i]
+                val oR = bufR[idxR]
+                combLpR[i] = oR * (1f - damp) + combLpR[i] * damp
+                bufR[idxR] = x + combLpR[i] * fb
+                combIdxR[i] = (idxR + 1) % bufR.size
+                sumR += oR
+            }
+            var yL = sumL * 0.22f
+            var yR = sumR * 0.22f
+            for (i in 0 until 2) {
+                val bL = apL[i]
+                val idxL = apIdxL[i]
+                val dL = bL[idxL]
+                bL[idxL] = yL + dL * 0.5f
+                yL = dL - yL * 0.5f
+                apIdxL[i] = (idxL + 1) % bL.size
+
+                val bR = apR[i]
+                val idxR = apIdxR[i]
+                val dR = bR[idxR]
+                bR[idxR] = yR + dR * 0.5f
+                yR = dR - yR * 0.5f
+                apIdxR[i] = (idxR + 1) % bR.size
+            }
+            outLR[0] = yL
+            outLR[1] = yR
+        }
+    }
+
+    class VocalProcessor(private val sr: Int = OUT_SAMPLE_RATE) {
+        private val hp = Biquad()
+        private val presence = Biquad()
+        private val reverb = StereoReverb(sr)
+        private var env = 0f
+        private val revOut = FloatArray(2)
+        private var lastPolish = -1f
+        private var lastRoom = false
+
+        fun processSample(x: Float, polish: Float, roomMode: Boolean, outLR: FloatArray) {
+            val p = polish.coerceIn(0f, 1f)
+            if (abs(p - lastPolish) > 0.005f || roomMode != lastRoom) {
+                lastPolish = p
+                lastRoom = roomMode
+                hp.setHighPass(sr, if (p > 0.01f) (if (roomMode) 75f else 85f) else 20f)
+                presence.setPeaking(sr, 3400f, p * (if (roomMode) 2.2f else 2.5f))
+            }
+            var v = presence.process(hp.process(x))
+            // Smooth RMS-style envelope compressor
+            val a = abs(v)
+            env = if (a > env) env * 0.992f + a * 0.008f else env * 0.9992f + a * 0.0008f
+            val thresh = if (roomMode) (0.28f - p * 0.14f) else (0.35f - p * 0.18f)
+            val gain = if (env > thresh && p > 0.01f) {
+                val over = env / max(0.01f, thresh)
+                1f / over.pow(p * 0.55f)
+            } else 1f
+            v *= gain * (1f + p * 0.22f)
+
+            if (!roomMode && p > 0.01f) {
+                reverb.process(v, revOut)
+                val wet = p * 0.30f
+                outLR[0] = v + revOut[0] * wet
+                outLR[1] = v + revOut[1] * wet
+            } else {
+                outLR[0] = v
+                outLR[1] = v
+            }
+        }
+    }
+
+    fun loadPcm16(file: File?): ShortArray? {
+        if (file == null || !file.exists() || file.length() < 2L) return null
+        val bytes = FileInputStream(file).use { it.readBytes() }
+        val shorts = ShortArray(bytes.size / 2)
+        ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(shorts)
+        return shorts
+    }
+
+    private fun sampleAt(
+        pcm: ShortArray,
+        channels: Int,
+        srcRate: Int,
+        outFrame: Int,
+        ch: Int,
+    ): Float {
+        val srcPos = outFrame.toDouble() * srcRate.toDouble() / OUT_SAMPLE_RATE.toDouble()
+        val i0 = srcPos.toInt()
+        val totalFrames = pcm.size / channels
+        if (i0 < 0 || i0 >= totalFrames) return 0f
+        val i1 = min(totalFrames - 1, i0 + 1)
+        val frac = (srcPos - i0).toFloat()
+        val c = min(channels - 1, ch)
+        val s0 = pcm[i0 * channels + c] / 32768f
+        val s1 = pcm[i1 * channels + c] / 32768f
+        return s0 + (s1 - s0) * frac
+    }
+
+    /** Real-time preview player driven by a background thread feeding AudioTrack. */
+    class LiveStemPreviewPlayer(private val take: RecordedTake) {
+        private val vocal = loadPcm16(take.vocalPcmFile)
+        private val backing = loadPcm16(take.backingPcmFile)
+        private val vocalRate = take.vocalSampleRate
+        private val backingRate = take.backingSampleRate
+        private val backingCh = take.backingChannels.coerceIn(1, 2)
+        private val totalFrames = ((take.durationMs / 1000.0) * OUT_SAMPLE_RATE).toInt().coerceAtLeast(1)
+
+        @Volatile var settings = MixSettings()
+        @Volatile var currentPositionMs: Long = 0L
+            private set
+        @Volatile var onComplete: (() -> Unit)? = null
+        val visualizerBins = FloatArray(28)
+
+        @Volatile private var running = false
+        private var thread: Thread? = null
+
+        fun start(offsetMs: Long, initialSettings: MixSettings) {
+            stop()
+            settings = initialSettings
+            running = true
+            val startFrame = ((offsetMs / 1000.0) * OUT_SAMPLE_RATE).toInt().coerceIn(0, totalFrames - 1)
+            currentPositionMs = offsetMs.coerceIn(0L, take.durationMs)
+            thread = Thread({
+                val minBuf = AudioTrack.getMinBufferSize(
+                    OUT_SAMPLE_RATE,
+                    AudioFormat.CHANNEL_OUT_STEREO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                ).coerceAtLeast(4096)
+                val track = AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build(),
+                    )
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setSampleRate(OUT_SAMPLE_RATE)
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
+                            .build(),
+                    )
+                    .setBufferSizeInBytes(minBuf * 2)
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .build()
+                val proc = VocalProcessor(OUT_SAMPLE_RATE)
+                val vOut = FloatArray(2)
+                val chunkFrames = 1024
+                val outBuf = ShortArray(chunkFrames * 2)
+                var frame = startFrame
+                var completedNaturally = false
+                try {
+                    track.play()
+                    while (running && frame < totalFrames) {
+                        val s = settings
+                        val syncFrames = ((s.syncOffsetMs / 1000.0) * OUT_SAMPLE_RATE).toInt()
+                        val n = min(chunkFrames, totalFrames - frame)
+                        for (i in 0 until n) {
+                            val f = frame + i
+                            val vIdx = f - syncFrames
+                            val vSample = if (vocal != null && vIdx >= 0) sampleAt(vocal, 1, vocalRate, vIdx, 0) else 0f
+                            proc.processSample(vSample, s.vocalPolish, s.roomMode, vOut)
+                            val bL = if (backing != null) sampleAt(backing, backingCh, backingRate, f, 0) else 0f
+                            val bR = if (backing != null) sampleAt(backing, backingCh, backingRate, f, 1) else 0f
+                            val l = tanh((vOut[0] * s.vocalVolume + bL * s.musicVolume).toDouble()).toFloat()
+                            val r = tanh((vOut[1] * s.vocalVolume + bR * s.musicVolume).toDouble()).toFloat()
+                            outBuf[i * 2] = (l * 32767f).toInt().coerceIn(-32768, 32767).toShort()
+                            outBuf[i * 2 + 1] = (r * 32767f).toInt().coerceIn(-32768, 32767).toShort()
+                        }
+                        // Update live visualizer bins from mixed chunk
+                        val binSpan = max(1, n / visualizerBins.size)
+                        for (b in visualizerBins.indices) {
+                            var peak = 0f
+                            val start = b * binSpan
+                            val end = min(n, start + binSpan)
+                            for (i in start until end) {
+                                val a = abs(outBuf[i * 2] / 32768f)
+                                if (a > peak) peak = a
+                            }
+                            val target = (peak * 1.9f).coerceIn(0f, 1f)
+                            visualizerBins[b] = visualizerBins[b] * 0.65f + target * 0.35f
+                        }
+                        track.write(outBuf, 0, n * 2)
+                        frame += n
+                        currentPositionMs = (frame * 1000L) / OUT_SAMPLE_RATE
+                    }
+                    if (running && frame >= totalFrames) {
+                        completedNaturally = true
+                        currentPositionMs = 0L
+                    }
+                } finally {
+                    runCatching { track.stop() }
+                    runCatching { track.release() }
+                    for (b in visualizerBins.indices) visualizerBins[b] = 0f
+                    if (completedNaturally) {
+                        running = false
+                        onComplete?.invoke()
+                    }
+                }
+            }, "SingComfyPreviewMix").apply { start() }
+        }
+
+        fun stop() {
+            running = false
+            thread?.join(400)
+            thread = null
+        }
+    }
+
+    /** Precomputes per-video-frame 28-bin envelopes from mixed stems for Audio Mode video export. */
+    fun computeFrameVisualizerBins(
+        take: RecordedTake,
+        settings: MixSettings,
+        fps: Int,
+    ): Array<FloatArray> {
+        val vocal = loadPcm16(take.vocalPcmFile)
+        val backing = loadPcm16(take.backingPcmFile)
+        val vocalRate = take.vocalSampleRate
+        val backingRate = take.backingSampleRate
+        val backingCh = take.backingChannels.coerceIn(1, 2)
+        val totalFrames = ((take.durationMs / 1000.0) * OUT_SAMPLE_RATE).toInt().coerceAtLeast(OUT_SAMPLE_RATE / 4)
+        val syncFrames = ((settings.syncOffsetMs / 1000.0) * OUT_SAMPLE_RATE).toInt()
+        val videoFrames = ((take.durationMs * fps) / 1000L).toInt().coerceAtLeast(1)
+        val samplesPerVideoFrame = max(1, OUT_SAMPLE_RATE / fps)
+        val result = Array(videoFrames) { FloatArray(28) }
+        val smooth = FloatArray(28)
+
+        for (vf in 0 until videoFrames) {
+            val baseSample = vf * samplesPerVideoFrame
+            val binSpan = max(1, samplesPerVideoFrame / 28)
+            for (b in 0 until 28) {
+                var peak = 0f
+                val s0 = baseSample + b * binSpan
+                val s1 = min(totalFrames, s0 + binSpan)
+                var s = s0
+                while (s < s1) {
+                    val vIdx = s - syncFrames
+                    val v = if (vocal != null && vIdx >= 0) sampleAt(vocal, 1, vocalRate, vIdx, 0) * settings.vocalVolume else 0f
+                    val bk = if (backing != null) sampleAt(backing, backingCh, backingRate, s, 0) * settings.musicVolume else 0f
+                    val m = abs(v + bk)
+                    if (m > peak) peak = m
+                    s += 4
+                }
+                val target = (peak * 1.9f).coerceIn(0f, 1f)
+                smooth[b] = smooth[b] * 0.65f + target * 0.35f
+                result[vf][b] = smooth[b]
+            }
+        }
+        return result
+    }
+
+    /** Offline mixes stems into AAC and remuxes with the pre-encoded H.264 video into outputMp4. */
+    fun exportMixedMp4(videoFile: File, take: RecordedTake, settings: MixSettings, outputMp4: File) {
+        val vocal = loadPcm16(take.vocalPcmFile)
+        val backing = loadPcm16(take.backingPcmFile)
+        val vocalRate = take.vocalSampleRate
+        val backingRate = take.backingSampleRate
+        val backingCh = take.backingChannels.coerceIn(1, 2)
+        val totalFrames = ((take.durationMs / 1000.0) * OUT_SAMPLE_RATE).toInt().coerceAtLeast(OUT_SAMPLE_RATE / 4)
+        val syncFrames = ((settings.syncOffsetMs / 1000.0) * OUT_SAMPLE_RATE).toInt()
+
+        val extractor = MediaExtractor()
+        extractor.setDataSource(videoFile.absolutePath)
+        var videoTrackIndex = -1
+        for (i in 0 until extractor.trackCount) {
+            val fmt = extractor.getTrackFormat(i)
+            if (fmt.getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true) {
+                videoTrackIndex = i
+                break
+            }
+        }
+        require(videoTrackIndex >= 0) { "Recorded video track not found" }
+        extractor.selectTrack(videoTrackIndex)
+        val videoFormat = extractor.getTrackFormat(videoTrackIndex)
+
+        val audioFormat = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, OUT_SAMPLE_RATE, 2).apply {
+            setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+            setInteger(MediaFormat.KEY_BIT_RATE, 192_000)
+            setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16384)
+        }
+        val audioEncoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+        audioEncoder.configure(audioFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        audioEncoder.start()
+
+        val muxer = MediaMuxer(outputMp4.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        var muxerVideoTrack = -1
+        var muxerAudioTrack = -1
+        var muxerStarted = false
+
+        val proc = VocalProcessor(OUT_SAMPLE_RATE)
+        val vOut = FloatArray(2)
+        val info = MediaCodec.BufferInfo()
+        val encodedAudioQueue = ArrayList<Pair<ByteArray, MediaCodec.BufferInfo>>()
+        var frameCursor = 0
+        var inputDone = false
+        var outputDone = false
+
+        try {
+            // 1. Encode full mixed stereo PCM to AAC
+            while (!outputDone) {
+                if (!inputDone) {
+                    val inIdx = audioEncoder.dequeueInputBuffer(10_000)
+                    if (inIdx >= 0) {
+                        val inBuf = audioEncoder.getInputBuffer(inIdx)!!
+                        inBuf.clear()
+                        inBuf.order(ByteOrder.LITTLE_ENDIAN)
+                        val maxFrames = min(inBuf.capacity() / 4, totalFrames - frameCursor)
+                        if (maxFrames <= 0) {
+                            audioEncoder.queueInputBuffer(
+                                inIdx, 0, 0,
+                                (frameCursor * 1_000_000L) / OUT_SAMPLE_RATE,
+                                MediaCodec.BUFFER_FLAG_END_OF_STREAM,
+                            )
+                            inputDone = true
+                        } else {
+                            val ptsUs = (frameCursor * 1_000_000L) / OUT_SAMPLE_RATE
+                            for (i in 0 until maxFrames) {
+                                val f = frameCursor + i
+                                val vIdx = f - syncFrames
+                                val vSample = if (vocal != null && vIdx >= 0) sampleAt(vocal, 1, vocalRate, vIdx, 0) else 0f
+                                proc.processSample(vSample, settings.vocalPolish, settings.roomMode, vOut)
+                                val bL = if (backing != null) sampleAt(backing, backingCh, backingRate, f, 0) else 0f
+                                val bR = if (backing != null) sampleAt(backing, backingCh, backingRate, f, 1) else 0f
+                                val l = tanh((vOut[0] * settings.vocalVolume + bL * settings.musicVolume).toDouble()).toFloat()
+                                val r = tanh((vOut[1] * settings.vocalVolume + bR * settings.musicVolume).toDouble()).toFloat()
+                                inBuf.putShort((l * 32767f).toInt().coerceIn(-32768, 32767).toShort())
+                                inBuf.putShort((r * 32767f).toInt().coerceIn(-32768, 32767).toShort())
+                            }
+                            audioEncoder.queueInputBuffer(inIdx, 0, maxFrames * 4, ptsUs, 0)
+                            frameCursor += maxFrames
+                        }
+                    }
+                }
+
+                val outIdx = audioEncoder.dequeueOutputBuffer(info, 10_000)
+                when {
+                    outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        if (!muxerStarted) {
+                            muxerVideoTrack = muxer.addTrack(videoFormat)
+                            muxerAudioTrack = muxer.addTrack(audioEncoder.outputFormat)
+                            muxer.start()
+                            muxerStarted = true
+                        }
+                    }
+                    outIdx >= 0 -> {
+                        val outBuf = audioEncoder.getOutputBuffer(outIdx)!!
+                        if ((info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0 && info.size > 0) {
+                            outBuf.position(info.offset)
+                            outBuf.limit(info.offset + info.size)
+                            val copy = ByteArray(info.size)
+                            outBuf.get(copy)
+                            val copyInfo = MediaCodec.BufferInfo().apply {
+                                set(0, info.size, info.presentationTimeUs, info.flags)
+                            }
+                            encodedAudioQueue.add(copy to copyInfo)
+                        }
+                        audioEncoder.releaseOutputBuffer(outIdx, false)
+                        if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+                            outputDone = true
+                        }
+                    }
+                }
+            }
+
+            if (muxerStarted) {
+                // 2. Write pre-encoded H.264 video packets verbatim (zero re-encoding!)
+                val vBuf = ByteBuffer.allocate(512 * 1024)
+                val vInfo = MediaCodec.BufferInfo()
+                while (true) {
+                    val sampleSize = extractor.readSampleData(vBuf, 0)
+                    if (sampleSize < 0) break
+                    vInfo.offset = 0
+                    vInfo.size = sampleSize
+                    vInfo.presentationTimeUs = extractor.sampleTime
+                    vInfo.flags = if ((extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) {
+                        MediaCodec.BUFFER_FLAG_KEY_FRAME
+                    } else 0
+                    muxer.writeSampleData(muxerVideoTrack, vBuf, vInfo)
+                    extractor.advance()
+                }
+                // 3. Write encoded AAC audio packets
+                for ((bytes, aInfo) in encodedAudioQueue) {
+                    muxer.writeSampleData(muxerAudioTrack, ByteBuffer.wrap(bytes), aInfo)
+                }
+            }
+        } finally {
+            runCatching { audioEncoder.stop() }
+            runCatching { audioEncoder.release() }
+            runCatching { extractor.release() }
+            if (muxerStarted) runCatching { muxer.stop() }
+            runCatching { muxer.release() }
+        }
+    }
+}

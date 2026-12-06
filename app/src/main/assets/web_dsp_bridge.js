@@ -328,6 +328,7 @@
             eqFilters,
             panner,
             masterGain,
+            limiter,
             workletNode: null,
             scriptNode: null,
         };
@@ -669,10 +670,153 @@
                 else if (msg.type === 'loop') api.setLoop(msg.a, msg.b);
                 else if (msg.type === 'pauseAll') api.pauseAll();
                 else if (msg.type === 'seek') api.seekTo(msg.sec);
+                else if (msg.type === 'recordTap') api.setRecordTap(Boolean(msg.active));
+                else if (msg.type === 'togglePlay') api.togglePlay();
+                else if (msg.type === 'videoFocus') api.setVideoFocus(Boolean(msg.active), Boolean(msg.fill));
             } catch (_) {}
         };
     }
     bindBridgeIncoming();
+
+    let recordTapActive = false;
+    let recordTapNode = null;
+    let recordTapSink = null;
+    const recordTappedNodes = new WeakSet();
+    let recordRectTimer = 0;
+    let lastRecordRectKey = '';
+    let videoFocusActive = false;
+    let videoFocusFill = false;
+    let focusedVideoEl = null;
+
+    function clearVideoFocusDom() {
+        document.documentElement.classList.remove('singcomfy-focus-on', 'singcomfy-focus-fill');
+        if (document.body) document.body.classList.remove('singcomfy-focus-on');
+        document.querySelectorAll('.singcomfy-focus-video').forEach((n) => n.classList.remove('singcomfy-focus-video'));
+        document.querySelectorAll('.singcomfy-focus-ancestor').forEach((n) => n.classList.remove('singcomfy-focus-ancestor'));
+        focusedVideoEl = null;
+        const st = document.getElementById('singcomfy-video-focus-style');
+        if (st && st.parentNode) st.parentNode.removeChild(st);
+    }
+
+    function applyVideoFocusDom() {
+        if (!videoFocusActive) {
+            clearVideoFocusDom();
+            return;
+        }
+        const el = pickPrimaryMedia();
+        if (!el || el.tagName !== 'VIDEO') {
+            clearVideoFocusDom();
+            return;
+        }
+        let st = document.getElementById('singcomfy-video-focus-style');
+        if (!st) {
+            st = document.createElement('style');
+            st.id = 'singcomfy-video-focus-style';
+            st.textContent = [
+                'html.singcomfy-focus-on, body.singcomfy-focus-on { overflow: hidden !important; background: #000 !important; margin: 0 !important; padding: 0 !important; }',
+                'html.singcomfy-focus-on body *:not(.singcomfy-focus-ancestor):not(.singcomfy-focus-video) { visibility: hidden !important; opacity: 0 !important; pointer-events: none !important; }',
+                '.singcomfy-focus-ancestor { transform: none !important; filter: none !important; perspective: none !important; contain: none !important; overflow: visible !important; z-index: 2147483646 !important; visibility: visible !important; opacity: 1 !important; background: transparent !important; }',
+                '.singcomfy-focus-video { position: fixed !important; inset: 0 !important; top: 0 !important; left: 0 !important; right: 0 !important; bottom: 0 !important; width: 100vw !important; height: 100vh !important; max-width: none !important; max-height: none !important; min-width: 0 !important; min-height: 0 !important; margin: 0 !important; padding: 0 !important; background: #000 !important; z-index: 2147483647 !important; object-fit: contain !important; opacity: 1 !important; visibility: visible !important; }',
+                'html.singcomfy-focus-fill .singcomfy-focus-video { object-fit: cover !important; }',
+            ].join('\n');
+            (document.head || document.documentElement).appendChild(st);
+        }
+        document.documentElement.classList.add('singcomfy-focus-on');
+        document.documentElement.classList.toggle('singcomfy-focus-fill', videoFocusFill);
+        if (document.body) document.body.classList.add('singcomfy-focus-on');
+
+        if (focusedVideoEl !== el) {
+            document.querySelectorAll('.singcomfy-focus-video').forEach((n) => n.classList.remove('singcomfy-focus-video'));
+            document.querySelectorAll('.singcomfy-focus-ancestor').forEach((n) => n.classList.remove('singcomfy-focus-ancestor'));
+            el.classList.add('singcomfy-focus-video');
+            let p = el.parentElement;
+            while (p && p !== document.documentElement) {
+                p.classList.add('singcomfy-focus-ancestor');
+                p = p.parentElement;
+            }
+            focusedVideoEl = el;
+        }
+    }
+
+    function encodePcm16Base64(left, right) {
+        const len = left.length;
+        const bytes = new Uint8Array(len * 4);
+        const view = new DataView(bytes.buffer);
+        for (let i = 0; i < len; i++) {
+            const l = Math.max(-1, Math.min(1, left[i]));
+            const r = Math.max(-1, Math.min(1, right[i]));
+            view.setInt16(i * 4, (l * 32767) | 0, true);
+            view.setInt16(i * 4 + 2, (r * 32767) | 0, true);
+        }
+        let binary = '';
+        const chunkSize = 0x8000;
+        for (let i = 0; i < bytes.length; i += chunkSize) {
+            binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
+        }
+        return btoa(binary);
+    }
+
+    function ensureRecordTapGraph() {
+        if (!recordTapActive || !audioCtx) return;
+        if (!recordTapNode) {
+            recordTapNode = audioCtx.createScriptProcessor(2048, 2, 2);
+            recordTapSink = audioCtx.createGain();
+            recordTapSink.gain.value = 0;
+            recordTapNode.onaudioprocess = (ev) => {
+                if (!recordTapActive || !audioCtx) return;
+                const bridge = window.SingComfyBridge;
+                if (!bridge) return;
+                const left = ev.inputBuffer.getChannelData(0);
+                const right = ev.inputBuffer.numberOfChannels > 1 ? ev.inputBuffer.getChannelData(1) : left;
+                try {
+                    bridge.postMessage(JSON.stringify({
+                        type: 'recordAudio',
+                        sampleRate: audioCtx.sampleRate,
+                        pcm16: encodePcm16Base64(left, right),
+                    }));
+                } catch (_) {}
+            };
+            recordTapNode.connect(recordTapSink);
+            recordTapSink.connect(audioCtx.destination);
+        }
+        for (const el of document.querySelectorAll('video, audio')) {
+            const g = attached.get(el);
+            if (g && g.limiter && !recordTappedNodes.has(g.limiter)) {
+                try {
+                    g.limiter.connect(recordTapNode);
+                    recordTappedNodes.add(g.limiter);
+                } catch (_) {}
+            }
+        }
+    }
+
+    function pushRecordVideoRect(force) {
+        const bridge = window.SingComfyBridge;
+        if (!bridge) return;
+        const el = pickPrimaryMedia();
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        let rect = null;
+        if (el && el.tagName === 'VIDEO' && el.videoWidth > 0 && el.videoHeight > 0 && vw > 0 && vh > 0) {
+            const box = el.getBoundingClientRect();
+            if (box.width > 16 && box.height > 16) {
+                const x = Math.max(0, Math.min(1, box.left / vw));
+                const y = Math.max(0, Math.min(1, box.top / vh));
+                const r = Math.max(0, Math.min(1, box.right / vw));
+                const b = Math.max(0, Math.min(1, box.bottom / vh));
+                if (r - x > 0.02 && b - y > 0.02) {
+                    rect = { x, y, width: r - x, height: b - y };
+                }
+            }
+        }
+        const key = rect ? `${rect.x.toFixed(3)},${rect.y.toFixed(3)},${rect.width.toFixed(3)},${rect.height.toFixed(3)}` : 'null';
+        if (force || key !== lastRecordRectKey) {
+            lastRecordRectKey = key;
+            try {
+                bridge.postMessage(JSON.stringify({ type: 'recordRect', rect }));
+            } catch (_) {}
+        }
+    }
 
     const api = {
         applyFx(cfg) {
@@ -711,6 +855,49 @@
             }
             syncLoopWatcher();
             postState(true);
+        },
+        setRecordTap(active) {
+            recordTapActive = Boolean(active);
+            if (recordTapActive) {
+                scanMediaElements();
+                ensureRecordTapGraph();
+                pushRecordVideoRect(true);
+                if (!recordRectTimer) {
+                    recordRectTimer = setInterval(() => {
+                        ensureRecordTapGraph();
+                        if (videoFocusActive) applyVideoFocusDom();
+                        pushRecordVideoRect(false);
+                    }, 200);
+                }
+            } else {
+                if (recordRectTimer) {
+                    clearInterval(recordRectTimer);
+                    recordRectTimer = 0;
+                }
+                lastRecordRectKey = '';
+                if (recordTapNode) {
+                    recordTapNode.onaudioprocess = null;
+                    try { recordTapNode.disconnect(); } catch (_) {}
+                    recordTapNode = null;
+                }
+                if (recordTapSink) {
+                    try { recordTapSink.disconnect(); } catch (_) {}
+                    recordTapSink = null;
+                }
+                for (const el of document.querySelectorAll('video, audio')) {
+                    const g = attached.get(el);
+                    if (g && g.limiter) recordTappedNodes.delete(g.limiter);
+                }
+                try {
+                    window.SingComfyBridge && window.SingComfyBridge.postMessage(JSON.stringify({ type: 'recordRect', rect: null }));
+                } catch (_) {}
+            }
+        },
+        setVideoFocus(active, fill) {
+            videoFocusActive = Boolean(active);
+            videoFocusFill = Boolean(fill);
+            applyVideoFocusDom();
+            pushRecordVideoRect(true);
         },
     };
 

@@ -19,9 +19,11 @@ import java.nio.ByteOrder
 class FxAudioProcessor : BaseAudioProcessor() {
     private val chain = DspChain()
     private var floats = FloatArray(0)
+    private var tapScratch = ShortArray(0)
     private val bypassParams = FxParams()
     private var inChannels = 0
     private var outChannels = 0
+    private var sampleRate = 48000
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT || inputAudioFormat.channelCount <= 0) {
@@ -29,6 +31,7 @@ class FxAudioProcessor : BaseAudioProcessor() {
         }
         inChannels = inputAudioFormat.channelCount
         outChannels = if (inChannels > 2) 2 else inChannels
+        sampleRate = inputAudioFormat.sampleRate
         chain.configure(inputAudioFormat.sampleRate, outChannels)
         return if (outChannels == inChannels) {
             inputAudioFormat
@@ -57,8 +60,19 @@ class FxAudioProcessor : BaseAudioProcessor() {
         chain.process(floats, frames, params)
 
         val out = replaceOutputBuffer(outSamples * 2)
-        for (i in 0 until outSamples) {
-            out.putShort((floats[i] * 32767f).toInt().coerceIn(-32768, 32767).toShort())
+        val tap = pcmTap
+        if (tap != null) {
+            if (tapScratch.size < outSamples) tapScratch = ShortArray(outSamples)
+            for (i in 0 until outSamples) {
+                val s = (floats[i] * 32767f).toInt().coerceIn(-32768, 32767).toShort()
+                tapScratch[i] = s
+                out.putShort(s)
+            }
+            tap(sampleRate, outChannels, tapScratch, outSamples)
+        } else {
+            for (i in 0 until outSamples) {
+                out.putShort((floats[i] * 32767f).toInt().coerceIn(-32768, 32767).toShort())
+            }
         }
         out.flip()
     }
@@ -135,10 +149,12 @@ class FxAudioProcessor : BaseAudioProcessor() {
     override fun onFlush() { chain.reset() }
     override fun onReset() { chain.reset() }
 
-    private companion object {
-        const val CENTER_WEIGHT = 0.70710677f
-        const val NORM_3_4CH = 1f / (1f + CENTER_WEIGHT)
-        const val NORM_5_6CH = 0.5f
-        const val NORM_8CH = 1f / (1f + 3f * CENTER_WEIGHT)
+    companion object {
+        @Volatile
+        var pcmTap: ((sampleRate: Int, channels: Int, pcm: ShortArray, sampleCount: Int) -> Unit)? = null
+        private const val CENTER_WEIGHT = 0.70710677f
+        private const val NORM_3_4CH = 1f / (1f + CENTER_WEIGHT)
+        private const val NORM_5_6CH = 0.5f
+        private const val NORM_8CH = 1f / (1f + 3f * CENTER_WEIGHT)
     }
 }

@@ -55,6 +55,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
@@ -178,6 +179,31 @@ object WebHolder {
     val loopBSec = mutableStateOf<Double?>(null)
     val restoredHint = mutableStateOf<String?>(null)
     val currentVideoKey = mutableStateOf<String?>(null)
+    val recordVideoRect = mutableStateOf<android.graphics.RectF?>(null)
+    @Volatile var recordAudioTap: ((sampleRate: Int, pcm16: ShortArray) -> Unit)? = null
+
+    fun currentWebView(): WebView? = web
+
+    fun setRecordTap(active: Boolean) {
+        val js = "window.__singcomfyApi && window.__singcomfyApi.setRecordTap($active);"
+        pushMessageOrEval(JSONObject().put("type", "recordTap").put("active", active), js)
+        if (!active) recordVideoRect.value = null
+    }
+
+    fun setVideoFocus(active: Boolean, fill: Boolean) {
+        val js = "window.__singcomfyApi && window.__singcomfyApi.setVideoFocus($active, $fill);"
+        pushMessageOrEval(JSONObject().put("type", "videoFocus").put("active", active).put("fill", fill), js)
+    }
+
+    fun togglePlay() {
+        val js = "window.__singcomfyApi && window.__singcomfyApi.togglePlay();"
+        pushMessageOrEval(JSONObject().put("type", "togglePlay"), js)
+    }
+
+    fun pauseAll() {
+        val js = "window.__singcomfyApi && window.__singcomfyApi.pauseAll();"
+        pushMessageOrEval(JSONObject().put("type", "pauseAll"), js)
+    }
 
     private tailrec fun findActivity(c: Context): Activity? = when (c) {
         is Activity -> c
@@ -408,7 +434,30 @@ object WebHolder {
                     val raw = message.data ?: return@addWebMessageListener
                     runCatching {
                         val obj = JSONObject(raw)
-                        if (obj.optString("type") == "state") {
+                        when (obj.optString("type")) {
+                            "recordAudio" -> {
+                                val tap = WebHolder.recordAudioTap ?: return@runCatching
+                                val sr = obj.optInt("sampleRate", 48000)
+                                val b64 = obj.optString("pcm16", "")
+                                if (b64.isNotEmpty()) {
+                                    val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
+                                    val shorts = ShortArray(bytes.size / 2)
+                                    java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(shorts)
+                                    tap(sr, shorts)
+                                }
+                            }
+                            "recordRect" -> {
+                                val r = obj.optJSONObject("rect")
+                                val rectF = if (r != null) {
+                                    val x = r.optDouble("x", 0.0).toFloat()
+                                    val y = r.optDouble("y", 0.0).toFloat()
+                                    val rw = r.optDouble("width", 0.0).toFloat()
+                                    val rh = r.optDouble("height", 0.0).toFloat()
+                                    android.graphics.RectF(x, y, x + rw, y + rh)
+                                } else null
+                                mainHandler.post { WebHolder.recordVideoRect.value = rectF }
+                            }
+                            "state" -> {
                             mainHandler.post {
                                 WebHolder.mediaPlaying.value = obj.optBoolean("playing", false)
                                 WebHolder.hasMedia.value = obj.optBoolean("hasMedia", false)
@@ -423,6 +472,7 @@ object WebHolder {
                                     WebHolder.url.value = u
                                     handleUrlChanged(u)
                                 }
+                            }
                             }
                         }
                     }
@@ -616,7 +666,12 @@ private fun fmtSec(sec: Double): String {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun WebScreen(hasLiveFx: Boolean, onGoLive: () -> Unit) {
+fun WebScreen(
+    hasLiveFx: Boolean,
+    onGoLive: () -> Unit,
+    recorderActive: Boolean = false,
+    onOpenRecorder: () -> Unit = {},
+) {
     val ctx = LocalContext.current
     val activity = ctx as? Activity
     val focus = LocalFocusManager.current
@@ -808,6 +863,17 @@ fun WebScreen(hasLiveFx: Boolean, onGoLive: () -> Unit) {
                     }
 
                     IconButton(
+                        onClick = onOpenRecorder,
+                        modifier = Modifier.size(40.dp),
+                    ) {
+                        Icon(
+                            Icons.Default.FiberManualRecord,
+                            contentDescription = "Record video",
+                            tint = Pink,
+                        )
+                    }
+
+                    IconButton(
                         onClick = {
                             val added = SongMemoryStore.toggleBookmark(ctx, currentUrl, pageTitle)
                             Toast.makeText(
@@ -908,7 +974,7 @@ fun WebScreen(hasLiveFx: Boolean, onGoLive: () -> Unit) {
                             Spacer(Modifier.height(12.dp))
                             Button(onClick = { WebHolder.reloadAfterCrash(ctx) }) { Text("Reload") }
                         }
-                    } else {
+                    } else if (!recorderActive) {
                         AndroidView(
                             factory = { (web.parent as? ViewGroup)?.removeView(web); web },
                             modifier = Modifier.fillMaxSize(),

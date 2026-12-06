@@ -40,6 +40,8 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.singcomfy.app.dsp.FxState
 import com.singcomfy.app.player.PlaybackService
 import com.singcomfy.app.player.PlayerHolder
+import com.singcomfy.app.recorder.RecorderOverlay
+import com.singcomfy.app.recorder.RecorderSource
 import com.singcomfy.app.ui.Bg
 import com.singcomfy.app.ui.LibraryScreen
 import com.singcomfy.app.ui.MiniPlayer
@@ -72,6 +74,7 @@ class MainActivity : ComponentActivity() {
 
     private val tab = mutableStateOf(Tab.BROWSER)
     private val playerOpen = mutableStateOf(false)
+    private val recorderRequest = mutableStateOf<Pair<RecorderSource, String>?>(null)
     private var lastHandledOpenEvent = PlayerHolder.openPlayerEvent.value
     private var lastHandledErrorId = PlayerHolder.errorEvent.value?.first ?: 0L
     private var controllerFuture: ListenableFuture<MediaController>? = null
@@ -217,9 +220,10 @@ class MainActivity : ComponentActivity() {
         val errEvent by PlayerHolder.errorEvent.collectAsState()
         val isWebFullscreen = WebHolder.customView.value != null
         val webPlaying by WebHolder.mediaPlaying
+        val activeRecorder = recorderRequest.value
 
-        DisposableEffect(isWebFullscreen, webPlaying) {
-            val keepOn = isWebFullscreen || webPlaying
+        DisposableEffect(isWebFullscreen, webPlaying, activeRecorder) {
+            val keepOn = isWebFullscreen || webPlaying || activeRecorder != null
             if (keepOn) {
                 window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             } else {
@@ -276,13 +280,30 @@ class MainActivity : ComponentActivity() {
             ) { pad ->
                 Box(Modifier.padding(pad).fillMaxSize()) {
                     when (current) {
-                        Tab.BROWSER -> WebScreen(hasLiveFx = FlavorFeature.hasLiveFx, onGoLive = { tab.value = Tab.LIVE })
+                        Tab.BROWSER -> WebScreen(
+                            hasLiveFx = FlavorFeature.hasLiveFx,
+                            onGoLive = { tab.value = Tab.LIVE },
+                            recorderActive = activeRecorder != null,
+                            onOpenRecorder = { recorderRequest.value = RecorderSource.WEB to WebHolder.title.value },
+                        )
                         Tab.LIBRARY -> LibraryScreen(onPlay = { playerOpen.value = true }, onOpenLink = ::openLink)
                         Tab.LIVE -> FlavorFeature.LiveTabContent()
                     }
                 }
             }
-            if (showPlayer) PlayerScreen(onClose = { playerOpen.value = false })
+            if (showPlayer) {
+                PlayerScreen(
+                    onClose = { playerOpen.value = false },
+                    onOpenRecorder = { title -> recorderRequest.value = RecorderSource.LIBRARY to title },
+                )
+            }
+            activeRecorder?.let { (source, title) ->
+                RecorderOverlay(
+                    source = source,
+                    songTitle = title,
+                    onClose = { recorderRequest.value = null },
+                )
+            }
             busyText?.let { com.singcomfy.app.ui.BusyOverlay(it) }
             FlavorFeature.UpdateDialogHost(this@MainActivity)
             FlavorFeature.DonateDialogHost()
