@@ -433,10 +433,8 @@ export class RecorderSession {
   private vocalSampleRate = 48000
   private firstVocalOffsetSec: number | null = null
   private backingChunks: Array<{ left: Float32Array; right: Float32Array }> = []
-  private backingSampleRate = 48000
-  private firstBackingOffsetSec: number | null = null
-  private browserBackingStreamId: number | undefined
-  private browserBackingNextFrame = 0
+  private readonly backingSampleRate = 48000
+  private backingNextFrame = 0
   private micCtx: AudioContext | null = null
   private micWorklet: AudioWorkletNode | null = null
   private micProcessor: ScriptProcessorNode | null = null
@@ -466,31 +464,15 @@ export class RecorderSession {
 
   pushBackingChunk(sampleRate: number, left: Float32Array, right: Float32Array): void {
     if (this.stopped || !this.capturing) return
-    this.backingSampleRate = sampleRate
-    if (this.firstBackingOffsetSec === null) {
-      // Subtract this chunk's own duration since onaudioprocess fires at the end of the block.
-      const chunkDurSec = left.length / sampleRate
-      const elapsedSec = (performance.now() - this.startPerfMs) / 1000
-      this.firstBackingOffsetSec = Math.max(0, elapsedSec - chunkDurSec)
-    }
-    this.backingChunks.push({ left, right })
-  }
-
-  pushBrowserBackingChunk({ streamId, sampleRate, left, right }: RecorderAudioChunk): void {
-    if (this.stopped || !this.capturing) return
     const ratio = this.backingSampleRate / sampleRate
-    const previousEnd = Math.max(0, Math.round(this.browserBackingNextFrame))
-    const start = this.browserBackingStreamId === streamId
-      ? this.browserBackingNextFrame
-      : (performance.now() - this.startPerfMs) * this.backingSampleRate / 1000 - left.length * ratio
-    const end = start + left.length * ratio
-    this.browserBackingStreamId = streamId
-    this.browserBackingNextFrame = Math.max(previousEnd, end)
-    const firstFrame = Math.max(previousEnd, Math.round(start))
+    // The tap delivers complete blocks, so use the take clock at delivery as the block's end.
+    const end = (performance.now() - this.startPerfMs) * this.backingSampleRate / 1000
+    const start = end - left.length * ratio
+    const firstFrame = Math.max(this.backingNextFrame, Math.round(start))
     const frameCount = Math.round(end) - firstFrame
     if (frameCount <= 0) return
-    if (firstFrame > previousEnd) {
-      const silence = new Float32Array(firstFrame - previousEnd)
+    if (firstFrame > this.backingNextFrame) {
+      const silence = new Float32Array(firstFrame - this.backingNextFrame)
       this.backingChunks.push({ left: silence, right: silence })
     }
     const outputLeft = new Float32Array(frameCount)
@@ -504,6 +486,11 @@ export class RecorderSession {
       outputRight[frame] = right[index] + (right[next] - right[index]) * fraction
     }
     this.backingChunks.push({ left: outputLeft, right: outputRight })
+    this.backingNextFrame = firstFrame + frameCount
+  }
+
+  pushBrowserBackingChunk({ sampleRate, left, right }: RecorderAudioChunk): void {
+    this.pushBackingChunk(sampleRate, left, right)
   }
 
   async start(): Promise<void> {
@@ -741,7 +728,6 @@ export class RecorderSession {
     }
 
     const vocalPad = (this.firstVocalOffsetSec ?? 0) * this.vocalSampleRate
-    const backingPad = (this.firstBackingOffsetSec ?? 0) * this.backingSampleRate
 
     return {
       durationSec,
@@ -750,7 +736,7 @@ export class RecorderSession {
       songTitle: this.songTitle,
       previewVideoUrl,
       vocalStem: concatStemChunks(this.vocalChunks, this.vocalSampleRate, vocalPad),
-      backingStem: concatStemChunks(this.backingChunks, this.backingSampleRate, backingPad),
+      backingStem: concatStemChunks(this.backingChunks, this.backingSampleRate),
       videoPackets: this.videoPackets,
       videoDecoderConfig: this.videoDecoderConfig,
       fallbackWebmBlob,
