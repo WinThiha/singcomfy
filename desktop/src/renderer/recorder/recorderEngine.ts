@@ -558,16 +558,7 @@ export class RecorderSession {
       encoder.configure(videoConfig)
       this.encoder = encoder
     } else {
-      const stream = this.canvas.captureStream(RECORD_FPS)
-      const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
-        ? 'video/webm;codecs=vp9'
-        : 'video/webm'
-      const recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 4_500_000 })
-      recorder.ondataavailable = (e) => {
-        if (e.data.size > 0) this.fallbackChunks.push(e.data)
-      }
-      recorder.start(500)
-      this.mediaRecorder = recorder
+      throw new Error('H.264 video encoding (WebCodecs) is not supported on this system.')
     }
 
     // 3. Latch shared t=0 wall-clock for video, vocal, and backing stems simultaneously
@@ -601,6 +592,45 @@ export class RecorderSession {
     }
     tick()
     this.frameTimer = window.setInterval(tick, Math.round(1000 / RECORD_FPS))
+  }
+
+  /** Aborts an active recording and releases all timers, audio nodes, and encoders. */
+  cancel(): void {
+    if (this.stopped) return
+    this.stopped = true
+    this.capturing = false
+
+    if (this.frameTimer !== null) {
+      window.clearInterval(this.frameTimer)
+      this.frameTimer = null
+    }
+    if (this.micWorklet) {
+      this.micWorklet.port.onmessage = null
+      try { this.micWorklet.disconnect() } catch { /* ignore */ }
+      this.micWorklet = null
+    }
+    if (this.micProcessor) {
+      this.micProcessor.onaudioprocess = null
+      try { this.micProcessor.disconnect() } catch { /* ignore */ }
+      this.micProcessor = null
+    }
+    if (this.micSink) {
+      try { this.micSink.disconnect() } catch { /* ignore */ }
+      this.micSink = null
+    }
+    if (this.micCtx) {
+      void this.micCtx.close().catch(() => {})
+      this.micCtx = null
+    }
+    if (this.encoder) {
+      try { this.encoder.close() } catch { /* ignore */ }
+      this.encoder = null
+    }
+    if (this.mediaRecorder) {
+      const rec = this.mediaRecorder
+      this.mediaRecorder = null
+      try { if (rec.state !== 'inactive') rec.stop() } catch { /* ignore */ }
+    }
   }
 
   async stop(): Promise<RecordedTake> {
@@ -713,9 +743,8 @@ export async function exportRecordedTake(
   take: RecordedTake,
   mix: MixSettings,
 ): Promise<{ data: Uint8Array; extension: 'mp4' | 'webm' }> {
-  if (take.videoPackets.length === 0 && take.fallbackWebmBlob) {
-    const buf = await take.fallbackWebmBlob.arrayBuffer()
-    return { data: new Uint8Array(buf), extension: 'webm' }
+  if (take.videoPackets.length === 0) {
+    throw new Error('No H.264 video packets were captured; cannot export mixed MP4.')
   }
 
   const targetSampleRate = 48000
@@ -727,6 +756,9 @@ export async function exportRecordedTake(
     targetSampleRate,
   )
   const audioSpec = await pickSupportedAudioConfig(targetSampleRate)
+  if (!audioSpec) {
+    throw new Error('Audio encoding (AAC/Opus) is not supported on this system; cannot export mixed MP4.')
+  }
 
   const target = new ArrayBufferTarget()
   const muxer = new Muxer({
@@ -736,13 +768,11 @@ export async function exportRecordedTake(
       width: RECORD_WIDTH,
       height: RECORD_HEIGHT,
     },
-    audio: audioSpec
-      ? {
-          codec: audioSpec.codec,
-          sampleRate: targetSampleRate,
-          numberOfChannels: 2,
-        }
-      : undefined,
+    audio: {
+      codec: audioSpec.codec,
+      sampleRate: targetSampleRate,
+      numberOfChannels: 2,
+    },
     fastStart: 'in-memory',
   })
 

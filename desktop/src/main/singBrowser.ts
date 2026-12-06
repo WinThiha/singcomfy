@@ -420,8 +420,11 @@ export class SingBrowserController {
     return this.view.webContents
   }
 
+  private recordTapActive = false
+
   setRecordTap(active: boolean): void {
     if (this.disposed) return
+    this.recordTapActive = active
     this.send({ type: 'recordTap', active })
   }
 
@@ -572,7 +575,7 @@ export class SingBrowserController {
   private send(command: BrowserDspCommand): void {
     const contents = this.view.webContents
     if (!this.disposed && !contents.isDestroyed() && !this.telemetry.crashed) {
-      if (command.type === 'output' || command.type === 'pauseAll') {
+      if (command.type === 'output' || command.type === 'pauseAll' || command.type === 'recordTap') {
         for (const frame of contents.mainFrame.framesInSubtree) {
           if (!frame.detached) frame.send(BROWSER_COMMAND_CHANNEL, command)
         }
@@ -600,6 +603,9 @@ export class SingBrowserController {
       if (this.fromMainFrame(event)) this.syncPreload()
     } else {
       frame.send(BROWSER_COMMAND_CHANNEL, { type: 'output', ...this.output } satisfies BrowserDspCommand)
+      if (this.recordTapActive) {
+        frame.send(BROWSER_COMMAND_CHANNEL, { type: 'recordTap', active: true } satisfies BrowserDspCommand)
+      }
     }
   }
 
@@ -763,5 +769,8 @@ export class SingBrowserController {
     this.send({ type: 'fx', fx: this.fx, liveBypass: this.liveBypass })
     this.send({ type: 'loop', loop: this.loop, revision: this.loopRevision })
     this.send({ type: 'output', ...this.output })
+    if (this.recordTapActive) {
+      this.send({ type: 'recordTap', active: true })
+    }
   }
 }

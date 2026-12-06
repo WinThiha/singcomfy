@@ -17,10 +17,16 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.audio.AudioProcessorChain
+import androidx.media3.common.audio.BaseAudioProcessor
+import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.DefaultAudioSink
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.singcomfy.app.dsp.FxState
 import com.singcomfy.app.net.Http
@@ -75,11 +81,29 @@ object PlayerHolder {
                 context: Context,
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean,
-            ): AudioSink = DefaultAudioSink.Builder(context)
-                .setAudioProcessors(arrayOf(FxAudioProcessor()))
-                .setEnableFloatOutput(false)
-                .setEnableAudioTrackPlaybackParams(false)
-                .build()
+            ): AudioSink {
+                val fxProcessor = FxAudioProcessor()
+                val sonicProcessor = SonicAudioProcessor()
+                val tapProcessor = PostSonicTapAudioProcessor()
+                val chain = object : AudioProcessorChain {
+                    private val processors: Array<AudioProcessor> = arrayOf(fxProcessor, sonicProcessor, tapProcessor)
+                    override fun getAudioProcessors(): Array<AudioProcessor> = processors
+                    override fun applyPlaybackParameters(playbackParameters: PlaybackParameters): PlaybackParameters {
+                        sonicProcessor.setSpeed(playbackParameters.speed)
+                        sonicProcessor.setPitch(playbackParameters.pitch)
+                        return playbackParameters
+                    }
+                    override fun applySkipSilenceEnabled(skipSilenceEnabled: Boolean): Boolean = false
+                    override fun getMediaDuration(playoutDuration: Long): Long =
+                        sonicProcessor.getMediaDuration(playoutDuration)
+                    override fun getSkippedOutputFrameCount(): Long = 0L
+                }
+                return DefaultAudioSink.Builder(context)
+                    .setAudioProcessorChain(chain)
+                    .setEnableFloatOutput(false)
+                    .setEnableAudioTrackPlaybackParams(false)
+                    .build()
+            }
         }.setEnableDecoderFallback(true)
 
         val p = ExoPlayer.Builder(appContext, renderers)
@@ -303,5 +327,41 @@ object PlayerHolder {
         player?.release()
         player = null
         isPlayingFlow.value = false
+    }
+}
+
+/**
+ * Passthrough audio processor placed AFTER SonicAudioProcessor so Recorder Mode captures
+ * post-FX, post-pitch, and post-tempo 16-bit PCM matching what the singer hears.
+ */
+@UnstableApi
+private class PostSonicTapAudioProcessor : BaseAudioProcessor() {
+    private var sampleRate = 48000
+    private var channels = 2
+    private var scratch = ShortArray(0)
+
+    override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
+        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT || inputAudioFormat.channelCount <= 0) {
+            throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
+        }
+        sampleRate = inputAudioFormat.sampleRate
+        channels = inputAudioFormat.channelCount
+        return inputAudioFormat
+    }
+
+    override fun queueInput(inputBuffer: ByteBuffer) {
+        val remaining = inputBuffer.remaining()
+        if (remaining <= 0) return
+        val tap = FxAudioProcessor.pcmTap
+        val out = replaceOutputBuffer(remaining)
+        if (tap != null) {
+            val samples = remaining / 2
+            if (scratch.size < samples) scratch = ShortArray(samples)
+            val dup = inputBuffer.slice().order(ByteOrder.LITTLE_ENDIAN)
+            dup.asShortBuffer().get(scratch, 0, samples)
+            tap(sampleRate, channels, scratch, samples)
+        }
+        out.put(inputBuffer)
+        out.flip()
     }
 }

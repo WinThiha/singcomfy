@@ -67,9 +67,73 @@ if (isMainFrame && location.protocol === 'https:') {
   })
 } else if (!isMainFrame) {
   let output: BrowserOutputDevice = { deviceId: '', revision: -1 }
+  let recordTapActive = false
+  let tapCtx: AudioContext | null = null
+  let tapNode: ScriptProcessorNode | null = null
+  let tapSink: GainNode | null = null
+  const tappedSources = new WeakMap<HTMLMediaElement, MediaElementAudioSourceNode>()
+  let connectedSources = new WeakSet<MediaElementAudioSourceNode>()
   const activeMedia = new Set<HTMLMediaElement>()
   const observedRoots = new WeakSet<Node>()
   const routeOutput = createBrowserOutputRouter((action) => ipcRenderer.send(BROWSER_ACTION_CHANNEL, action))
+
+  function ensureSubframeRecordTap(): void {
+    if (!recordTapActive) return
+    if (!tapCtx) {
+      const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+      if (!Ctx) return
+      tapCtx = new Ctx()
+    }
+    if (tapCtx.state === 'suspended') void tapCtx.resume().catch(() => {})
+    if (!tapNode) {
+      tapNode = tapCtx.createScriptProcessor(2048, 2, 2)
+      tapSink = tapCtx.createGain()
+      tapSink.gain.value = 0
+      tapNode.onaudioprocess = (ev) => {
+        if (!recordTapActive || !tapCtx) return
+        const left = new Float32Array(ev.inputBuffer.getChannelData(0))
+        const right = ev.inputBuffer.numberOfChannels > 1
+          ? new Float32Array(ev.inputBuffer.getChannelData(1))
+          : new Float32Array(left)
+        ipcRenderer.send(BROWSER_RECORD_AUDIO_CHANNEL, { sampleRate: tapCtx.sampleRate, left, right })
+      }
+      tapNode.connect(tapSink)
+      tapSink.connect(tapCtx.destination)
+    }
+    const allMedia = new Set<HTMLMediaElement>(activeMedia)
+    collectMedia(document, allMedia)
+    for (const media of allMedia) {
+      let src = tappedSources.get(media)
+      if (!src) {
+        try {
+          src = tapCtx.createMediaElementSource(media)
+          src.connect(tapCtx.destination)
+          tappedSources.set(media, src)
+        } catch {
+          continue
+        }
+      }
+      if (!connectedSources.has(src)) {
+        try {
+          src.connect(tapNode)
+          connectedSources.add(src)
+        } catch { /* ignore */ }
+      }
+    }
+  }
+
+  function disableSubframeRecordTap(): void {
+    if (tapNode) {
+      tapNode.onaudioprocess = null
+      try { tapNode.disconnect() } catch { /* ignore */ }
+      tapNode = null
+    }
+    if (tapSink) {
+      try { tapSink.disconnect() } catch { /* ignore */ }
+      tapSink = null
+    }
+    connectedSources = new WeakSet()
+  }
 
   function onMediaEvent(event: Event): void {
     const media = event.composedPath()[0] ?? event.target
@@ -78,6 +142,7 @@ if (isMainFrame && location.protocol === 'https:') {
     else activeMedia.delete(media)
     if (event.type === 'playing') postPlaybackStarted()
     syncOutput()
+    if (recordTapActive) ensureSubframeRecordTap()
   }
 
   let discoveredPlaying = false
@@ -133,8 +198,15 @@ if (isMainFrame && location.protocol === 'https:') {
   }
   if (document.documentElement) startObserving()
   else document.addEventListener('DOMContentLoaded', startObserving, { once: true })
-  const shadowScanTimer = setInterval(scanSubframeMedia, 300)
-  window.addEventListener('pagehide', () => clearInterval(shadowScanTimer))
+  const shadowScanTimer = setInterval(() => {
+    scanSubframeMedia()
+    if (recordTapActive) ensureSubframeRecordTap()
+  }, 300)
+  window.addEventListener('pagehide', () => {
+    clearInterval(shadowScanTimer)
+    recordTapActive = false
+    disableSubframeRecordTap()
+  })
 
   navigator.mediaDevices?.addEventListener('devicechange', () => syncOutput(true))
   commandListener = (command) => {
@@ -147,6 +219,14 @@ if (isMainFrame && location.protocol === 'https:') {
       for (const media of activeMedia) media.pause()
       activeMedia.clear()
       syncOutput()
+    } else if (command.type === 'recordTap') {
+      recordTapActive = command.active
+      if (recordTapActive) {
+        scanSubframeMedia()
+        ensureSubframeRecordTap()
+      } else {
+        disableSubframeRecordTap()
+      }
     }
   }
 }

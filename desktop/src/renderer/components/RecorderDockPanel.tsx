@@ -492,8 +492,13 @@ export function RecorderDockPanel({
     return () => {
       if (countdownTimerRef.current !== null) window.clearInterval(countdownTimerRef.current)
       if (elapsedTimerRef.current !== null) window.clearInterval(elapsedTimerRef.current)
+      if (sessionRef.current) {
+        sessionRef.current.cancel()
+        sessionRef.current = null
+        onRecordingStateChange(false)
+      }
     }
-  }, [])
+  }, [onRecordingStateChange])
 
   const meterPct = Math.round(micLevel * 100)
 

@@ -294,6 +294,7 @@ class MainActivity : ComponentActivity() {
             if (showPlayer) {
                 PlayerScreen(
                     onClose = { playerOpen.value = false },
+                    recorderActive = activeRecorder?.first == RecorderSource.LIBRARY,
                     onOpenRecorder = { title -> recorderRequest.value = RecorderSource.LIBRARY to title },
                 )
             }

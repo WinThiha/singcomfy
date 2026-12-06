@@ -19,7 +19,6 @@ import java.nio.ByteOrder
 class FxAudioProcessor : BaseAudioProcessor() {
     private val chain = DspChain()
     private var floats = FloatArray(0)
-    private var tapScratch = ShortArray(0)
     private val bypassParams = FxParams()
     private var inChannels = 0
     private var outChannels = 0
@@ -60,19 +59,8 @@ class FxAudioProcessor : BaseAudioProcessor() {
         chain.process(floats, frames, params)
 
         val out = replaceOutputBuffer(outSamples * 2)
-        val tap = pcmTap
-        if (tap != null) {
-            if (tapScratch.size < outSamples) tapScratch = ShortArray(outSamples)
-            for (i in 0 until outSamples) {
-                val s = (floats[i] * 32767f).toInt().coerceIn(-32768, 32767).toShort()
-                tapScratch[i] = s
-                out.putShort(s)
-            }
-            tap(sampleRate, outChannels, tapScratch, outSamples)
-        } else {
-            for (i in 0 until outSamples) {
-                out.putShort((floats[i] * 32767f).toInt().coerceIn(-32768, 32767).toShort())
-            }
+        for (i in 0 until outSamples) {
+            out.putShort((floats[i] * 32767f).toInt().coerceIn(-32768, 32767).toShort())
         }
         out.flip()
     }

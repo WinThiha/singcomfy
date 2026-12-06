@@ -249,7 +249,7 @@ class VideoRecorderEngine(private val context: Context) {
 
     @Volatile private var startNs: Long = 0L
     @Volatile private var firstVocalWritten = false
-    @Volatile private var firstBackingWritten = false
+    private var writtenBackingFrames: Long = 0L
     @Volatile private var backingSampleRate = 48000
     @Volatile private var backingChannels = 2
     @Volatile private var activeListeningMode = ListeningMode.HEADPHONES
@@ -345,24 +345,29 @@ class VideoRecorderEngine(private val context: Context) {
         micThread = null
     }
 
-    /** Called from ExoPlayer FxAudioProcessor or WebView DSP tap on their audio threads. */
+    /** Called from ExoPlayer PostSonicTapAudioProcessor or WebView DSP tap on their audio threads. */
     fun pushBackingPcm(sampleRate: Int, channels: Int, pcm: ShortArray, sampleCount: Int) {
         if (!recording.get() || sampleCount <= 0) return
         synchronized(backingLock) {
             val out = backingOut ?: return
             backingSampleRate = sampleRate
             backingChannels = channels.coerceIn(1, 2)
-            if (!firstBackingWritten) {
-                firstBackingWritten = true
-                val frames = sampleCount / backingChannels
-                val elapsedSec = (System.nanoTime() - startNs) / 1_000_000_000.0
-                val chunkSec = frames.toDouble() / sampleRate
-                val padFrames = ((elapsedSec - chunkSec).coerceAtLeast(0.0) * sampleRate).toInt()
-                if (padFrames > 0) writeZeroShorts(out, padFrames * backingChannels)
+            val frames = sampleCount / backingChannels
+            if (frames <= 0) return
+            val elapsedSec = ((System.nanoTime() - startNs) / 1_000_000_000.0).coerceAtLeast(0.0)
+            val expectedEndFrames = (elapsedSec * sampleRate).toLong()
+            val expectedStartFrames = (expectedEndFrames - frames).coerceAtLeast(0L)
+            val gapFrames = expectedStartFrames - writtenBackingFrames
+            val padThreshold = if (writtenBackingFrames == 0L) 1L else (sampleRate / 12L)
+            if (gapFrames >= padThreshold) {
+                val padFrames = gapFrames.coerceAtMost(sampleRate * 600L).toInt()
+                writeZeroShorts(out, padFrames * backingChannels)
+                writtenBackingFrames += padFrames
             }
             val bytes = ByteArray(sampleCount * 2)
             ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().put(pcm, 0, sampleCount)
             runCatching { out.write(bytes) }
+            writtenBackingFrames += frames
         }
     }
 
@@ -397,7 +402,9 @@ class VideoRecorderEngine(private val context: Context) {
         activeSongTitle = songTitle
         activeShowWatermark = showWatermark
         firstVocalWritten = false
-        firstBackingWritten = false
+        synchronized(backingLock) {
+            writtenBackingFrames = 0L
+        }
 
         vocalOut = BufferedOutputStream(FileOutputStream(vocFile), 16384)
         synchronized(backingLock) {
@@ -441,6 +448,27 @@ class VideoRecorderEngine(private val context: Context) {
                 }
             }, "SingComfyDualVideoEncode").apply { start() }
         }
+    }
+
+    /** Stops any active recording and deletes in-progress temp files (safe to call on Activity/overlay disposal). */
+    fun cancelRecording() {
+        if (!recording.getAndSet(false)) return
+        videoThread?.join(3000)
+        videoThread = null
+        runCatching { vocalOut?.flush(); vocalOut?.close() }
+        vocalOut = null
+        synchronized(backingLock) {
+            runCatching { backingOut?.flush(); backingOut?.close() }
+            backingOut = null
+        }
+        runCatching { splitVideoFile?.delete() }
+        runCatching { cameraVideoFile?.delete() }
+        runCatching { vocalFile?.delete() }
+        runCatching { backingFile?.delete() }
+        splitVideoFile = null
+        cameraVideoFile = null
+        vocalFile = null
+        backingFile = null
     }
 
     fun stopRecording(): RecordedTake? {

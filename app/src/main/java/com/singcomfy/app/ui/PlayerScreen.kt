@@ -38,6 +38,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -151,6 +152,7 @@ private fun fmtTime(ms: Long): String {
 @Composable
 fun PlayerScreen(
     onClose: () -> Unit,
+    recorderActive: Boolean = false,
     onOpenRecorder: (title: String) -> Unit = {},
 ) {
     val ctx = LocalContext.current
@@ -162,6 +164,17 @@ fun PlayerScreen(
     val loopA by PlayerHolder.loopA.collectAsState()
     val loopB by PlayerHolder.loopB.collectAsState()
     var fullscreen by remember { mutableStateOf(false) }
+    var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
+
+    // Restore ExoPlayer video surface when returning from Local Library Recorder
+    LaunchedEffect(recorderActive, playerViewRef) {
+        if (!recorderActive) {
+            playerViewRef?.let { pv ->
+                pv.player = null
+                pv.player = player
+            }
+        }
+    }
 
     DisposableEffect(fullscreen) {
         val ctl = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
@@ -197,10 +210,14 @@ fun PlayerScreen(
                     setShutterBackgroundColor(android.graphics.Color.BLACK)
                     setFullscreenButtonClickListener { fullscreen = it }
                     defaultArtwork = null
+                    playerViewRef = this
                 }
             },
             update = { it.setFullscreenButtonState(fullscreen) },
-            onRelease = { it.player = null },
+            onRelease = {
+                if (playerViewRef === it) playerViewRef = null
+                it.player = null
+            },
             modifier = mod
         )
     }

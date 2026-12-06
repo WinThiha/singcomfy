@@ -780,11 +780,12 @@
             recordTapSink.connect(audioCtx.destination);
         }
         for (const el of document.querySelectorAll('video, audio')) {
-            const g = attached.get(el);
-            if (g && g.limiter && !recordTappedNodes.has(g.limiter)) {
+            const entry = attached.get(el);
+            const limiter = entry && entry.graph && entry.graph.limiter;
+            if (limiter && !recordTappedNodes.has(limiter)) {
                 try {
-                    g.limiter.connect(recordTapNode);
-                    recordTappedNodes.add(g.limiter);
+                    limiter.connect(recordTapNode);
+                    recordTappedNodes.add(limiter);
                 } catch (_) {}
             }
         }
@@ -885,8 +886,9 @@
                     recordTapSink = null;
                 }
                 for (const el of document.querySelectorAll('video, audio')) {
-                    const g = attached.get(el);
-                    if (g && g.limiter) recordTappedNodes.delete(g.limiter);
+                    const entry = attached.get(el);
+                    const limiter = entry && entry.graph && entry.graph.limiter;
+                    if (limiter) recordTappedNodes.delete(limiter);
                 }
                 try {
                     window.SingComfyBridge && window.SingComfyBridge.postMessage(JSON.stringify({ type: 'recordRect', rect: null }));

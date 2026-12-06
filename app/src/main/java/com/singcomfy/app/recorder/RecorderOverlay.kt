@@ -221,6 +221,9 @@ fun RecorderOverlay(
         onDispose {
             if (source == RecorderSource.LIBRARY) {
                 FxAudioProcessor.pcmTap = null
+                libraryTextureRef.get()?.let { tv ->
+                    runCatching { PlayerHolder.get(ctx).clearVideoTextureView(tv) }
+                }
             } else {
                 WebHolder.recordAudioTap = null
                 WebHolder.setRecordTap(false)
@@ -234,6 +237,14 @@ fun RecorderOverlay(
         if (source == RecorderSource.WEB) {
             val active = recordedTake == null && videoFocusEnabled
             WebHolder.setVideoFocus(active, videoFillZoom)
+        }
+    }
+
+    // Ensure active recording encoders & mic monitor always stop if Activity/overlay is disposed
+    DisposableEffect(engine) {
+        onDispose {
+            engine.cancelRecording()
+            engine.stopMicMonitor()
         }
     }
 

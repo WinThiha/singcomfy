@@ -8,8 +8,9 @@ import android.media.MediaCodecInfo
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
+import java.io.Closeable
 import java.io.File
-import java.io.FileInputStream
+import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.PI
@@ -165,37 +166,65 @@ object AudioStemMixer {
         }
     }
 
-    fun loadPcm16(file: File?): ShortArray? {
+    /**
+     * Low-memory streaming PCM16 reader backed by RandomAccessFile + a small 16 KiB sliding window.
+     * Avoids loading multi-minute 48 kHz PCM stems into heap (prevents OOM on full-song takes).
+     */
+    private class StreamingPcm16(
+        file: File,
+        private val channels: Int,
+        private val srcRate: Int,
+    ) : Closeable {
+        private val raf = RandomAccessFile(file, "r")
+        private val totalBytes = raf.length()
+        private val frameBytes = channels * 2
+        private val totalFrames = (totalBytes / frameBytes).toInt()
+        private val buf = ByteArray(16384)
+        private var bufStartByte = -1L
+        private var bufLen = 0
+
+        private fun shortAt(sampleIndex: Int): Short {
+            val bytePos = sampleIndex.toLong() * 2L
+            if (bytePos < 0L || bytePos + 1L >= totalBytes) return 0
+            if (bufStartByte < 0L || bytePos < bufStartByte || bytePos + 1L >= bufStartByte + bufLen) {
+                val aligned = (bytePos and -2L).coerceAtLeast(0L)
+                raf.seek(aligned)
+                val read = raf.read(buf, 0, buf.size)
+                bufStartByte = aligned
+                bufLen = read.coerceAtLeast(0)
+                if (bytePos + 1L >= bufStartByte + bufLen) return 0
+            }
+            val off = (bytePos - bufStartByte).toInt()
+            val lo = buf[off].toInt() and 0xFF
+            val hi = buf[off + 1].toInt()
+            return ((hi shl 8) or lo).toShort()
+        }
+
+        fun sampleAt(outFrame: Int, ch: Int): Float {
+            if (totalFrames <= 0) return 0f
+            val srcPos = outFrame.toDouble() * srcRate.toDouble() / OUT_SAMPLE_RATE.toDouble()
+            val i0 = srcPos.toInt()
+            if (i0 < 0 || i0 >= totalFrames) return 0f
+            val i1 = min(totalFrames - 1, i0 + 1)
+            val frac = (srcPos - i0).toFloat()
+            val c = min(channels - 1, ch)
+            val s0 = shortAt(i0 * channels + c) / 32768f
+            val s1 = shortAt(i1 * channels + c) / 32768f
+            return s0 + (s1 - s0) * frac
+        }
+
+        override fun close() {
+            runCatching { raf.close() }
+        }
+    }
+
+    private fun openPcmStream(file: File?, channels: Int, srcRate: Int): StreamingPcm16? {
         if (file == null || !file.exists() || file.length() < 2L) return null
-        val bytes = FileInputStream(file).use { it.readBytes() }
-        val shorts = ShortArray(bytes.size / 2)
-        ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(shorts)
-        return shorts
+        return runCatching { StreamingPcm16(file, channels.coerceIn(1, 2), srcRate) }.getOrNull()
     }
 
-    private fun sampleAt(
-        pcm: ShortArray,
-        channels: Int,
-        srcRate: Int,
-        outFrame: Int,
-        ch: Int,
-    ): Float {
-        val srcPos = outFrame.toDouble() * srcRate.toDouble() / OUT_SAMPLE_RATE.toDouble()
-        val i0 = srcPos.toInt()
-        val totalFrames = pcm.size / channels
-        if (i0 < 0 || i0 >= totalFrames) return 0f
-        val i1 = min(totalFrames - 1, i0 + 1)
-        val frac = (srcPos - i0).toFloat()
-        val c = min(channels - 1, ch)
-        val s0 = pcm[i0 * channels + c] / 32768f
-        val s1 = pcm[i1 * channels + c] / 32768f
-        return s0 + (s1 - s0) * frac
-    }
-
-    /** Real-time preview player driven by a background thread feeding AudioTrack. */
+    /** Real-time preview player driven by a background thread feeding AudioTrack (streams from disk). */
     class LiveStemPreviewPlayer(private val take: RecordedTake) {
-        private val vocal = loadPcm16(take.vocalPcmFile)
-        private val backing = loadPcm16(take.backingPcmFile)
         private val vocalRate = take.vocalSampleRate
         private val backingRate = take.backingSampleRate
         private val backingCh = take.backingChannels.coerceIn(1, 2)
@@ -217,6 +246,8 @@ object AudioStemMixer {
             val startFrame = ((offsetMs / 1000.0) * OUT_SAMPLE_RATE).toInt().coerceIn(0, totalFrames - 1)
             currentPositionMs = offsetMs.coerceIn(0L, take.durationMs)
             thread = Thread({
+                val vocal = openPcmStream(take.vocalPcmFile, 1, vocalRate)
+                val backing = openPcmStream(take.backingPcmFile, backingCh, backingRate)
                 val minBuf = AudioTrack.getMinBufferSize(
                     OUT_SAMPLE_RATE,
                     AudioFormat.CHANNEL_OUT_STEREO,
@@ -254,10 +285,10 @@ object AudioStemMixer {
                         for (i in 0 until n) {
                             val f = frame + i
                             val vIdx = f - syncFrames
-                            val vSample = if (vocal != null && vIdx >= 0) sampleAt(vocal, 1, vocalRate, vIdx, 0) else 0f
+                            val vSample = if (vocal != null && vIdx >= 0) vocal.sampleAt(vIdx, 0) else 0f
                             proc.processSample(vSample, s.vocalPolish, s.roomMode, vOut)
-                            val bL = if (backing != null) sampleAt(backing, backingCh, backingRate, f, 0) else 0f
-                            val bR = if (backing != null) sampleAt(backing, backingCh, backingRate, f, 1) else 0f
+                            val bL = backing?.sampleAt(f, 0) ?: 0f
+                            val bR = backing?.sampleAt(f, 1) ?: 0f
                             val l = tanh((vOut[0] * s.vocalVolume + bL * s.musicVolume).toDouble()).toFloat()
                             val r = tanh((vOut[1] * s.vocalVolume + bR * s.musicVolume).toDouble()).toFloat()
                             outBuf[i * 2] = (l * 32767f).toInt().coerceIn(-32768, 32767).toShort()
@@ -287,6 +318,8 @@ object AudioStemMixer {
                 } finally {
                     runCatching { track.stop() }
                     runCatching { track.release() }
+                    vocal?.close()
+                    backing?.close()
                     for (b in visualizerBins.indices) visualizerBins[b] = 0f
                     if (completedNaturally) {
                         running = false
@@ -309,11 +342,8 @@ object AudioStemMixer {
         settings: MixSettings,
         fps: Int,
     ): Array<FloatArray> {
-        val vocal = loadPcm16(take.vocalPcmFile)
-        val backing = loadPcm16(take.backingPcmFile)
-        val vocalRate = take.vocalSampleRate
-        val backingRate = take.backingSampleRate
-        val backingCh = take.backingChannels.coerceIn(1, 2)
+        val vocal = openPcmStream(take.vocalPcmFile, 1, take.vocalSampleRate)
+        val backing = openPcmStream(take.backingPcmFile, take.backingChannels.coerceIn(1, 2), take.backingSampleRate)
         val totalFrames = ((take.durationMs / 1000.0) * OUT_SAMPLE_RATE).toInt().coerceAtLeast(OUT_SAMPLE_RATE / 4)
         val syncFrames = ((settings.syncOffsetMs / 1000.0) * OUT_SAMPLE_RATE).toInt()
         val videoFrames = ((take.durationMs * fps) / 1000L).toInt().coerceAtLeast(1)
@@ -321,37 +351,39 @@ object AudioStemMixer {
         val result = Array(videoFrames) { FloatArray(28) }
         val smooth = FloatArray(28)
 
-        for (vf in 0 until videoFrames) {
-            val baseSample = vf * samplesPerVideoFrame
-            val binSpan = max(1, samplesPerVideoFrame / 28)
-            for (b in 0 until 28) {
-                var peak = 0f
-                val s0 = baseSample + b * binSpan
-                val s1 = min(totalFrames, s0 + binSpan)
-                var s = s0
-                while (s < s1) {
-                    val vIdx = s - syncFrames
-                    val v = if (vocal != null && vIdx >= 0) sampleAt(vocal, 1, vocalRate, vIdx, 0) * settings.vocalVolume else 0f
-                    val bk = if (backing != null) sampleAt(backing, backingCh, backingRate, s, 0) * settings.musicVolume else 0f
-                    val m = abs(v + bk)
-                    if (m > peak) peak = m
-                    s += 4
+        try {
+            for (vf in 0 until videoFrames) {
+                val baseSample = vf * samplesPerVideoFrame
+                val binSpan = max(1, samplesPerVideoFrame / 28)
+                for (b in 0 until 28) {
+                    var peak = 0f
+                    val s0 = baseSample + b * binSpan
+                    val s1 = min(totalFrames, s0 + binSpan)
+                    var s = s0
+                    while (s < s1) {
+                        val vIdx = s - syncFrames
+                        val v = if (vocal != null && vIdx >= 0) vocal.sampleAt(vIdx, 0) * settings.vocalVolume else 0f
+                        val bk = if (backing != null) backing.sampleAt(s, 0) * settings.musicVolume else 0f
+                        val m = abs(v + bk)
+                        if (m > peak) peak = m
+                        s += 4
+                    }
+                    val target = (peak * 1.9f).coerceIn(0f, 1f)
+                    smooth[b] = smooth[b] * 0.65f + target * 0.35f
+                    result[vf][b] = smooth[b]
                 }
-                val target = (peak * 1.9f).coerceIn(0f, 1f)
-                smooth[b] = smooth[b] * 0.65f + target * 0.35f
-                result[vf][b] = smooth[b]
             }
+        } finally {
+            vocal?.close()
+            backing?.close()
         }
         return result
     }
 
-    /** Offline mixes stems into AAC and remuxes with the pre-encoded H.264 video into outputMp4. */
+    /** Offline mixes stems into AAC (streaming from disk) and remuxes with the pre-encoded H.264 video into outputMp4. */
     fun exportMixedMp4(videoFile: File, take: RecordedTake, settings: MixSettings, outputMp4: File) {
-        val vocal = loadPcm16(take.vocalPcmFile)
-        val backing = loadPcm16(take.backingPcmFile)
-        val vocalRate = take.vocalSampleRate
-        val backingRate = take.backingSampleRate
-        val backingCh = take.backingChannels.coerceIn(1, 2)
+        val vocal = openPcmStream(take.vocalPcmFile, 1, take.vocalSampleRate)
+        val backing = openPcmStream(take.backingPcmFile, take.backingChannels.coerceIn(1, 2), take.backingSampleRate)
         val totalFrames = ((take.durationMs / 1000.0) * OUT_SAMPLE_RATE).toInt().coerceAtLeast(OUT_SAMPLE_RATE / 4)
         val syncFrames = ((settings.syncOffsetMs / 1000.0) * OUT_SAMPLE_RATE).toInt()
 
@@ -413,10 +445,10 @@ object AudioStemMixer {
                             for (i in 0 until maxFrames) {
                                 val f = frameCursor + i
                                 val vIdx = f - syncFrames
-                                val vSample = if (vocal != null && vIdx >= 0) sampleAt(vocal, 1, vocalRate, vIdx, 0) else 0f
+                                val vSample = if (vocal != null && vIdx >= 0) vocal.sampleAt(vIdx, 0) else 0f
                                 proc.processSample(vSample, settings.vocalPolish, settings.roomMode, vOut)
-                                val bL = if (backing != null) sampleAt(backing, backingCh, backingRate, f, 0) else 0f
-                                val bR = if (backing != null) sampleAt(backing, backingCh, backingRate, f, 1) else 0f
+                                val bL = backing?.sampleAt(f, 0) ?: 0f
+                                val bR = backing?.sampleAt(f, 1) ?: 0f
                                 val l = tanh((vOut[0] * settings.vocalVolume + bL * settings.musicVolume).toDouble()).toFloat()
                                 val r = tanh((vOut[1] * settings.vocalVolume + bR * settings.musicVolume).toDouble()).toFloat()
                                 inBuf.putShort((l * 32767f).toInt().coerceIn(-32768, 32767).toShort())
@@ -480,6 +512,8 @@ object AudioStemMixer {
                 }
             }
         } finally {
+            vocal?.close()
+            backing?.close()
             runCatching { audioEncoder.stop() }
             runCatching { audioEncoder.release() }
             runCatching { extractor.release() }

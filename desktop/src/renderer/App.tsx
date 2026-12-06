@@ -696,7 +696,13 @@ export function App(): React.ReactElement {
             dockTab={dockTab}
             customEqPresets={appState.settings.customEqPresets}
             onSelectTab={setDockTab}
-            onCollapse={() => void window.singcomfy.settings.update({ dockOpen: false })}
+            onCollapse={() => {
+              if (isRecording) {
+                showInlineToast('Stop recording before collapsing Sound Studio.', 'info')
+                return
+              }
+              void window.singcomfy.settings.update({ dockOpen: false })
+            }}
             onUpdateFx={(partial) => void window.singcomfy.fx.update(partial)}
             onStepPitch={(delta) => void window.singcomfy.fx.stepPitch(delta)}
             onResetAll={() => void window.singcomfy.fx.resetAll()}
