@@ -248,6 +248,8 @@ export class SingBrowserController {
       if (isMainFrame) return
       const frame = webFrameMain.fromId(processId, routingId)
       if (!frame) return
+      if (this.recordAudioFrame === frame) this.recordAudioFrame = undefined
+      if (this.preferredRecordAudioFrame === frame) this.preferredRecordAudioFrame = undefined
       this.editableFrames.delete(frame)
       this.sinkResults.delete(frame)
       this.playbackReports = this.playbackReports.filter((report) => report.frame !== frame)
@@ -421,18 +423,28 @@ export class SingBrowserController {
   }
 
   private recordTapActive = false
+  private recordAudioFrame?: WebFrameMain
+  private preferredRecordAudioFrame?: WebFrameMain
+  private recordAudioAt = -Infinity
+  private recordAudioStreamId = 0
 
   setRecordTap(active: boolean): void {
     if (this.disposed) return
     this.recordTapActive = active
+    if (!active) {
+      this.recordAudioFrame = undefined
+      this.preferredRecordAudioFrame = undefined
+    }
     this.send({ type: 'recordTap', active })
   }
 
   private onRecordAudio = (event: IpcMainEvent, payload: unknown): void => {
-    if (this.disposed || event.sender !== this.view.webContents || !this.callbacks.onRecordAudio) return
+    const frame = this.browserFrame(event)
+    if (!frame || !this.recordTapActive || !this.callbacks.onRecordAudio) return
+    if (frame === this.view.webContents.mainFrame && !this.fromMainFrame(event)) return
     if (!payload || typeof payload !== 'object') return
     const { sampleRate, left, right } = payload as { sampleRate?: unknown; left?: unknown; right?: unknown }
-    if (typeof sampleRate !== 'number' || !Number.isFinite(sampleRate) || sampleRate <= 0) return
+    if (typeof sampleRate !== 'number' || !Number.isInteger(sampleRate) || sampleRate < 8000 || sampleRate > 384000) return
     const toFloat32 = (v: unknown): Float32Array | null => {
       if (v instanceof Float32Array) return v
       if (ArrayBuffer.isView(v) && v.byteLength % 4 === 0) {
@@ -442,8 +454,20 @@ export class SingBrowserController {
     }
     const leftF32 = toFloat32(left)
     const rightF32 = toFloat32(right)
-    if (!leftF32 || !rightF32) return
-    this.callbacks.onRecordAudio({ sampleRate, left: leftF32, right: rightF32 })
+    if (!leftF32?.length || leftF32.length !== rightF32?.length) return
+
+    // Keep one PCM clock. A newer playing frame can take over once it actually produces audio.
+    const now = performance.now()
+    const stalled = now - this.recordAudioAt > Math.max(150, 3000 * leftF32.length / sampleRate)
+    if (frame !== this.recordAudioFrame || stalled) {
+      const current = this.recordAudioFrame
+      if (current && !current.isDestroyed() && !current.detached && !stalled && frame !== this.preferredRecordAudioFrame) return
+      if (!leftF32.some((sample, i) => sample !== 0 || rightF32[i] !== 0)) return
+      this.recordAudioFrame = frame
+      ++this.recordAudioStreamId
+    }
+    this.recordAudioAt = now
+    this.callbacks.onRecordAudio({ streamId: this.recordAudioStreamId, sampleRate, left: leftF32, right: rightF32 })
   }
 
   private onRecordRect = (event: IpcMainEvent, payload: unknown): void => {
@@ -550,6 +574,8 @@ export class SingBrowserController {
     }
     if (!inPage) {
       this.editableFrames = new WeakSet()
+      this.recordAudioFrame = undefined
+      this.preferredRecordAudioFrame = undefined
       this.resetOutputTracking()
     }
     let restoredHint = videoKey === previous.videoKey ? previous.restoredHint : null
@@ -624,6 +650,7 @@ export class SingBrowserController {
   private onFramePlayback = (event: IpcMainEvent): void => {
     const frame = this.browserFrame(event)
     if (!frame) return
+    this.preferredRecordAudioFrame = frame
     if (frame !== this.view.webContents.mainFrame) this.notifyPlaybackStarted()
     if (!this.output.deviceId || this.sinkWarningShown) return
     const check = [...this.sinkChecks].find((pending) => !pending.frame)

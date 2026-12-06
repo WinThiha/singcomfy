@@ -345,7 +345,44 @@ class VideoRecorderEngine(private val context: Context) {
         micThread = null
     }
 
-    /** Called from ExoPlayer PostSonicTapAudioProcessor or WebView DSP tap on their audio threads. */
+    /** Writes the post-DSP PCM on the output's playout timeline, including pauses. */
+    fun pushLibraryBackingPcm(
+        sampleRate: Int,
+        channels: Int,
+        pcm: ShortArray,
+        sampleOffset: Int,
+        frameCount: Int,
+        firstFrameNs: Long,
+    ) {
+        if (!recording.get()) return
+        synchronized(backingLock) {
+            if (!recording.get()) return
+            val out = backingOut ?: return
+            // Keep one stereo format in the stem even if the next song has a different format.
+            backingSampleRate = MIC_SAMPLE_RATE
+            backingChannels = 2
+            val startFrame = (firstFrameNs - startNs) * backingSampleRate / 1_000_000_000.0
+            val endFrame = kotlin.math.round(startFrame + frameCount.toDouble() * backingSampleRate / sampleRate).toLong()
+            val writeFrom = max(writtenBackingFrames, kotlin.math.round(startFrame).toLong())
+            if (endFrame <= writeFrom) return
+            val silenceFrames = writeFrom - writtenBackingFrames
+            if (silenceFrames > 0) writeZeroShorts(out, (silenceFrames * backingChannels).toInt())
+            val frames = (endFrame - writeFrom).toInt()
+            val bytes = ByteArray(frames * backingChannels * Short.SIZE_BYTES)
+            val samples = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
+            for (frame in 0 until frames) {
+                val sourceFrame = ((writeFrom + frame - startFrame) * sampleRate / backingSampleRate)
+                    .toInt().coerceIn(0, frameCount - 1)
+                val index = sampleOffset + sourceFrame * channels
+                samples.put(pcm[index])
+                samples.put(pcm[index + min(1, channels - 1)])
+            }
+            runCatching { out.write(bytes) }
+            writtenBackingFrames = endFrame
+        }
+    }
+
+    /** Called by the WebView DSP tap. */
     fun pushBackingPcm(sampleRate: Int, channels: Int, pcm: ShortArray, sampleCount: Int) {
         if (!recording.get() || sampleCount <= 0) return
         synchronized(backingLock) {

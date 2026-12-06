@@ -12,6 +12,7 @@ export interface RecorderVideoRect {
 }
 
 export interface RecorderAudioChunk {
+  streamId: number
   sampleRate: number
   left: Float32Array
   right: Float32Array

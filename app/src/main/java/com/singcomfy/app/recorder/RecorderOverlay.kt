@@ -112,7 +112,6 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.util.UnstableApi
 import com.singcomfy.app.R
-import com.singcomfy.app.player.FxAudioProcessor
 import com.singcomfy.app.player.PlayerHolder
 import com.singcomfy.app.ui.Bg
 import com.singcomfy.app.ui.Pink
@@ -209,9 +208,7 @@ fun RecorderOverlay(
     // Pre-arm backing audio tap so zero samples are missed at t=0
     DisposableEffect(source, engine) {
         if (source == RecorderSource.LIBRARY) {
-            FxAudioProcessor.pcmTap = { sr, ch, pcm, count ->
-                engine.pushBackingPcm(sr, ch, pcm, count)
-            }
+            PlayerHolder.recorderAudioTap = engine::pushLibraryBackingPcm
         } else {
             WebHolder.recordAudioTap = { sr, pcm ->
                 engine.pushBackingPcm(sr, 2, pcm, pcm.size)
@@ -220,7 +217,7 @@ fun RecorderOverlay(
         }
         onDispose {
             if (source == RecorderSource.LIBRARY) {
-                FxAudioProcessor.pcmTap = null
+                PlayerHolder.recorderAudioTap = null
                 libraryTextureRef.get()?.let { tv ->
                     runCatching { PlayerHolder.get(ctx).clearVideoTextureView(tv) }
                 }

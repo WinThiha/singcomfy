@@ -19,11 +19,13 @@ import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.AudioProcessorChain
-import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.common.audio.SonicAudioProcessor
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.AudioOutput
+import androidx.media3.exoplayer.audio.AudioOutputProvider
+import androidx.media3.exoplayer.audio.AudioTrackAudioOutputProvider
 import androidx.media3.exoplayer.audio.DefaultAudioSink
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -68,6 +70,9 @@ object PlayerHolder {
     private var launchSeq = 0L
     private var errorSeq = 0L
 
+    @Volatile
+    var recorderAudioTap: ((Int, Int, ShortArray, Int, Int, Long) -> Unit)? = null
+
     /** A-B loop points in ms (null = not set). */
     val loopA = MutableStateFlow<Long?>(null)
     val loopB = MutableStateFlow<Long?>(null)
@@ -84,9 +89,8 @@ object PlayerHolder {
             ): AudioSink {
                 val fxProcessor = FxAudioProcessor()
                 val sonicProcessor = SonicAudioProcessor()
-                val tapProcessor = PostSonicTapAudioProcessor()
                 val chain = object : AudioProcessorChain {
-                    private val processors: Array<AudioProcessor> = arrayOf(fxProcessor, sonicProcessor, tapProcessor)
+                    private val processors: Array<AudioProcessor> = arrayOf(fxProcessor, sonicProcessor)
                     override fun getAudioProcessors(): Array<AudioProcessor> = processors
                     override fun applyPlaybackParameters(playbackParameters: PlaybackParameters): PlaybackParameters {
                         sonicProcessor.setSpeed(playbackParameters.speed)
@@ -98,8 +102,17 @@ object PlayerHolder {
                         sonicProcessor.getMediaDuration(playoutDuration)
                     override fun getSkippedOutputFrameCount(): Long = 0L
                 }
+                val outputProvider = AudioTrackAudioOutputProvider.Builder(context).build()
                 return DefaultAudioSink.Builder(context)
                     .setAudioProcessorChain(chain)
+                    .setAudioOutputProvider(object : AudioOutputProvider by outputProvider {
+                        override fun getAudioOutput(config: AudioOutputProvider.OutputConfig): AudioOutput {
+                            val output = outputProvider.getAudioOutput(config)
+                            return if (config.encoding == C.ENCODING_PCM_16BIT) {
+                                RecorderAudioOutput(output, config.sampleRate, Integer.bitCount(config.channelMask))
+                            } else output
+                        }
+                    })
                     .setEnableFloatOutput(false)
                     .setEnableAudioTrackPlaybackParams(false)
                     .build()
@@ -330,38 +343,94 @@ object PlayerHolder {
     }
 }
 
-/**
- * Passthrough audio processor placed AFTER SonicAudioProcessor so Recorder Mode captures
- * post-FX, post-pitch, and post-tempo 16-bit PCM matching what the singer hears.
- */
+/** Holds post-DSP PCM until the output playback head reaches it. */
 @UnstableApi
-private class PostSonicTapAudioProcessor : BaseAudioProcessor() {
-    private var sampleRate = 48000
-    private var channels = 2
-    private var scratch = ShortArray(0)
+private class RecorderAudioOutput(
+    private val output: AudioOutput,
+    private val sampleRate: Int,
+    private val channels: Int,
+) : AudioOutput by output {
+    private data class Chunk(val firstFrame: Long, val samples: ShortArray, var playedFrames: Int = 0)
 
-    override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
-        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT || inputAudioFormat.channelCount <= 0) {
-            throw AudioProcessor.UnhandledAudioFormatException(inputAudioFormat)
+    private val pending = ArrayDeque<Chunk>()
+    private val bytesPerFrame = channels * Short.SIZE_BYTES
+    private var writtenFrames = 0L
+    private var playing = false
+    private var resumeNs = 0L
+    private var anchorNs: Long? = null
+
+    override fun write(buffer: ByteBuffer, encodedAccessUnitCount: Int, presentationTimeUs: Long): Boolean {
+        val start = buffer.position()
+        val complete = output.write(buffer, encodedAccessUnitCount, presentationTimeUs)
+        val frames = (buffer.position() - start) / bytesPerFrame
+        if (frames > 0) {
+            if (PlayerHolder.recorderAudioTap != null) {
+                val samples = ShortArray(frames * channels)
+                val pcm = buffer.duplicate().order(ByteOrder.LITTLE_ENDIAN)
+                pcm.position(start)
+                pcm.asShortBuffer().get(samples)
+                pending.addLast(Chunk(writtenFrames, samples))
+            }
+            writtenFrames += frames
         }
-        sampleRate = inputAudioFormat.sampleRate
-        channels = inputAudioFormat.channelCount
-        return inputAudioFormat
+        if (PlayerHolder.recorderAudioTap == null) pending.clear()
+        return complete
     }
 
-    override fun queueInput(inputBuffer: ByteBuffer) {
-        val remaining = inputBuffer.remaining()
-        if (remaining <= 0) return
-        val tap = FxAudioProcessor.pcmTap
-        val out = replaceOutputBuffer(remaining)
-        if (tap != null) {
-            val samples = remaining / 2
-            if (scratch.size < samples) scratch = ShortArray(samples)
-            val dup = inputBuffer.slice().order(ByteOrder.LITTLE_ENDIAN)
-            dup.asShortBuffer().get(scratch, 0, samples)
-            tap(sampleRate, channels, scratch, samples)
+    override fun getPositionUs(): Long {
+        val positionUs = output.positionUs
+        val tap = PlayerHolder.recorderAudioTap
+        if (tap == null) pending.clear()
+        if (!playing || tap == null || pending.isEmpty() || positionUs < 0) return positionUs
+
+        val played = (positionUs * sampleRate / 1_000_000L).coerceAtMost(writtenFrames)
+        val first = pending.first()
+        val nextFrame = first.firstFrame + first.playedFrames
+        if (played <= nextFrame) return positionUs
+
+        val anchor = anchorNs ?: (System.nanoTime() - frameTimeNs(played))
+            .coerceAtLeast(resumeNs - frameTimeNs(nextFrame))
+            .also { anchorNs = it }
+        while (pending.isNotEmpty()) {
+            val chunk = pending.first()
+            val end = (played - chunk.firstFrame).coerceAtMost((chunk.samples.size / channels).toLong()).toInt()
+            val count = end - chunk.playedFrames
+            if (count <= 0) break
+            tap(sampleRate, channels, chunk.samples, chunk.playedFrames * channels, count,
+                anchor + frameTimeNs(chunk.firstFrame + chunk.playedFrames))
+            chunk.playedFrames = end
+            if (end * channels < chunk.samples.size) break
+            pending.removeFirst()
         }
-        out.put(inputBuffer)
-        out.flip()
+        return positionUs
+    }
+
+    private fun frameTimeNs(frame: Long): Long = frame * 1_000_000_000L / sampleRate
+
+    override fun play() {
+        output.play()
+        if (!playing) resumeNs = System.nanoTime()
+        playing = true
+    }
+
+    override fun pause() {
+        getPositionUs()
+        output.pause()
+        playing = false
+        anchorNs = null
+    }
+
+    override fun flush() {
+        getPositionUs()
+        output.flush()
+        pending.clear()
+        writtenFrames = 0L
+        anchorNs = null
+        resumeNs = System.nanoTime()
+    }
+
+    override fun release() {
+        pending.clear()
+        output.release()
     }
 }

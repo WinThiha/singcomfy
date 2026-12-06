@@ -138,8 +138,6 @@ class FxAudioProcessor : BaseAudioProcessor() {
     override fun onReset() { chain.reset() }
 
     companion object {
-        @Volatile
-        var pcmTap: ((sampleRate: Int, channels: Int, pcm: ShortArray, sampleCount: Int) -> Unit)? = null
         private const val CENTER_WEIGHT = 0.70710677f
         private const val NORM_3_4CH = 1f / (1f + CENTER_WEIGHT)
         private const val NORM_5_6CH = 0.5f

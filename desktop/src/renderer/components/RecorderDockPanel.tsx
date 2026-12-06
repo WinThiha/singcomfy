@@ -242,8 +242,6 @@ export function RecorderDockPanel({
 
     const setupBrowserCapture = async (): Promise<void> => {
       try {
-        const ok = await window.singcomfy.recorder.startBrowserTap()
-        if (!ok || cancelled) return
         const stream = await navigator.mediaDevices.getDisplayMedia({
           video: { frameRate: { ideal: 30, max: 30 } },
           audio: false,
@@ -272,9 +270,6 @@ export function RecorderDockPanel({
         browserStreamRef.current.getTracks().forEach((t) => t.stop())
         browserStreamRef.current = null
       }
-      if (!sessionRef.current) {
-        void window.singcomfy.recorder.stopBrowserTap()
-      }
     }
   }, [needsBrowserVideo])
 
@@ -291,15 +286,13 @@ export function RecorderDockPanel({
     }
     void window.singcomfy.recorder.startBrowserTap()
     const unsubAudio = window.singcomfy.recorder.onBrowserAudioChunk((chunk) => {
-      sessionRef.current?.pushBackingChunk(chunk.sampleRate, chunk.left, chunk.right)
+      sessionRef.current?.pushBrowserBackingChunk(chunk)
     })
     return () => {
       unsubAudio()
-      if (!needsBrowserVideo) {
-        void window.singcomfy.recorder.stopBrowserTap()
-      }
+      void window.singcomfy.recorder.stopBrowserTap()
     }
-  }, [needsDevices, activeTargetKind, localEngine, needsBrowserVideo])
+  }, [needsDevices, activeTargetKind, localEngine])
 
   const getFrameState = useCallback((): CompositorFrameState => {
     const isWeb = targetKindRef.current === 'web'
@@ -410,8 +403,10 @@ export function RecorderDockPanel({
   }, [needsDevices, visible, getFrameState])
 
   const beginCapture = useCallback(async () => {
+    if (sessionRef.current) return
+    let session: RecorderSession | undefined
     try {
-      const session = new RecorderSession(
+      session = new RecorderSession(
         layoutRef.current,
         listeningModeRef.current,
         songTitleRef.current,
@@ -421,6 +416,7 @@ export function RecorderDockPanel({
       )
       sessionRef.current = session
       await session.start()
+      if (sessionRef.current !== session) return
       recordStartMsRef.current = performance.now()
       setElapsedSec(0)
       setIsRecording(true)
@@ -432,6 +428,7 @@ export function RecorderDockPanel({
         setElapsedSec((performance.now() - recordStartMsRef.current) / 1000)
       }, 250)
     } catch (err) {
+      if (session && sessionRef.current !== session) return
       sessionRef.current = null
       onToast(err instanceof Error ? err.message : 'Could not start recording.', 'error')
     }

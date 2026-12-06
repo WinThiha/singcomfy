@@ -70,69 +70,83 @@ if (isMainFrame && location.protocol === 'https:') {
   let recordTapActive = false
   let tapCtx: AudioContext | null = null
   let tapNode: ScriptProcessorNode | null = null
-  let tapSink: GainNode | null = null
-  const tappedSources = new WeakMap<HTMLMediaElement, MediaElementAudioSourceNode>()
-  let connectedSources = new WeakSet<MediaElementAudioSourceNode>()
+  const captures = new Map<HTMLMediaElement, {
+    stream: MediaStream
+    track?: MediaStreamTrack
+    source?: MediaStreamAudioSourceNode
+  }>()
   const activeMedia = new Set<HTMLMediaElement>()
   const observedRoots = new WeakSet<Node>()
   const routeOutput = createBrowserOutputRouter((action) => ipcRenderer.send(BROWSER_ACTION_CHANNEL, action))
 
   function ensureSubframeRecordTap(): void {
     if (!recordTapActive) return
-    if (!tapCtx) {
-      const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
-      if (!Ctx) return
-      tapCtx = new Ctx()
+    for (const [media, capture] of captures) {
+      if (media.isConnected && activeMedia.has(media)) continue
+      captures.delete(media)
+      capture.source?.disconnect()
+      capture.stream.removeEventListener('addtrack', ensureSubframeRecordTap)
+      for (const track of capture.stream.getTracks()) track.stop()
     }
-    if (tapCtx.state === 'suspended') void tapCtx.resume().catch(() => {})
-    if (!tapNode) {
-      tapNode = tapCtx.createScriptProcessor(2048, 2, 2)
-      tapSink = tapCtx.createGain()
-      tapSink.gain.value = 0
-      tapNode.onaudioprocess = (ev) => {
-        if (!recordTapActive || !tapCtx) return
-        const left = new Float32Array(ev.inputBuffer.getChannelData(0))
-        const right = ev.inputBuffer.numberOfChannels > 1
-          ? new Float32Array(ev.inputBuffer.getChannelData(1))
-          : new Float32Array(left)
-        ipcRenderer.send(BROWSER_RECORD_AUDIO_CHANNEL, { sampleRate: tapCtx.sampleRate, left, right })
-      }
-      tapNode.connect(tapSink)
-      tapSink.connect(tapCtx.destination)
-    }
-    const allMedia = new Set<HTMLMediaElement>(activeMedia)
-    collectMedia(document, allMedia)
-    for (const media of allMedia) {
-      let src = tappedSources.get(media)
-      if (!src) {
+    for (const media of activeMedia) {
+      if (!media.isConnected || media.paused || media.ended) continue
+      let capture = captures.get(media)
+      if (!capture) {
+        const element = media as HTMLMediaElement & { captureStream?(): MediaStream }
+        if (!element.captureStream || media.mediaKeys) continue
+        let stream: MediaStream
         try {
-          src = tapCtx.createMediaElementSource(media)
-          src.connect(tapCtx.destination)
-          tappedSources.set(media, src)
+          // A capture stream leaves native playback and the element's output device intact.
+          stream = element.captureStream()
         } catch {
           continue
         }
+        capture = { stream }
+        captures.set(media, capture)
+        stream.addEventListener('addtrack', ensureSubframeRecordTap)
       }
-      if (!connectedSources.has(src)) {
-        try {
-          src.connect(tapNode)
-          connectedSources.add(src)
-        } catch { /* ignore */ }
+      for (const track of capture.stream.getVideoTracks()) track.stop()
+      const track = capture.stream.getAudioTracks().find((audio) => audio.readyState === 'live')
+      if (capture.track === track) continue
+      capture.source?.disconnect()
+      capture.source = undefined
+      capture.track = track
+      if (!track) continue
+
+      if (!tapCtx) {
+        const context = new AudioContext()
+        tapCtx = context
+        tapNode = context.createScriptProcessor(2048, 2, 2)
+        const silentOutput = context.createGain()
+        silentOutput.gain.value = 0
+        tapNode.onaudioprocess = (event) => {
+          if (!recordTapActive || ![...captures.values()].some(({ track }) => track?.readyState === 'live' && !track.muted)) return
+          const left = new Float32Array(event.inputBuffer.getChannelData(0))
+          const right = new Float32Array(event.inputBuffer.getChannelData(1))
+          ipcRenderer.send(BROWSER_RECORD_AUDIO_CHANNEL, { sampleRate: context.sampleRate, left, right })
+        }
+        tapNode.connect(silentOutput).connect(context.destination)
       }
+      capture.source = tapCtx.createMediaStreamSource(new MediaStream([track]))
+      capture.source.connect(tapNode!)
     }
+    if (tapCtx?.state === 'suspended') void tapCtx.resume().catch(() => {})
   }
 
   function disableSubframeRecordTap(): void {
+    for (const { stream, source } of captures.values()) {
+      source?.disconnect()
+      stream.removeEventListener('addtrack', ensureSubframeRecordTap)
+      for (const track of stream.getTracks()) track.stop()
+    }
+    captures.clear()
     if (tapNode) {
       tapNode.onaudioprocess = null
-      try { tapNode.disconnect() } catch { /* ignore */ }
+      tapNode.disconnect()
       tapNode = null
     }
-    if (tapSink) {
-      try { tapSink.disconnect() } catch { /* ignore */ }
-      tapSink = null
-    }
-    connectedSources = new WeakSet()
+    if (tapCtx) void tapCtx.close().catch(() => {})
+    tapCtx = null
   }
 
   function onMediaEvent(event: Event): void {

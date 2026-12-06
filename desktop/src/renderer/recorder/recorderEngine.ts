@@ -1,5 +1,5 @@
 import { ArrayBufferTarget, Muxer } from 'mp4-muxer'
-import type { RecorderLayout, RecorderVideoRect } from '@shared/types'
+import type { RecorderAudioChunk, RecorderLayout, RecorderVideoRect } from '@shared/types'
 import { concatStemChunks, renderMixedAudioBuffer, type AudioStem, type ListeningMode, type MixSettings } from './mixEngine'
 import { drawVisualizer, type VisualizerStyle } from './visualizers'
 
@@ -435,6 +435,8 @@ export class RecorderSession {
   private backingChunks: Array<{ left: Float32Array; right: Float32Array }> = []
   private backingSampleRate = 48000
   private firstBackingOffsetSec: number | null = null
+  private browserBackingStreamId: number | undefined
+  private browserBackingNextFrame = 0
   private micCtx: AudioContext | null = null
   private micWorklet: AudioWorkletNode | null = null
   private micProcessor: ScriptProcessorNode | null = null
@@ -474,7 +476,47 @@ export class RecorderSession {
     this.backingChunks.push({ left, right })
   }
 
+  pushBrowserBackingChunk({ streamId, sampleRate, left, right }: RecorderAudioChunk): void {
+    if (this.stopped || !this.capturing) return
+    const ratio = this.backingSampleRate / sampleRate
+    const previousEnd = Math.max(0, Math.round(this.browserBackingNextFrame))
+    const start = this.browserBackingStreamId === streamId
+      ? this.browserBackingNextFrame
+      : (performance.now() - this.startPerfMs) * this.backingSampleRate / 1000 - left.length * ratio
+    const end = start + left.length * ratio
+    this.browserBackingStreamId = streamId
+    this.browserBackingNextFrame = Math.max(previousEnd, end)
+    const firstFrame = Math.max(previousEnd, Math.round(start))
+    const frameCount = Math.round(end) - firstFrame
+    if (frameCount <= 0) return
+    if (firstFrame > previousEnd) {
+      const silence = new Float32Array(firstFrame - previousEnd)
+      this.backingChunks.push({ left: silence, right: silence })
+    }
+    const outputLeft = new Float32Array(frameCount)
+    const outputRight = new Float32Array(frameCount)
+    for (let frame = 0; frame < frameCount; frame++) {
+      const position = Math.max(0, Math.min(left.length - 1, (firstFrame + frame - start) / ratio))
+      const index = Math.floor(position)
+      const next = Math.min(index + 1, left.length - 1)
+      const fraction = position - index
+      outputLeft[frame] = left[index] + (left[next] - left[index]) * fraction
+      outputRight[frame] = right[index] + (right[next] - right[index]) * fraction
+    }
+    this.backingChunks.push({ left: outputLeft, right: outputRight })
+  }
+
   async start(): Promise<void> {
+    try {
+      await this.startCapture()
+    } catch (error) {
+      this.cancel()
+      throw error
+    }
+  }
+
+  private async startCapture(): Promise<void> {
+    if (this.stopped) return
     this.encodedFrames = 0
     this.lastVideoTimestampUs = -1
 
@@ -484,6 +526,7 @@ export class RecorderSession {
       this.micCtx = micCtx
       this.vocalSampleRate = micCtx.sampleRate
       if (micCtx.state !== 'running') await micCtx.resume()
+      if (this.stopped) return
       const src = micCtx.createMediaStreamSource(this.micStream)
       const sink = micCtx.createGain()
       sink.gain.value = 0
@@ -504,6 +547,7 @@ export class RecorderSession {
         const blobUrl = URL.createObjectURL(new Blob([MIC_WORKLET_SOURCE], { type: 'application/javascript' }))
         try {
           await micCtx.audioWorklet.addModule(blobUrl)
+          if (this.stopped) return
           const worklet = new AudioWorkletNode(micCtx, 'singcomfy-mic-capture', {
             numberOfInputs: 1,
             numberOfOutputs: 1,
@@ -522,6 +566,7 @@ export class RecorderSession {
         }
       }
 
+      if (this.stopped) return
       if (!workletAttached) {
         const proc = micCtx.createScriptProcessor(2048, 1, 1)
         proc.onaudioprocess = (event) => {
@@ -536,6 +581,7 @@ export class RecorderSession {
 
     // 2. Prepare video encoder BEFORE starting t=0 clock
     const videoConfig = await pickSupportedVideoConfig()
+    if (this.stopped) return
     if (videoConfig) {
       const encoder = new VideoEncoder({
         output: (chunk, meta) => {
@@ -555,8 +601,8 @@ export class RecorderSession {
           console.error('SingComfy VideoEncoder error', err)
         },
       })
-      encoder.configure(videoConfig)
       this.encoder = encoder
+      encoder.configure(videoConfig)
     } else {
       throw new Error('H.264 video encoding (WebCodecs) is not supported on this system.')
     }

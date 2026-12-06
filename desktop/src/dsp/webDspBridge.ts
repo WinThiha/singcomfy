@@ -651,6 +651,7 @@ export function installBrowserDsp(
       recordTapSink.gain.value = 0
       recordTapNode.onaudioprocess = (event) => {
         if (!recordTapActive || !bridge.postAudioTap || !ctx) return
+        if (![...elements].some(([el, state]) => state.graph && playing(el))) return
         const left = new Float32Array(event.inputBuffer.getChannelData(0))
         const right = event.inputBuffer.numberOfChannels > 1
           ? new Float32Array(event.inputBuffer.getChannelData(1))
