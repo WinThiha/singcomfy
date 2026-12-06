@@ -1,7 +1,8 @@
 import { existsSync } from 'node:fs'
+import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { app, BrowserWindow, ipcMain, Menu, net, powerSaveBlocker, screen } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, Menu, net, powerSaveBlocker, screen, shell } from 'electron'
 import type { BrowserLoopAction } from '../dsp/webDspBridge'
 import { DASH_MANIFEST_MESSAGE, DEFAULT_FX, isDashManifestUrl, QUICK_SITES } from '../shared/constants'
 import { isDirectMediaUrl, normalizeInputToUrl } from '../shared/songKey'
@@ -243,6 +244,21 @@ async function createStudio(): Promise<void> {
     onFxUpdate: (update) => update === 'toggleVocal' ? toggleVocal() : updateFx(update),
     onResetAll: resetAll,
     onLoopAction: runLoopAction,
+    onRecordAudio: (chunk) => {
+      if (!quitting && !win.isDestroyed() && !win.webContents.isDestroyed()) {
+        win.webContents.send('singcomfy:recorder:browser-audio', chunk)
+      }
+    },
+    onRecordVideoRect: (rect) => {
+      if (!quitting && !win.isDestroyed() && !win.webContents.isDestroyed()) {
+        win.webContents.send('singcomfy:recorder:browser-rect', rect)
+      }
+    },
+  })
+  win.webContents.session.setDisplayMediaRequestHandler((_request, callback) => {
+    const target = browser.getWebContents()
+    if (target?.mainFrame) callback({ video: target.mainFrame })
+    else callback({})
   })
   browserTelemetry = browser.getTelemetry()
   loop = browser.getLoop()
@@ -725,6 +741,43 @@ async function createStudio(): Promise<void> {
   handle('updater:skip', () => updater.skip())
   handle('updater:dismissBanner', () => updater.dismissBanner())
   handle('updater:openReleasePage', () => updater.openReleasePage())
+
+  handle('recorder:startBrowserTap', () => {
+    browser.setRecordTap(true)
+    return Boolean(browser.getWebContents())
+  })
+  handle('recorder:stopBrowserTap', () => {
+    browser.setRecordTap(false)
+  })
+  handle('recorder:save', async (data, suggestedName, extension) => {
+    if (!(data instanceof Uint8Array) || data.byteLength === 0) {
+      return { canceled: false, error: 'Recording data is empty.' }
+    }
+    const ext = extension === 'webm' ? 'webm' : 'mp4'
+    const safeName = (typeof suggestedName === 'string' && suggestedName.trim() ? suggestedName.trim() : 'singcomfy-cover')
+      .replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')
+      .slice(0, 80)
+    const defaultPath = join(app.getPath('videos'), `${safeName}.${ext}`)
+    const result = await dialog.showSaveDialog(win, {
+      title: 'Save SingComfy Recording',
+      defaultPath,
+      filters: ext === 'mp4'
+        ? [{ name: 'MP4 Video', extensions: ['mp4'] }]
+        : [{ name: 'WebM Video', extensions: ['webm'] }],
+    })
+    if (result.canceled || !result.filePath) return { canceled: true }
+    try {
+      await writeFile(result.filePath, Buffer.from(data.buffer, data.byteOffset, data.byteLength))
+      return { canceled: false, filePath: result.filePath }
+    } catch (error) {
+      return { canceled: false, error: error instanceof Error ? error.message : 'Could not save file.' }
+    }
+  })
+  handle('recorder:reveal', (filePath) => {
+    if (typeof filePath === 'string' && filePath.length > 0 && existsSync(filePath)) {
+      shell.showItemInFolder(filePath)
+    }
+  })
 
   shutdown = async () => {
     clearTimeout(updateTimer)

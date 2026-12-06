@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import type { TransportHotkey } from '../main/hotkeys'
-import type { AppStateSnapshot, BrowserTelemetryUpdate, SingComfyApi, UpdateState } from '../shared/types'
+import type { AppStateSnapshot, BrowserTelemetryUpdate, RecorderAudioChunk, RecorderVideoRect, SingComfyApi, UpdateState } from '../shared/types'
 
 function invoke<T = void>(channel: string, ...args: unknown[]): Promise<T> {
   return ipcRenderer.invoke('singcomfy:' + channel, ...args)
@@ -115,6 +115,22 @@ const api: SingComfyApi = {
   },
   settings: {
     update: (partial) => invoke('settings:update', partial),
+  },
+  recorder: {
+    startBrowserTap: () => invoke('recorder:startBrowserTap'),
+    stopBrowserTap: () => invoke('recorder:stopBrowserTap'),
+    onBrowserAudioChunk(cb) {
+      const listener = (_event: IpcRendererEvent, chunk: RecorderAudioChunk): void => cb(chunk)
+      ipcRenderer.on('singcomfy:recorder:browser-audio', listener)
+      return () => { ipcRenderer.removeListener('singcomfy:recorder:browser-audio', listener) }
+    },
+    onBrowserVideoRect(cb) {
+      const listener = (_event: IpcRendererEvent, rect: RecorderVideoRect | null): void => cb(rect)
+      ipcRenderer.on('singcomfy:recorder:browser-rect', listener)
+      return () => { ipcRenderer.removeListener('singcomfy:recorder:browser-rect', listener) }
+    },
+    saveRecording: (data, suggestedName, extension) => invoke('recorder:save', data, suggestedName, extension),
+    revealFile: (filePath) => invoke('recorder:reveal', filePath),
   },
 }
 

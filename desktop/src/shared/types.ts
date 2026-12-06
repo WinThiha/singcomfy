@@ -1,6 +1,27 @@
 export type PitchProfile = 'low' | 'clarity'
 export type AppTab = 'sing' | 'library' | 'live' | 'songbook' | 'queue' | 'support' | 'settings'
-export type DockTab = 'fx' | 'eq' | 'mic'
+export type DockTab = 'fx' | 'eq' | 'record' | 'mic'
+
+export type RecorderLayout = 'split' | 'camera' | 'visualizer'
+
+export interface RecorderVideoRect {
+  x: number
+  y: number
+  width: number
+  height: number
+}
+
+export interface RecorderAudioChunk {
+  sampleRate: number
+  left: Float32Array
+  right: Float32Array
+}
+
+export interface RecorderSaveResult {
+  canceled: boolean
+  filePath?: string
+  error?: string
+}
 
 export interface FxParams {
   /** −12 to +12 semitones in 0.5-semitone steps. */
@@ -252,6 +273,14 @@ export interface SingComfyApi {
   }
   settings: {
     update(partial: Partial<AppSettings>): Promise<void>
+  }
+  recorder: {
+    startBrowserTap(): Promise<boolean>
+    stopBrowserTap(): Promise<void>
+    onBrowserAudioChunk(cb: (chunk: RecorderAudioChunk) => void): () => void
+    onBrowserVideoRect(cb: (rect: RecorderVideoRect | null) => void): () => void
+    saveRecording(data: Uint8Array, suggestedName: string, extension: 'mp4' | 'webm'): Promise<RecorderSaveResult>
+    revealFile(filePath: string): Promise<void>
   }
 }
 

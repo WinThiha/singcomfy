@@ -4,8 +4,8 @@ import { ipcRenderer } from 'electron'
 import stretchFactory from 'signalsmith-stretch?inline'
 import {
   BROWSER_ACTION_CHANNEL, BROWSER_COMMAND_CHANNEL, BROWSER_EDITABLE_FOCUS_CHANNEL, BROWSER_PLAYBACK_CHANNEL,
-  BROWSER_READY_CHANNEL, BROWSER_SHORTCUT_CHANNEL, BROWSER_STATE_CHANNEL, createBrowserOutputRouter,
-  installBrowserDsp, isBrowserShortcutCode, STRETCH_MODULE_URL,
+  BROWSER_READY_CHANNEL, BROWSER_RECORD_AUDIO_CHANNEL, BROWSER_RECORD_RECT_CHANNEL, BROWSER_SHORTCUT_CHANNEL,
+  BROWSER_STATE_CHANNEL, createBrowserOutputRouter, installBrowserDsp, isBrowserShortcutCode, STRETCH_MODULE_URL,
 } from '../dsp/webDspBridge'
 import type { BrowserDspCommand, BrowserDspState, BrowserOutputDevice, StretchFactory } from '../dsp/webDspBridge'
 import { DEFAULT_FX } from '../shared/constants'
@@ -52,6 +52,12 @@ if (isMainFrame && location.protocol === 'https:') {
       }
     },
     postPlaybackStarted,
+    postAudioTap(sampleRate, left, right) {
+      ipcRenderer.send(BROWSER_RECORD_AUDIO_CHANNEL, { sampleRate, left, right })
+    },
+    postVideoRect(rect) {
+      ipcRenderer.send(BROWSER_RECORD_RECT_CHANNEL, rect)
+    },
     onCommand(callback) {
       commandListener = callback
     },

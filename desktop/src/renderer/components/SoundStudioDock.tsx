@@ -22,6 +22,8 @@ interface SoundStudioDockProps {
   onSetLoopA: () => void
   onSetLoopB: () => void
   onClearLoop: () => void
+  isRecording?: boolean
+  recorderPanel?: React.ReactNode
 }
 
 export function fmtSemis(semis: number): string {
@@ -55,6 +57,8 @@ export function SoundStudioDock({
   onSetLoopA,
   onSetLoopB,
   onClearLoop,
+  isRecording = false,
+  recorderPanel,
 }: SoundStudioDockProps): React.ReactElement {
   const [savingEq, setSavingEq] = useState(false)
   const [presetName, setPresetName] = useState('')
@@ -116,9 +120,18 @@ export function SoundStudioDock({
         >
           EQ
         </button>
+        <button
+          type="button"
+          aria-pressed={dockTab === 'record'}
+          onClick={() => onSelectTab('record')}
+        >
+          {isRecording ? <span className="rec-tab-dot" aria-hidden="true" /> : null}
+          Record
+        </button>
       </div>
 
       <div className="dock-content">
+        {recorderPanel && (dockTab === 'record' || isRecording) ? recorderPanel : null}
         {dockTab === 'fx' ? (
           <>
             <section className="key-hero" aria-label="Key and pitch">
@@ -494,7 +507,7 @@ export function SoundStudioDock({
               />
             </div>
           </>
-        ) : (
+        ) : dockTab === 'mic' ? (
           <div className="card-box">
             <div className="ctrl-head">
               <strong>Live Microphone Mixer</strong>
@@ -506,7 +519,7 @@ export function SoundStudioDock({
               isolated from backing-track pitch shift.
             </p>
           </div>
-        )}
+        ) : null}
       </div>
     </aside>
   )

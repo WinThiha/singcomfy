@@ -41,6 +41,8 @@ const PATHS = {
   heart: '<path d="M12 20.5s-7.5-4.8-9.2-9.2C1.6 8.2 3.6 5 6.8 5c1.9 0 3.5 1 4.2 2.4h2C13.7 6 15.3 5 17.2 5c3.2 0 5.2 3.2 4 6.3-1.7 4.4-9.2 9.2-9.2 9.2z"/>',
   copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
   check: '<path d="m5 12 5 5L20 7"/>',
+  record: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5" fill="currentColor" stroke="none"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" stroke="none"/>',
 } as const
 
 export type IconName = keyof typeof PATHS

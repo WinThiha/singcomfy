@@ -40,6 +40,10 @@ export class LocalAudioEngine {
   private loopB: number | null = null
   private loopFrame = 0
   private disposed = false
+  private audioTapCb: ((sampleRate: number, left: Float32Array, right: Float32Array) => void) | null = null
+  private audioTapNode?: ScriptProcessorNode
+  private audioTapSink?: GainNode
+  private audioTapAttachedTo?: AudioNode
 
   constructor(
     private readonly mediaEl: HTMLMediaElement,
@@ -192,6 +196,54 @@ export class LocalAudioEngine {
     if (this.ctx && this.ctx.state !== 'running') await this.ctx.resume()
   }
 
+  setAudioTap(cb: ((sampleRate: number, left: Float32Array, right: Float32Array) => void) | null): void {
+    this.audioTapCb = cb
+    if (!cb) {
+      this.teardownAudioTap()
+      return
+    }
+    this.attachAudioTap()
+  }
+
+  private attachAudioTap(): void {
+    if (!this.audioTapCb || !this.ctx || !this.graph) return
+    const output = this.graph.outputNode
+    if (this.audioTapNode && this.audioTapAttachedTo === output) return
+    this.teardownAudioTap()
+    const ctx = this.ctx
+    const node = ctx.createScriptProcessor(2048, 2, 2)
+    const sink = ctx.createGain()
+    sink.gain.value = 0
+    node.onaudioprocess = (event) => {
+      if (!this.audioTapCb) return
+      const left = new Float32Array(event.inputBuffer.getChannelData(0))
+      const right = event.inputBuffer.numberOfChannels > 1
+        ? new Float32Array(event.inputBuffer.getChannelData(1))
+        : new Float32Array(left)
+      this.audioTapCb(ctx.sampleRate, left, right)
+    }
+    output.connect(node)
+    node.connect(sink)
+    sink.connect(ctx.destination)
+    this.audioTapNode = node
+    this.audioTapSink = sink
+    this.audioTapAttachedTo = output
+  }
+
+  private teardownAudioTap(): void {
+    if (this.audioTapNode) {
+      this.audioTapNode.onaudioprocess = null
+      try { this.audioTapAttachedTo?.disconnect(this.audioTapNode) } catch { /* ignore */ }
+      try { this.audioTapNode.disconnect() } catch { /* ignore */ }
+      this.audioTapNode = undefined
+    }
+    if (this.audioTapSink) {
+      try { this.audioTapSink.disconnect() } catch { /* ignore */ }
+      this.audioTapSink = undefined
+    }
+    this.audioTapAttachedTo = undefined
+  }
+
   destroy(): void {
     if (this.disposed) return
     this.disposed = true
@@ -212,6 +264,7 @@ export class LocalAudioEngine {
     this.releaseNativeAudio()
     this.mediaEl.removeAttribute('src')
     this.mediaEl.load()
+    this.teardownAudioTap()
     this.graph?.destroy()
     if (this.ctx) void this.ctx.close().catch(() => {})
     this.setMode('idle')
@@ -227,6 +280,7 @@ export class LocalAudioEngine {
           this.setMode(mode)
         }
       })
+      if (this.audioTapCb) this.attachAudioTap()
       this.setMode(this.graph.mode())
     } catch {
       if (this.ctx) void this.ctx.close().catch(() => {})

@@ -1,16 +1,16 @@
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { ipcMain, session, webFrameMain, WebContentsView } from 'electron'
-import type { BrowserWindow, IpcMainEvent, Rectangle, Session, WebFrameMain } from 'electron'
+import type { BrowserWindow, IpcMainEvent, Rectangle, Session, WebContents, WebFrameMain } from 'electron'
 import {
   BROWSER_ACTION_CHANNEL, BROWSER_COMMAND_CHANNEL, BROWSER_EDITABLE_FOCUS_CHANNEL, BROWSER_PLAYBACK_CHANNEL,
-  BROWSER_READY_CHANNEL, BROWSER_SHORTCUT_CHANNEL, BROWSER_STATE_CHANNEL, isBrowserDspState, isBrowserShortcutCode,
-  parseBrowserDspAction, STRETCH_MODULE_URL,
+  BROWSER_READY_CHANNEL, BROWSER_RECORD_AUDIO_CHANNEL, BROWSER_RECORD_RECT_CHANNEL, BROWSER_SHORTCUT_CHANNEL,
+  BROWSER_STATE_CHANNEL, isBrowserDspState, isBrowserShortcutCode, parseBrowserDspAction, STRETCH_MODULE_URL,
 } from '../dsp/webDspBridge'
 import type { BrowserDspCommand, BrowserDspState, BrowserFxUpdate, BrowserLoopAction, BrowserOutputDevice, BrowserShortcutCode } from '../dsp/webDspBridge'
 import { isDashManifestUrl } from '../shared/constants'
 import { cleanTitle, extractVideoKey, isDirectMediaUrl, isHttpsUrl, normalizeInputToUrl } from '../shared/songKey'
-import type { AbLoop, FxParams, SingBrowserTelemetry, SongFxMemory } from '../shared/types'
+import type { AbLoop, FxParams, RecorderAudioChunk, RecorderVideoRect, SingBrowserTelemetry, SongFxMemory } from '../shared/types'
 
 export interface SingBrowserCallbacks {
   getFx: () => FxParams
@@ -29,6 +29,8 @@ export interface SingBrowserCallbacks {
   onFxUpdate: (update: BrowserFxUpdate | { pitchSemitones: 0 } | 'toggleVocal') => void
   onResetAll: () => void
   onLoopAction: (action: BrowserLoopAction) => void
+  onRecordAudio?: (chunk: RecorderAudioChunk) => void
+  onRecordVideoRect?: (rect: RecorderVideoRect | null) => void
 }
 
 type NavigationCommit = (videoKey: string | null, url: string) => SongFxMemory | null
@@ -288,6 +290,8 @@ export class SingBrowserController {
     ipcMain.on(BROWSER_EDITABLE_FOCUS_CHANNEL, this.onEditable)
     ipcMain.on(BROWSER_PLAYBACK_CHANNEL, this.onFramePlayback)
     ipcMain.on(BROWSER_SHORTCUT_CHANNEL, this.onFrameShortcut)
+    ipcMain.on(BROWSER_RECORD_AUDIO_CHANNEL, this.onRecordAudio)
+    ipcMain.on(BROWSER_RECORD_RECT_CHANNEL, this.onRecordRect)
     parentWindow.on('resize', this.layout)
     parentWindow.once('closed', this.destroy)
   }
@@ -411,6 +415,47 @@ export class SingBrowserController {
     this.send({ type: 'output', ...this.output })
   }
 
+  getWebContents(): WebContents | null {
+    if (this.disposed || this.telemetry.crashed || this.view.webContents.isDestroyed()) return null
+    return this.view.webContents
+  }
+
+  setRecordTap(active: boolean): void {
+    if (this.disposed) return
+    this.send({ type: 'recordTap', active })
+  }
+
+  private onRecordAudio = (event: IpcMainEvent, payload: unknown): void => {
+    if (this.disposed || event.sender !== this.view.webContents || !this.callbacks.onRecordAudio) return
+    if (!payload || typeof payload !== 'object') return
+    const { sampleRate, left, right } = payload as { sampleRate?: unknown; left?: unknown; right?: unknown }
+    if (typeof sampleRate !== 'number' || !Number.isFinite(sampleRate) || sampleRate <= 0) return
+    const toFloat32 = (v: unknown): Float32Array | null => {
+      if (v instanceof Float32Array) return v
+      if (ArrayBuffer.isView(v) && v.byteLength % 4 === 0) {
+        return new Float32Array(v.buffer, v.byteOffset, v.byteLength / 4)
+      }
+      return null
+    }
+    const leftF32 = toFloat32(left)
+    const rightF32 = toFloat32(right)
+    if (!leftF32 || !rightF32) return
+    this.callbacks.onRecordAudio({ sampleRate, left: leftF32, right: rightF32 })
+  }
+
+  private onRecordRect = (event: IpcMainEvent, payload: unknown): void => {
+    if (this.disposed || event.sender !== this.view.webContents || !this.callbacks.onRecordVideoRect) return
+    if (payload === null) {
+      this.callbacks.onRecordVideoRect(null)
+      return
+    }
+    if (!payload || typeof payload !== 'object') return
+    const { x, y, width, height } = payload as Record<string, unknown>
+    if (typeof x === 'number' && typeof y === 'number' && typeof width === 'number' && typeof height === 'number') {
+      this.callbacks.onRecordVideoRect({ x, y, width, height })
+    }
+  }
+
   destroy = (): void => {
     if (this.disposed) return
     this.disposed = true
@@ -424,6 +469,8 @@ export class SingBrowserController {
     ipcMain.off(BROWSER_EDITABLE_FOCUS_CHANNEL, this.onEditable)
     ipcMain.off(BROWSER_PLAYBACK_CHANNEL, this.onFramePlayback)
     ipcMain.off(BROWSER_SHORTCUT_CHANNEL, this.onFrameShortcut)
+    ipcMain.off(BROWSER_RECORD_AUDIO_CHANNEL, this.onRecordAudio)
+    ipcMain.off(BROWSER_RECORD_RECT_CHANNEL, this.onRecordRect)
     this.parentWindow.off('resize', this.layout)
     this.parentWindow.off('closed', this.destroy)
     this.webContentsIds.delete(this.view.webContents.id)

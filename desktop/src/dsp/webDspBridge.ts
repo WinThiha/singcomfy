@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 
-import type { AbLoop, FxParams, SingBrowserTelemetry } from '../shared/types'
+import type { AbLoop, FxParams, RecorderVideoRect, SingBrowserTelemetry } from '../shared/types'
 
 export const STRETCH_MODULE_URL = 'singcomfy-dsp://worklet/stretch.mjs'
 export const BROWSER_STATE_CHANNEL = 'singcomfy:browser:state'
@@ -10,6 +10,8 @@ export const BROWSER_READY_CHANNEL = 'singcomfy:browser:ready'
 export const BROWSER_EDITABLE_FOCUS_CHANNEL = 'singcomfy:browser:editable'
 export const BROWSER_PLAYBACK_CHANNEL = 'singcomfy:browser:playback'
 export const BROWSER_SHORTCUT_CHANNEL = 'singcomfy:browser:shortcut'
+export const BROWSER_RECORD_AUDIO_CHANNEL = 'singcomfy:browser:record-audio'
+export const BROWSER_RECORD_RECT_CHANNEL = 'singcomfy:browser:record-rect'
 
 const browserShortcutCodes = ['BracketLeft', 'BracketRight', 'Digit0', 'KeyV'] as const
 export type BrowserShortcutCode = typeof browserShortcutCodes[number]
@@ -89,11 +91,14 @@ export type BrowserDspCommand =
   | ({ type: 'output' } & BrowserOutputDevice)
   | { type: 'seek'; sec: number }
   | { type: 'togglePlay' | 'pauseAll' | 'exitFullscreen' }
+  | { type: 'recordTap'; active: boolean }
 
 interface BrowserBridge {
   postState(state: BrowserDspState): void
   postAction(action: BrowserDspAction): void
   postPlaybackStarted(): void
+  postAudioTap?(sampleRate: number, left: Float32Array, right: Float32Array): void
+  postVideoRect?(rect: RecorderVideoRect | null): void
   onCommand(callback: (command: BrowserDspCommand) => void): void
 }
 
@@ -557,6 +562,7 @@ export function createMediaDsp(
     apply,
     mode,
     source,
+    outputNode: limiter,
     resetHistory() {
       if (disposed) return
       if (fallback) {
@@ -572,7 +578,9 @@ export function createMediaDsp(
       if (connected === value || disposed) return
       connected = value
       if (value) limiter.connect(ctx.destination)
-      else limiter.disconnect()
+      else {
+        try { limiter.disconnect(ctx.destination) } catch { /* already disconnected */ }
+      }
     },
     destroy() {
       if (disposed) return
@@ -628,6 +636,99 @@ export function installBrowserDsp(
   }
   const elements = new Map<HTMLMediaElement, MediaState>()
   const sources = new WeakMap<HTMLMediaElement, MediaElementAudioSourceNode>()
+  let recordTapActive = false
+  let recordTapNode: ScriptProcessorNode | undefined
+  let recordTapSink: GainNode | undefined
+  const recordTappedOutputs = new WeakSet<AudioNode>()
+  let recordRectTimer = 0
+  let lastRecordRectKey = ''
+
+  function ensureRecordTapGraph(): void {
+    if (!recordTapActive || !ctx || !bridge.postAudioTap) return
+    if (!recordTapNode) {
+      recordTapNode = ctx.createScriptProcessor(2048, 2, 2)
+      recordTapSink = ctx.createGain()
+      recordTapSink.gain.value = 0
+      recordTapNode.onaudioprocess = (event) => {
+        if (!recordTapActive || !bridge.postAudioTap || !ctx) return
+        const left = new Float32Array(event.inputBuffer.getChannelData(0))
+        const right = event.inputBuffer.numberOfChannels > 1
+          ? new Float32Array(event.inputBuffer.getChannelData(1))
+          : new Float32Array(left)
+        bridge.postAudioTap(ctx.sampleRate, left, right)
+      }
+      recordTapNode.connect(recordTapSink)
+      recordTapSink.connect(ctx.destination)
+    }
+    for (const state of elements.values()) {
+      const node = state.graph?.outputNode
+      if (node && !recordTappedOutputs.has(node)) {
+        try {
+          node.connect(recordTapNode)
+          recordTappedOutputs.add(node)
+        } catch { /* ignore cross-context or disposed node */ }
+      }
+    }
+  }
+
+  function pushRecordVideoRect(force = false): void {
+    if (!bridge.postVideoRect) return
+    const el = pickPrimary()
+    const vw = window.innerWidth
+    const vh = window.innerHeight
+    let rect: RecorderVideoRect | null = null
+    if (el instanceof HTMLVideoElement && el.videoWidth > 0 && el.videoHeight > 0 && vw > 0 && vh > 0) {
+      const box = el.getBoundingClientRect()
+      if (box.width > 16 && box.height > 16) {
+        const x = Math.max(0, Math.min(1, box.left / vw))
+        const y = Math.max(0, Math.min(1, box.top / vh))
+        const right = Math.max(0, Math.min(1, box.right / vw))
+        const bottom = Math.max(0, Math.min(1, box.bottom / vh))
+        const width = Math.max(0, right - x)
+        const height = Math.max(0, bottom - y)
+        if (width > 0.02 && height > 0.02) {
+          rect = { x, y, width, height }
+        }
+      }
+    }
+    const key = rect ? `${rect.x.toFixed(3)},${rect.y.toFixed(3)},${rect.width.toFixed(3)},${rect.height.toFixed(3)}` : 'null'
+    if (force || key !== lastRecordRectKey) {
+      lastRecordRectKey = key
+      bridge.postVideoRect(rect)
+    }
+  }
+
+  function setRecordTap(active: boolean): void {
+    recordTapActive = active
+    if (active) {
+      ensureRecordTapGraph()
+      pushRecordVideoRect(true)
+      if (!recordRectTimer) {
+        recordRectTimer = window.setInterval(() => {
+          ensureRecordTapGraph()
+          pushRecordVideoRect(false)
+        }, 200)
+      }
+    } else {
+      clearInterval(recordRectTimer)
+      recordRectTimer = 0
+      lastRecordRectKey = ''
+      if (recordTapNode) {
+        recordTapNode.onaudioprocess = null
+        try { recordTapNode.disconnect() } catch { /* ignore */ }
+        recordTapNode = undefined
+      }
+      if (recordTapSink) {
+        try { recordTapSink.disconnect() } catch { /* ignore */ }
+        recordTapSink = undefined
+      }
+      for (const state of elements.values()) {
+        const node = state.graph?.outputNode
+        if (node) recordTappedOutputs.delete(node)
+      }
+      bridge.postVideoRect?.(null)
+    }
+  }
 
   function loadStretch(): Promise<StretchFactory> {
     if (!ctx) return Promise.reject(new Error('AudioContext unavailable'))
@@ -753,6 +854,7 @@ export function installBrowserDsp(
     try {
       state.graph = createMediaDsp(context, el, loadStretch, fx, liveBypass, report, sources.get(el))
       sources.set(el, state.graph.source)
+      if (recordTapActive) ensureRecordTapGraph()
     } catch {
       state.unsupported = true
     }
@@ -1137,6 +1239,9 @@ export function installBrowserDsp(
         document.querySelectorAll<HTMLMediaElement>('video, audio').forEach((media) => media.pause())
         for (const state of elements.values()) state.nativeAudio?.pause()
         break
+      case 'recordTap':
+        setRecordTap(command.active)
+        return
     }
     report()
   })

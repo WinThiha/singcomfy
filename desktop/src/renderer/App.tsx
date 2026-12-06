@@ -15,12 +15,15 @@ import { Icon } from './components/Icons'
 import { LibraryView } from './components/LibraryView'
 import { NavRail } from './components/NavRail'
 import { QueueView } from './components/QueueView'
+import { RecorderDockPanel } from './components/RecorderDockPanel'
+import { RecorderReviewModal } from './components/RecorderReviewModal'
 import { SettingsView } from './components/SettingsView'
 import { SingStageHost } from './components/SingStageHost'
 import { SongbookView } from './components/SongbookView'
 import { fmtSemis, SoundStudioDock } from './components/SoundStudioDock'
 import { TopChrome } from './components/TopChrome'
 import { UpdateBanner } from './components/UpdateBanner'
+import type { RecordedTake } from './recorder/recorderEngine'
 
 const INITIAL_STATE: AppStateSnapshot = {
   fx: { ...DEFAULT_FX, eqGains: [...DEFAULT_FX.eqGains] },
@@ -75,6 +78,8 @@ export function App(): React.ReactElement {
   const [localDuration, setLocalDuration] = useState(0)
   const [localLoop, setLocalLoop] = useState<AbLoop>({ a: null, b: null })
   const [localDspMode, setLocalDspMode] = useState<LocalDspMode>('idle')
+  const [isRecording, setIsRecording] = useState(false)
+  const [recordedTake, setRecordedTake] = useState<RecordedTake | null>(null)
   const [statusToast, setStatusToast] = useState<{
     message: string
     tone?: 'info' | 'warning' | 'error'
@@ -565,7 +570,7 @@ export function App(): React.ReactElement {
         <main className="main-pane" aria-label={`${activeTab} view`}>
           {activeTab === 'sing' ? (
             <SingStageHost
-              visible={activeTab === 'sing'}
+              visible={activeTab === 'sing' && !recordedTake}
               browser={appState.browser}
               onNavigate={(url) => {
                 pauseLocalPlayback()
@@ -700,9 +705,56 @@ export function App(): React.ReactElement {
             onSetLoopA={handleSetLoopA}
             onSetLoopB={handleSetLoopB}
             onClearLoop={handleClearLoop}
+            isRecording={isRecording}
+            recorderPanel={
+              <RecorderDockPanel
+                visible={dockTab === 'record'}
+                activeTargetKind={appState.activeTarget.kind}
+                songTitle={
+                  appState.activeTarget.kind === 'local'
+                    ? activeLocalTrack?.title || directStreamTitle || 'Local Track'
+                    : appState.browser.title || 'Sing Browser'
+                }
+                localVideoEl={mediaElRef.current}
+                localEngine={localEngineRef.current}
+                isSourcePlaying={
+                  appState.activeTarget.kind === 'local' ? localPlaying : appState.browser.playing
+                }
+                onStartPlayback={() => {
+                  if (appState.activeTarget.kind === 'local') {
+                    void localEngineRef.current?.play().catch(() => {})
+                  } else if (!appState.browser.playing) {
+                    void window.singcomfy.browser.togglePlay()
+                  }
+                }}
+                onPausePlayback={() => {
+                  if (appState.activeTarget.kind === 'local') {
+                    pauseLocalPlayback()
+                  } else {
+                    void window.singcomfy.browser.pauseAll()
+                  }
+                }}
+                onRecordingStateChange={setIsRecording}
+                onTakeCompleted={(take) => setRecordedTake(take)}
+                onToast={showInlineToast}
+              />
+            }
           />
         ) : null}
       </div>
+
+      {recordedTake ? (
+        <RecorderReviewModal
+          take={recordedTake}
+          onClose={() => {
+            if (recordedTake.previewVideoUrl) {
+              URL.revokeObjectURL(recordedTake.previewVideoUrl)
+            }
+            setRecordedTake(null)
+          }}
+          onToast={showInlineToast}
+        />
+      ) : null}
 
       {!dockOpen ? (
         <div className="bottom-dock-bar">
