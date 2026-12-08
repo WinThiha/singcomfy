@@ -3,22 +3,22 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="dark">
 <title>SingComfy: Karaoke Player &amp; Key Changer (Android, PC)</title>
-<meta name="description" content="Sing any song in your key on Android, Windows &amp; Linux. Built-in karaoke browser, local media player, real-time pitch &amp; tempo, vocal remover, and 10-band EQ.">
+<meta name="description" content="Sing any song in your key on Android, Windows &amp; Linux. Built-in karaoke browser, local media player, real-time pitch &amp; tempo, vocal remover, 10-band EQ, and 9:16 Recorder Mode.">
 <link rel="canonical" href="https://winthiha.github.io/singcomfy/">
 <meta name="robots" content="index, follow">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="SingComfy">
 <meta property="og:title" content="SingComfy: Karaoke Player &amp; Key Changer (Android, PC)">
-<meta property="og:description" content="Sing any song in your key on Android, Windows &amp; Linux. Built-in karaoke browser, local media player, real-time pitch &amp; tempo, vocal remover, and 10-band EQ.">
+<meta property="og:description" content="Sing any song in your key on Android, Windows &amp; Linux. Built-in karaoke browser, local media player, real-time pitch &amp; tempo, vocal remover, 10-band EQ, and 9:16 Recorder Mode.">
 <meta property="og:url" content="https://winthiha.github.io/singcomfy/">
 <meta property="og:image" content="https://winthiha.github.io/singcomfy/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="SingComfy: Karaoke Player &amp; Key Changer (Android, PC)">
-<meta name="twitter:description" content="Sing any song in your key on Android, Windows &amp; Linux. Built-in karaoke browser, local media player, real-time pitch &amp; tempo, vocal remover, and 10-band EQ.">
+<meta name="twitter:description" content="Sing any song in your key on Android, Windows &amp; Linux. Built-in karaoke browser, local media player, real-time pitch &amp; tempo, vocal remover, 10-band EQ, and 9:16 Recorder Mode.">
 <meta name="twitter:image" content="https://winthiha.github.io/singcomfy/og.png">
 <script type="application/ld+json">
 {
@@ -35,7 +35,7 @@
  "@type": "SoftwareApplication",
  "name": "SingComfy",
  "alternateName": "SingComfy Karaoke Player & Key Changer",
- "description": "Sing any song in your key on Android, Windows & Linux. Built-in karaoke browser, local media player, real-time pitch & tempo, vocal remover, and 10-band EQ.",
+ "description": "Sing any song in your key on Android, Windows & Linux. Built-in karaoke browser, local media player, real-time pitch & tempo, vocal remover, 10-band EQ, and 9:16 Recorder Mode.",
  "operatingSystem": "Android 10+, Windows 10/11, Linux",
  "applicationCategory": "MultimediaApplication",
  "applicationSubCategory": "Karaoke",
@@ -44,9 +44,11 @@
  "image": "https://winthiha.github.io/singcomfy/icon-192.png",
  "downloadUrl": "https://github.com/WinThiha/singcomfy/releases/latest/download/SingComfy.apk",
  "screenshot": [
-  "https://winthiha.github.io/singcomfy/screenshots/home.png",
-  "https://winthiha.github.io/singcomfy/screenshots/live.png",
-  "https://winthiha.github.io/singcomfy/screenshots/panel.png"
+  "https://winthiha.github.io/singcomfy/screenshots/android-sing.png",
+  "https://winthiha.github.io/singcomfy/screenshots/android-recorder.png",
+  "https://winthiha.github.io/singcomfy/screenshots/android-live.png",
+  "https://winthiha.github.io/singcomfy/screenshots/desktop-studio.png",
+  "https://winthiha.github.io/singcomfy/screenshots/desktop-recorder.png"
  ],
  "license": "https://www.gnu.org/licenses/gpl-3.0.html",
  "offers": {
@@ -68,50 +70,50 @@
  "mainEntity": [
   {
    "@type": "Question",
-   "name": "How do I change the key of a YouTube song on Android, Windows, or Linux?",
+   "name": "Does SingComfy work with YouTube and Bluetooth karaoke speakers?",
    "acceptedAnswer": {
     "@type": "Answer",
-    "text": "On Windows or Linux, open SingComfy Desktop, play any YouTube or music page in the built-in Sing Browser, and adjust the key in Sound Studio or with keyboard shortcuts ([ and ]). On Android, use the built-in Sing browser directly or start Live FX over the YouTube app and adjust the key from the floating bubble."
+    "text": "Yes. In the built-in Sing browser and local Library on Android, Windows, and Linux, audio routes straight to your Bluetooth speaker with zero extra setup. On Android Live FX over the external YouTube app, turn on \"SingComfy audio output\" in Settings → Accessibility so the original sound is muted and only the shifted audio plays."
    }
   },
   {
    "@type": "Question",
-   "name": "Does SingComfy work on Windows and Linux PCs?",
+   "name": "Why does Android warn about \"unknown apps\", Play Protect, or \"Restricted setting\"?",
    "acceptedAnswer": {
     "@type": "Answer",
-    "text": "Yes. SingComfy Desktop is available for Windows 10/11 (installer and portable zip) and Linux (.deb, .rpm, and AppImage) with Signalsmith Stretch real-time pitch shifting, vocal removal, 10-band EQ, local library playback, Songbook key memory, and audio output device selection."
+    "text": "Because SingComfy is distributed directly as an open-source APK from GitHub Releases rather than the Play Store. Allow your browser to install unknown apps, tap \"More details → Install anyway\" if Play Protect prompts, and if Accessibility shows \"Restricted setting\", open Settings → Apps → SingComfy → ⋮ → Allow restricted settings."
    }
   },
   {
    "@type": "Question",
-   "name": "Can I remove the vocals from a YouTube song?",
+   "name": "Does Android Live FX need root, and why can't it capture some apps?",
    "acceptedAnswer": {
     "@type": "Answer",
-    "text": "Yes. SingComfy's vocal remover reduces the lead vocal on most studio recordings across Android, Windows, and Linux so you can sing over the music."
+    "text": "No root is needed—Live FX uses Android 10+'s standard playback capture API. Apps that opt out or use DRM (such as Netflix) block external audio capture; for YouTube, SoundCloud, or local files, the built-in Sing browser and Library work everywhere without capture restrictions."
    }
   },
   {
    "@type": "Question",
-   "name": "Does SingComfy need root on Android?",
+   "name": "Are my microphone, camera, and 9:16 recordings uploaded anywhere?",
    "acceptedAnswer": {
     "@type": "Answer",
-    "text": "No. The built-in Sing browser and local Library need no special permissions, and Live FX uses Android's standard playback capture feature on Android 10 or newer."
+    "text": "No. Recorder Mode processes your mic, optional camera, visualizers, and backing track strictly locally on your device and exports directly to your storage. Nothing is uploaded unless you share the exported file yourself."
    }
   },
   {
    "@type": "Question",
-   "name": "Does it work with a Bluetooth karaoke speaker?",
+   "name": "What should I know before installing on Windows or Linux?",
    "acceptedAnswer": {
     "@type": "Answer",
-    "text": "Yes. On Windows, Linux, and Android's Sing browser or Library, audio routes straight to your Bluetooth speaker. When using Live FX over external Android apps, turn on \"SingComfy audio output\" in Settings → Accessibility so only the processed sound plays through your speaker."
+    "text": "Windows builds are open-source and unsigned, so if SmartScreen warns you, choose \"More info → Run anyway\". On Ubuntu 24.04+, pick the .deb package for out-of-the-box Chromium sandbox support. Both Android and Desktop can check GitHub Releases for updates automatically."
    }
   },
   {
    "@type": "Question",
-   "name": "Is SingComfy free?",
+   "name": "Is SingComfy free and open source?",
    "acceptedAnswer": {
     "@type": "Answer",
-    "text": "Yes. SingComfy is free and open source (GPL-3.0) on Android, Windows, and Linux, with no ads and no tracking."
+    "text": "Yes. SingComfy is completely free and open source under GPL-3.0 on Android, Windows, and Linux, with no ads, no account required, and zero tracking inside the apps."
    }
   }
  ]
@@ -121,208 +123,2473 @@
 <link rel="icon" type="image/png" sizes="48x48" href="icon-48.png">
 <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script defer src="https://cdn.jsdelivr.net/npm/gsap@3.12.7/dist/gsap.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/gsap@3.12.7/dist/ScrollTrigger.min.js"></script>
 <style>
   :root {
     color-scheme: dark;
-    --bg: #0e0b16; --surface: #1a1526; --surface2: #241d35; --text: #f2eef8; --muted: #b7aecb;
-    --pink: #ff3d8b; --violet: #8b5cf6; --gold: #ffd23f; --border: #3a3050;
-    --link: #ff71aa; --control-border: #857398;
+    --bg: #080511;
+    --surface: #130d24;
+    --surface2: #1d1435;
+    --text: #f7f3ff;
+    --muted: #b5a9ce;
+    --border: rgba(173, 144, 240, 0.18);
+    --pink: #ff3d8b;
+    --pink-bright: #ff66a8;
+    --violet: #8b5cf6;
+    --lavender: #d8b4fe;
+    --gold: #ffd23f;
+    --amber: #ff9f43;
+    --cyan: #2ef2ff;
+    --font-display: "Outfit", system-ui, -apple-system, sans-serif;
+    --font-body: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   }
-  :root[data-theme="light"] {
-    color-scheme: light;
-    --bg: #faf7fd; --surface: #ffffff; --surface2: #f1ebf8; --text: #1b1426; --muted: #5d5470; --border: #e2d8ee;
-    --link: #a71656; --control-border: #857398;
+
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.55 var(--font-body);
+    overflow-x: clip;
+    -webkit-font-smoothing: antialiased;
+    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32' fill='none'%3E%3Cg transform='rotate(-40 14 14)'%3E%3Crect x='11.5' y='14' width='5' height='14' rx='2.5' fill='%231d1435' stroke='%23ff66a8' stroke-width='1.7'/%3E%3Cline x1='13.2' y1='18' x2='14.8' y2='18' stroke='%23ffd23f' stroke-width='1.6' stroke-linecap='round'/%3E%3Ccircle cx='14' cy='9.5' r='5.2' fill='%23f7f3ff' stroke='%23ff3d8b' stroke-width='1.8'/%3E%3Cline x1='9' y1='9.5' x2='19' y2='9.5' stroke='%238b5cf6' stroke-width='1.5'/%3E%3C/g%3E%3C/svg%3E") 7 7, auto;
   }
-  @media (prefers-color-scheme: light) {
-    :root:not([data-theme="dark"]) {
-      color-scheme: light;
-      --bg: #faf7fd; --surface: #ffffff; --surface2: #f1ebf8; --text: #1b1426; --muted: #5d5470; --border: #e2d8ee;
-      --link: #a71656; --control-border: #857398;
+  a, button, summary, [role="button"] { cursor: pointer; }
+  a { color: var(--pink-bright); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  :focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+  button { font-family: inherit; }
+  [id] { scroll-margin-top: 72px; }
+
+  /* ---------- Sticky Navbar + Scroll Progress Line ---------- */
+  .nav {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    background: rgba(8, 5, 17, 0.92);
+    border-bottom: 1px solid rgba(216, 180, 254, 0.1);
+  }
+  .scroll-progress {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: -1px;
+    height: 2px;
+    background: linear-gradient(90deg, var(--pink), var(--gold), var(--cyan));
+    transform-origin: left center;
+    transform: scaleX(0);
+    pointer-events: none;
+  }
+  .nav-inner {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 12px 20px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+  }
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-family: var(--font-display);
+    font-weight: 900;
+    font-size: 1.2rem;
+    letter-spacing: -0.02em;
+    color: var(--text);
+    text-decoration: none;
+  }
+  .brand:hover { text-decoration: none; }
+  .brand img {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    box-shadow: 0 0 18px rgba(255, 61, 139, 0.45);
+  }
+  .brand span { color: var(--pink); }
+  .nav-links {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .nav-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 13px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    font-size: 0.88rem;
+    font-weight: 600;
+    transition: color .2s, background .2s, border-color .2s, transform .2s;
+  }
+  .nav-pill:hover {
+    color: var(--text);
+    background: rgba(255, 255, 255, 0.06);
+    text-decoration: none;
+  }
+  .nav-pill.accent {
+    background: rgba(255, 61, 139, 0.16);
+    border-color: rgba(255, 61, 139, 0.45);
+    color: #fff;
+  }
+  .nav-pill.accent:hover {
+    background: var(--pink);
+    color: #13081c;
+    transform: translateY(-1px);
+  }
+
+  /* ---------- Continuous Blended Stage Canvas ---------- */
+  .page-flow {
+    position: relative;
+    overflow-x: clip;
+    background: linear-gradient(180deg, #0b0618 0%, #0d071d 32%, #110a22 58%, #0a0616 82%, #080511 100%);
+  }
+  .ambient-canvas {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+    z-index: 0;
+  }
+  /* Seamless overlapping atmospheric washes (zero blur filter, pure smooth radial gradients) */
+  .wash {
+    position: absolute;
+    border-radius: 50%;
+    pointer-events: none;
+  }
+  .wash-hero-a {
+    top: -120px; left: -12%;
+    width: 68vw; height: 680px;
+    background: radial-gradient(ellipse at center, rgba(255, 61, 139, 0.17) 0%, rgba(139, 92, 246, 0.08) 45%, transparent 72%);
+  }
+  .wash-hero-b {
+    top: 40px; right: -10%;
+    width: 66vw; height: 740px;
+    background: radial-gradient(ellipse at center, rgba(139, 92, 246, 0.22) 0%, rgba(255, 61, 139, 0.08) 46%, transparent 72%);
+  }
+  .wash-android-a {
+    top: 19%; left: -14%;
+    width: 70vw; height: 820px;
+    background: radial-gradient(ellipse at center, rgba(46, 242, 255, 0.13) 0%, rgba(192, 72, 255, 0.09) 46%, transparent 72%);
+  }
+  .wash-android-b {
+    top: 24%; right: -12%;
+    width: 72vw; height: 860px;
+    background: radial-gradient(ellipse at center, rgba(255, 46, 136, 0.17) 0%, rgba(139, 92, 246, 0.09) 48%, transparent 72%);
+  }
+  .wash-desktop-a {
+    top: 45%; left: -10%;
+    width: 74vw; height: 860px;
+    background: radial-gradient(ellipse at center, rgba(255, 184, 77, 0.13) 0%, rgba(167, 139, 250, 0.08) 48%, transparent 72%);
+  }
+  .wash-desktop-b {
+    top: 50%; right: -12%;
+    width: 68vw; height: 820px;
+    background: radial-gradient(ellipse at center, rgba(139, 92, 246, 0.17) 0%, rgba(255, 184, 77, 0.06) 50%, transparent 72%);
+  }
+  .wash-lower {
+    top: 72%; left: 10%;
+    width: 80vw; height: 920px;
+    background: radial-gradient(ellipse at center, rgba(139, 92, 246, 0.13) 0%, rgba(255, 61, 139, 0.07) 45%, transparent 72%);
+  }
+  .wash-encore {
+    bottom: -160px; left: 12%;
+    width: 76vw; height: 620px;
+    background: radial-gradient(ellipse at center, rgba(255, 61, 139, 0.16) 0%, rgba(255, 210, 63, 0.07) 45%, transparent 72%);
+  }
+
+  /* Overhead stage spotlight rig at the top of the flow */
+  .top-lights {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 920px;
+    pointer-events: none;
+    overflow: hidden;
+  }
+  .top-lights::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, transparent 48%, rgba(11, 6, 24, 0.96) 100%);
+  }
+  .beam {
+    position: absolute;
+    top: -10%;
+    width: 44%;
+    height: 112%;
+    transform-origin: top center;
+    opacity: 0.42;
+  }
+  .beam-lamp {
+    position: absolute;
+    top: -4px;
+    width: 150px;
+    height: 36px;
+    border-radius: 0 0 999px 999px;
+    opacity: 0.88;
+  }
+  .top-lights .beam-1 {
+    left: 2%;
+    transform: rotate(-11deg);
+    background: conic-gradient(from 160deg at 50% 0%, transparent 0deg, rgba(255, 61, 139, 0.08) 9deg, rgba(255, 61, 139, 0.42) 20deg, rgba(255, 61, 139, 0.08) 31deg, transparent 40deg);
+  }
+  .top-lights .beam-2 {
+    left: 50%;
+    width: 56%;
+    transform: translateX(-50%);
+    background: conic-gradient(from 156deg at 50% 0%, transparent 0deg, rgba(139, 92, 246, 0.08) 10deg, rgba(139, 92, 246, 0.42) 22deg, rgba(255, 61, 139, 0.22) 31deg, rgba(255, 61, 139, 0.06) 39deg, transparent 48deg);
+  }
+  .top-lights .beam-3 {
+    right: -2%;
+    transform: rotate(11deg);
+    background: conic-gradient(from 160deg at 50% 0%, transparent 0deg, rgba(255, 210, 63, 0.07) 9deg, rgba(255, 210, 63, 0.3) 20deg, rgba(255, 210, 63, 0.07) 31deg, transparent 40deg);
+  }
+  .top-lights .beam-lamp.l1 { left: 20%; background: radial-gradient(ellipse at 50% 0%, rgba(255,61,139,.85) 0%, rgba(255,61,139,.25) 45%, transparent 72%); }
+  .top-lights .beam-lamp.l2 { left: calc(50% - 75px); background: radial-gradient(ellipse at 50% 0%, rgba(139,92,246,.85) 0%, rgba(139,92,246,.28) 45%, transparent 72%); }
+  .top-lights .beam-lamp.l3 { right: 16%; background: radial-gradient(ellipse at 50% 0%, rgba(255,210,63,.75) 0%, rgba(255,210,63,.22) 45%, transparent 72%); }
+
+  /* Subtle floating bokeh across desktop zone (driven by scroll parallax) */
+  .bokeh {
+    position: absolute;
+    border-radius: 50%;
+    pointer-events: none;
+    opacity: 0.48;
+  }
+  .bokeh.b1 { width: 22px; height: 22px; left: 8%; top: 47%; background: radial-gradient(circle, rgba(255, 210, 63, 0.9) 0%, transparent 72%); }
+  .bokeh.b2 { width: 30px; height: 30px; left: 49%; top: 44%; background: radial-gradient(circle, rgba(216, 180, 254, 0.85) 0%, transparent 72%); }
+  .bokeh.b3 { width: 18px; height: 18px; right: 12%; top: 50%; background: radial-gradient(circle, rgba(255, 159, 67, 0.9) 0%, transparent 72%); }
+  .bokeh.b4 { width: 26px; height: 26px; right: 32%; top: 60%; background: radial-gradient(circle, rgba(255, 61, 139, 0.85) 0%, transparent 72%); }
+
+  /* Pause off-screen CSS micro-animations */
+  .anim-scope:not(.in-view),
+  .anim-scope:not(.in-view) * {
+    animation-play-state: paused !important;
+  }
+
+  /* ---------- Shared Container & Buttons ---------- */
+  .flow-band {
+    position: relative;
+    z-index: 2;
+  }
+  .wrap {
+    max-width: 1120px;
+    margin: 0 auto;
+    padding: 0 20px;
+    position: relative;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 9px;
+    padding: 13px 24px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    font-family: var(--font-display);
+    font-weight: 800;
+    font-size: 0.98rem;
+    letter-spacing: 0.01em;
+    text-decoration: none;
+    transition: transform .22s cubic-bezier(.22,1,.36,1), box-shadow .22s, background .22s, border-color .22s;
+  }
+  .btn:hover { text-decoration: none; transform: translateY(-2px); }
+  .btn:active { transform: translateY(0) scale(.98); }
+
+  .btn-pink {
+    background: linear-gradient(135deg, #ff3d8b, #ff66a8);
+    color: #15071f;
+    box-shadow: 0 8px 28px rgba(255, 61, 139, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  }
+  .btn-pink:hover { box-shadow: 0 12px 34px rgba(255, 61, 139, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.45); }
+
+  .btn-chill {
+    background: linear-gradient(135deg, #ffb84d, #ffd23f);
+    color: #180c24;
+    box-shadow: 0 8px 28px rgba(255, 184, 77, 0.34), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  }
+  .btn-chill:hover { box-shadow: 0 12px 34px rgba(255, 210, 63, 0.5); }
+
+  .btn-pop {
+    background: linear-gradient(135deg, #ff2e88 0%, #c048ff 55%, #2ef2ff 100%);
+    color: #0b0514;
+    box-shadow: 0 8px 28px rgba(255, 46, 136, 0.44);
+  }
+  .btn-pop:hover { box-shadow: 0 12px 36px rgba(46, 242, 255, 0.44); }
+
+  .btn-glass {
+    background: rgba(24, 17, 44, 0.84);
+    border-color: rgba(216, 180, 254, 0.28);
+    color: var(--text);
+  }
+  .btn-glass:hover {
+    background: rgba(38, 28, 66, 0.94);
+    border-color: rgba(255, 255, 255, 0.45);
+  }
+  .btn-sm {
+    padding: 10px 18px;
+    font-size: 0.9rem;
+  }
+
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 9px;
+    border-radius: 999px;
+    font-size: 0.78rem;
+    font-weight: 800;
+    background: rgba(14, 8, 28, 0.45);
+    color: inherit;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+  }
+
+  /* ---------- Hero Desktop Split Download Popover ---------- */
+  .dl-split {
+    position: relative;
+    display: inline-flex;
+    align-items: stretch;
+  }
+  .dl-split-main {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+    padding-right: 16px;
+  }
+  .dl-split-caret {
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+    padding: 0 15px 0 12px;
+    border-left: 1px solid rgba(24, 12, 36, 0.22);
+    font-size: 0.85rem;
+  }
+  .dl-popover {
+    position: absolute;
+    top: calc(100% + 10px);
+    left: 0;
+    z-index: 60;
+    min-width: 268px;
+    padding: 10px;
+    border-radius: 18px;
+    background: rgba(17, 11, 33, 0.98);
+    border: 1px solid rgba(255, 210, 63, 0.32);
+    box-shadow: 0 20px 44px rgba(0, 0, 0, 0.72);
+    display: none;
+  }
+  .dl-split.open .dl-popover { display: block; }
+  .dl-pop-label {
+    font-size: 0.7rem;
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--gold);
+    padding: 6px 10px 4px;
+  }
+  .dl-pop-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 8px 10px;
+    border-radius: 10px;
+    color: var(--text);
+    font-size: 0.88rem;
+    font-weight: 600;
+    text-decoration: none;
+    transition: background .15s;
+  }
+  .dl-pop-item:hover {
+    background: rgba(255, 255, 255, 0.08);
+    text-decoration: none;
+  }
+  .dl-pop-item small {
+    color: var(--muted);
+    font-size: 0.76rem;
+    font-weight: 700;
+  }
+  .dl-pop-foot {
+    margin-top: 6px;
+    padding: 8px 10px 4px;
+    border-top: 1px solid rgba(255, 255, 255, 0.09);
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 0.8rem;
+  }
+  .dl-pop-foot a { color: var(--lavender); font-weight: 600; }
+
+  /* ---------- HERO ---------- */
+  .hero {
+    padding: 52px 0 76px;
+    z-index: 6;
+  }
+  .hero-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.18fr) minmax(260px, 0.82fr);
+    align-items: center;
+    gap: 28px;
+  }
+  .kicker {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 14px;
+    border-radius: 999px;
+    font-size: 0.76rem;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--lavender);
+    background: rgba(139, 92, 246, 0.14);
+    border: 1px solid rgba(216, 180, 254, 0.25);
+    margin-bottom: 18px;
+  }
+  .kicker .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--pink);
+    box-shadow: 0 0 12px var(--pink);
+    animation: dotBlink 2s ease-in-out infinite;
+  }
+  @keyframes dotBlink {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.45; transform: scale(0.8); }
+  }
+
+  .hero-title {
+    font-family: var(--font-display);
+    font-weight: 900;
+    font-size: clamp(2.8rem, 7vw, 5.2rem);
+    line-height: 0.94;
+    letter-spacing: -0.035em;
+    margin: 0 0 16px;
+    text-transform: uppercase;
+  }
+  .hero-title .neon-grad {
+    display: block;
+    background: linear-gradient(95deg, #ff3d8b 0%, #ff85c0 42%, #ffd23f 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  .hero-splash {
+    font-family: var(--font-display);
+    font-size: clamp(1.15rem, 2.5vw, 1.48rem);
+    font-weight: 700;
+    color: var(--muted);
+    margin: 0 0 24px;
+    max-width: 500px;
+    line-height: 1.3;
+  }
+  .hero-splash strong { color: var(--text); }
+
+  /* Interactive Mini Key-Shifter Toy in Hero */
+  .key-toy {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px;
+    border-radius: 18px;
+    background: rgba(19, 13, 36, 0.92);
+    border: 1px solid rgba(255, 61, 139, 0.3);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35), 0 0 20px rgba(255, 61, 139, 0.12);
+    margin-bottom: 24px;
+  }
+  .key-toy-label {
+    font-size: 0.72rem;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    color: var(--muted);
+    padding-left: 4px;
+  }
+  .key-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.06);
+    color: #fff;
+    font-weight: 900;
+    font-size: 1.05rem;
+    line-height: 1;
+    display: grid;
+    place-items: center;
+    transition: background .15s, transform .15s, border-color .15s;
+  }
+  .key-btn:hover { background: var(--pink); color: #160620; border-color: var(--pink); transform: scale(1.06); }
+  .key-readout {
+    min-width: 78px;
+    text-align: center;
+    font-family: var(--font-display);
+    font-weight: 900;
+    font-size: 1.05rem;
+    color: var(--gold);
+    text-shadow: 0 0 14px rgba(255, 210, 63, 0.45);
+  }
+  .mini-eq {
+    display: flex;
+    align-items: flex-end;
+    gap: 3px;
+    height: 22px;
+    padding: 0 4px;
+  }
+  .mini-eq i {
+    display: block;
+    width: 3px;
+    border-radius: 3px;
+    background: linear-gradient(180deg, var(--gold), var(--pink));
+    animation: eqDance 1.1s ease-in-out infinite;
+  }
+  .mini-eq i:nth-child(1) { height: 9px; animation-delay: 0s; }
+  .mini-eq i:nth-child(2) { height: 18px; animation-delay: .18s; }
+  .mini-eq i:nth-child(3) { height: 13px; animation-delay: .35s; }
+  .mini-eq i:nth-child(4) { height: 21px; animation-delay: .52s; }
+  .mini-eq i:nth-child(5) { height: 11px; animation-delay: .28s; }
+  .hero.is-singing .mini-eq i { animation-duration: 0.55s; }
+  @keyframes eqDance {
+    0%, 100% { transform: scaleY(0.35); }
+    50% { transform: scaleY(1); }
+  }
+
+  .hero-ctas {
+    display: flex;
+    gap: 12px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .hero-foot {
+    margin-top: 16px;
+    font-size: 0.84rem;
+    color: var(--muted);
+    display: flex;
+    gap: 14px;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .hero-foot a {
+    color: var(--lavender);
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .hero-foot a:hover { color: var(--gold); }
+
+  /* ---------- Hero Mascot Stage (Interactive Mic Cursor + 3-Pose Switcher) ---------- */
+  .mascot-stage {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+    min-height: 440px;
+    user-select: none;
+    --stage-glow-a: rgba(255, 61, 139, 0.3);
+    --stage-glow-b: rgba(139, 92, 246, 0.18);
+  }
+  .mascot-stage[data-pose="lounge"] {
+    --stage-glow-a: rgba(255, 184, 77, 0.3);
+    --stage-glow-b: rgba(167, 139, 250, 0.2);
+  }
+  .mascot-stage[data-pose="phone"] {
+    --stage-glow-a: rgba(46, 242, 255, 0.28);
+    --stage-glow-b: rgba(255, 46, 136, 0.24);
+  }
+  .mascot-stage::before {
+    content: "";
+    position: absolute;
+    inset: 2% 6% 8%;
+    background: radial-gradient(ellipse 58% 54% at 50% 48%, var(--stage-glow-a) 0%, var(--stage-glow-b) 48%, transparent 74%);
+    pointer-events: none;
+    z-index: 0;
+    transition: opacity .28s ease;
+    opacity: 0.85;
+  }
+  .mascot-stage.is-singing::before { opacity: 1; }
+  .stage-flash {
+    position: absolute;
+    inset: 8% 12% 12%;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(255, 255, 255, 0.45) 0%, var(--stage-glow-a) 38%, transparent 72%);
+    opacity: 0;
+    pointer-events: none;
+    z-index: 5;
+  }
+  .stage-floor {
+    position: absolute;
+    bottom: 6px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 84%;
+    height: 54px;
+    border-radius: 50%;
+    background: radial-gradient(ellipse at center, var(--stage-glow-a) 0%, var(--stage-glow-b) 48%, transparent 72%);
+    animation: floorPulse 3.6s ease-in-out infinite;
+  }
+  .mascot-stage.is-singing .stage-floor { animation-duration: 1.6s; }
+  @keyframes floorPulse {
+    0%, 100% { opacity: 0.68; }
+    50% { opacity: 1; }
+  }
+  .mascot-wrap {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32' fill='none'%3E%3Cpath d='M16 3 A8 8 0 0 1 24 10' stroke='%23ffd23f' stroke-width='1.8' stroke-linecap='round'/%3E%3Cpath d='M19 1.2 A11 11 0 0 1 28 9.5' stroke='%23ff3d8b' stroke-width='1.6' stroke-linecap='round'/%3E%3Cg transform='rotate(-40 14 14)'%3E%3Crect x='11.5' y='14' width='5' height='14' rx='2.5' fill='%231d1435' stroke='%23ffd23f' stroke-width='1.7'/%3E%3Cline x1='13.2' y1='18' x2='14.8' y2='18' stroke='%23ff3d8b' stroke-width='1.6' stroke-linecap='round'/%3E%3Ccircle cx='14' cy='9.5' r='5.2' fill='%23ffffff' stroke='%23ffd23f' stroke-width='1.9'/%3E%3Cline x1='9' y1='9.5' x2='19' y2='9.5' stroke='%23ff3d8b' stroke-width='1.5'/%3E%3C/g%3E%3C/svg%3E") 7 7, pointer;
+    z-index: 2;
+  }
+  .mascot-img {
+    display: block;
+    height: auto;
+    pointer-events: none;
+  }
+  /* Articulated Hero Mascot Stage (3 switchable poses + live eye/head tracking + blink + singing swap) */
+  .hero-puppet {
+    --rig-ratio: 499 / 820;
+    --neck-x: 53.7%;
+    --neck-y: 21.2%;
+    position: relative;
+    width: min(326px, 74vw);
+    height: min(462px, 95vw);
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    transform-origin: 50% 96%;
+  }
+  .hero-click-stage {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    transform-origin: 50% 96%;
+    pointer-events: none;
+  }
+  .hero-pose {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+  .hero-pose.active {
+    opacity: 1;
+    visibility: visible;
+  }
+  .hero-art-box {
+    position: relative;
+    height: 100%;
+    aspect-ratio: var(--rig-ratio);
+    max-width: 100%;
+  }
+  .hero-body-track,
+  .hero-head-track,
+  .hero-head-react,
+  .hero-head-groove,
+  .hero-body-groove {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .hero-body-track { transform-origin: 50% 94%; }
+  .hero-body-groove {
+    transform-origin: 50% 96%;
+    animation: heroGroove 4.2s ease-in-out infinite;
+  }
+  .mascot-stage.is-singing .hero-body-groove { animation-duration: 2.3s; }
+  .hero-head-track { transform-origin: var(--neck-x) var(--neck-y); }
+  .hero-head-react { transform-origin: var(--neck-x) var(--neck-y); }
+  .hero-head-groove {
+    transform-origin: var(--neck-x) var(--neck-y);
+    animation: heroHeadBob 2.6s ease-in-out infinite;
+  }
+  .mascot-stage.is-singing .hero-head-groove { animation-duration: 1.5s; }
+  .hero-art-box .mascot-img {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+  .hero-head-sing {
+    opacity: 0;
+    transition: opacity .12s ease;
+  }
+  .mascot-stage.is-singing .hero-head-sing { opacity: 1; }
+  .hero-eyes-svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    overflow: visible;
+  }
+  .hero-lid {
+    transform-box: fill-box;
+    transform-origin: 50% 0%;
+    transform: scaleY(0);
+    transition: transform .07s ease-in;
+  }
+  .hero-lid.closed { transform: scaleY(1); }
+  .hero-pose-img {
+    max-height: 92%;
+    max-width: 100%;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+    transform-origin: 50% 94%;
+    animation: heroGroove 4.6s ease-in-out infinite;
+  }
+  .hero-pose[data-pose-view="lounge"] .hero-pose-img { max-height: 92%; }
+  .mascot-stage.is-singing .hero-pose-img { animation-duration: 2.4s; }
+
+  @keyframes heroGroove {
+    0%, 100% { transform: translate3d(0, 0, 0) rotate(-1deg); }
+    25% { transform: translate3d(0, -7px, 0) rotate(0.9deg); }
+    50% { transform: translate3d(0, -2px, 0) rotate(1.3deg); }
+    75% { transform: translate3d(0, -9px, 0) rotate(-0.5deg); }
+  }
+  @keyframes heroHeadBob {
+    0%, 100% { transform: translate3d(0, 0, 0) rotate(-1.2deg); }
+    50% { transform: translate3d(0, -2.5px, 0) rotate(1.6deg); }
+  }
+  .mascot-wrap.popped .mascot-img {
+    animation: mascotClickPop .55s cubic-bezier(.22, 1.4, .36, 1) !important;
+  }
+  .mascot-wrap.popped .hero-click-stage {
+    animation: mascotClickPop .6s cubic-bezier(.22, 1.4, .36, 1);
+  }
+  .mascot-wrap.popped .hero-puppet .mascot-img {
+    animation: none !important;
+  }
+  @keyframes mascotClickPop {
+    0% { transform: scale(1); }
+    35% { transform: translate3d(0, -18px, 0) scale(1.06) rotate(-3deg); }
+    70% { transform: translate3d(0, 2px, 0) scale(0.97) rotate(2deg); }
+    100% { transform: scale(1); }
+  }
+
+  /* Animated Golden Soundwaves radiating from Hero Mascot mic */
+  .mic-waves {
+    position: absolute;
+    top: 10%;
+    left: 2%;
+    width: 110px;
+    height: 110px;
+    pointer-events: none;
+    overflow: visible;
+  }
+  .mic-waves path {
+    fill: none;
+    stroke: var(--gold);
+    stroke-width: 5;
+    stroke-linecap: round;
+    opacity: 0;
+    animation: waveEmit 2.2s ease-out infinite;
+  }
+  .mic-waves path:nth-child(2) { animation-delay: 0.45s; }
+  .mic-waves path:nth-child(3) { animation-delay: 0.9s; }
+  @keyframes waveEmit {
+    0% { opacity: 0; transform: translate(10px, 6px) scale(0.75); }
+    25% { opacity: 0.95; }
+    100% { opacity: 0; transform: translate(-12px, -8px) scale(1.16); }
+  }
+
+  .splash-chip {
+    position: absolute;
+    padding: 7px 14px;
+    border-radius: 999px;
+    font-family: var(--font-display);
+    font-weight: 900;
+    font-size: 0.82rem;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    box-shadow: 0 10px 22px rgba(0, 0, 0, 0.42);
+    pointer-events: none;
+    white-space: nowrap;
+  }
+  .chip-hero-key {
+    top: 12%;
+    right: -4%;
+    background: rgba(44, 14, 42, 0.9);
+    border: 1px solid rgba(255, 61, 139, 0.65);
+    color: #fff;
+    animation: floatTag 3.8s ease-in-out infinite;
+  }
+  .chip-hero-vocal {
+    bottom: 24%;
+    left: -6%;
+    background: rgba(36, 26, 16, 0.9);
+    border: 1px solid rgba(255, 210, 63, 0.55);
+    color: var(--gold);
+    animation: floatTag 4.4s ease-in-out 1.1s infinite;
+  }
+  @keyframes floatTag {
+    0%, 100% { transform: translate3d(0, 0, 0) rotate(-2deg); }
+    50% { transform: translate3d(0, -9px, 0) rotate(2deg); }
+  }
+
+  /* Floating click burst notes */
+  .burst-note {
+    position: absolute;
+    font-size: 1.35rem;
+    font-weight: 900;
+    pointer-events: none;
+    z-index: 10;
+    animation: burstUp 1.15s ease-out forwards;
+  }
+  @keyframes burstUp {
+    0% { opacity: 1; transform: translate(0, 0) scale(0.7) rotate(0deg); }
+    100% { opacity: 0; transform: translate(var(--tx), var(--ty)) scale(1.35) rotate(var(--rot)); }
+  }
+
+  /* ---------- Shared Flow Typography ---------- */
+  .stage-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 18px;
+    margin-bottom: 36px;
+  }
+  .stage-eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.78rem;
+    font-weight: 800;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    margin-bottom: 8px;
+  }
+  .stage-android .stage-eyebrow { color: var(--cyan); }
+  .stage-desktop .stage-eyebrow { color: var(--gold); }
+  .features-section .stage-eyebrow { color: var(--pink-bright); }
+  .faq-section .stage-eyebrow { color: var(--lavender); }
+
+  .stage-title {
+    font-family: var(--font-display);
+    font-weight: 900;
+    font-size: clamp(2.1rem, 5.2vw, 3.6rem);
+    line-height: 0.98;
+    letter-spacing: -0.03em;
+    margin: 0;
+    text-transform: uppercase;
+  }
+  .chill-grad {
+    background: linear-gradient(95deg, #fff5dc 0%, #ffd23f 48%, #d8b4fe 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .pop-grad {
+    background: linear-gradient(95deg, #ff3d8b 0%, #ffd23f 50%, #2ef2ff 100%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+
+  .splash-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .splash-pill {
+    padding: 7px 14px;
+    border-radius: 999px;
+    font-size: 0.82rem;
+    font-weight: 700;
+  }
+  .stage-desktop .splash-pill {
+    background: rgba(34, 24, 24, 0.78);
+    border: 1px solid rgba(255, 210, 63, 0.25);
+    color: #ffeab3;
+  }
+  .stage-android .splash-pill {
+    background: rgba(16, 26, 42, 0.78);
+    border: 1px solid rgba(46, 242, 255, 0.34);
+    color: #c8fbff;
+    transform: rotate(var(--tilt, 0deg));
+    transition: transform .2s;
+  }
+  .stage-android .splash-pill:hover { transform: rotate(0deg) scale(1.06); }
+
+  /* ---------- ANDROID FLOW (PRIORITY) ---------- */
+  .stage-android { padding: 76px 0 88px; }
+  .android-stage-grid {
+    display: grid;
+    grid-template-columns: minmax(230px, 0.72fr) minmax(0, 1.35fr);
+    gap: 28px;
+    align-items: center;
+  }
+  .pop-mascot-col {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
+  .pop-mascot-col::before {
+    content: "";
+    position: absolute;
+    inset: 4% 6% 6%;
+    background: radial-gradient(ellipse 56% 52% at 50% 48%, rgba(255, 46, 136, 0.26) 0%, rgba(46, 242, 255, 0.15) 48%, transparent 74%);
+    pointer-events: none;
+    z-index: 0;
+  }
+  .mascot-pop-img {
+    width: min(295px, 72vw);
+    animation: popGroove 2.8s cubic-bezier(.45, .05, .55, .95) infinite;
+    transform-origin: bottom center;
+  }
+  @keyframes popGroove {
+    0%, 100% { transform: translate3d(0, 0, 0) rotate(-1.6deg); }
+    45% { transform: translate3d(0, -14px, 0) rotate(2.1deg); }
+    75% { transform: translate3d(0, -4px, 0) rotate(-0.8deg); }
+  }
+  .pop-aura {
+    position: absolute;
+    bottom: 2px;
+    width: 82%;
+    height: 44px;
+    border-radius: 50%;
+    background: radial-gradient(ellipse, rgba(46, 242, 255, 0.36), rgba(255, 46, 136, 0.26) 52%, transparent 74%);
+    animation: floorPulse 2.8s ease-in-out infinite;
+  }
+  .rec-pill {
+    position: absolute;
+    top: 6%;
+    right: 2%;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 12px;
+    border-radius: 999px;
+    background: rgba(15, 7, 28, 0.9);
+    border: 1px solid rgba(255, 46, 136, 0.7);
+    color: #fff;
+    font-family: var(--font-display);
+    font-weight: 900;
+    font-size: 0.74rem;
+    letter-spacing: 0.1em;
+    box-shadow: 0 0 20px rgba(255, 46, 136, 0.45);
+    animation: floatTag 2.6s ease-in-out infinite;
+  }
+  .rec-pill i {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #ff2e63;
+    box-shadow: 0 0 10px #ff2e63;
+    animation: dotBlink 1s steps(2, start) infinite;
+  }
+
+  /* Dynamic 3-Phone Stage Carousel */
+  .phones-stage {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .phones-rig {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    width: 100%;
+    padding: 16px 0 22px;
+    position: relative;
+  }
+  .phone-slot {
+    flex-shrink: 0;
+  }
+  .phone-card {
+    position: relative;
+    width: 185px;
+    flex-shrink: 0;
+    border-radius: 30px;
+    padding: 8px;
+    background: linear-gradient(155deg, rgba(48, 28, 80, 0.92), rgba(14, 8, 28, 0.98));
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    box-shadow: 0 20px 44px rgba(0, 0, 0, 0.6);
+    cursor: pointer;
+    transition: transform .36s cubic-bezier(.22,1,.36,1), border-color .3s, box-shadow .3s, opacity .3s;
+    opacity: 0.78;
+    transform: scale(0.9) rotate(var(--phone-rot, 0deg));
+  }
+  .phone-card:hover { opacity: 0.96; transform: scale(0.95) rotate(0deg); }
+  .phone-card.featured {
+    width: 215px;
+    z-index: 4;
+    opacity: 1;
+    transform: scale(1.03) translateY(-8px) rotate(0deg);
+    border-color: rgba(46, 242, 255, 0.65);
+    box-shadow:
+      0 24px 52px rgba(0, 0, 0, 0.72),
+      0 0 36px rgba(255, 46, 136, 0.34),
+      0 0 22px rgba(46, 242, 255, 0.24);
+  }
+  .phone-notch {
+    width: 48px;
+    height: 6px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.16);
+    margin: 2px auto 7px;
+  }
+  .phone-screen {
+    aspect-ratio: 9 / 19;
+    border-radius: 22px;
+    overflow: hidden;
+    background: #100820;
+  }
+  .phone-screen img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+  .phone-caption {
+    text-align: center;
+    margin-top: 8px;
+    font-family: var(--font-display);
+    font-weight: 800;
+    font-size: 0.78rem;
+    letter-spacing: 0.03em;
+    color: var(--text);
+  }
+  .phones-hint {
+    font-size: 0.76rem;
+    color: var(--muted);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    font-weight: 700;
+  }
+  .stage-actions {
+    margin-top: 24px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+  }
+  .apk-note {
+    margin-top: 12px;
+    font-size: 0.84rem;
+    color: var(--muted);
+    text-align: center;
+    max-width: 480px;
+  }
+  .apk-note a { color: var(--cyan); }
+
+  /* ---------- DESKTOP FLOW (CHILL LOUNGE + DIRECT DOWNLOADS) ---------- */
+  .stage-desktop { padding: 76px 0 88px; }
+  .desktop-stage-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.35fr) minmax(240px, 0.72fr);
+    gap: 28px;
+    align-items: center;
+  }
+  .desktop-rig { position: relative; }
+  .rig-tabs {
+    display: inline-flex;
+    gap: 6px;
+    padding: 5px;
+    border-radius: 999px;
+    background: rgba(10, 7, 22, 0.78);
+    border: 1px solid rgba(255, 210, 63, 0.22);
+    margin-bottom: 14px;
+  }
+  .rig-tab {
+    padding: 7px 16px;
+    border-radius: 999px;
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font-weight: 700;
+    font-size: 0.84rem;
+    transition: background .2s, color .2s;
+  }
+  .rig-tab.active {
+    background: linear-gradient(135deg, rgba(255, 184, 77, 0.28), rgba(167, 139, 250, 0.32));
+    color: #fff;
+    box-shadow: 0 0 18px rgba(255, 184, 77, 0.22);
+  }
+  .monitor-frame {
+    position: relative;
+    border-radius: 22px;
+    padding: 12px 12px 14px;
+    background: linear-gradient(160deg, rgba(44, 32, 72, 0.92), rgba(14, 10, 28, 0.96));
+    border: 1px solid rgba(255, 210, 63, 0.26);
+    box-shadow:
+      0 24px 56px rgba(0, 0, 0, 0.62),
+      0 0 38px rgba(255, 184, 77, 0.14),
+      inset 0 1px 0 rgba(255, 255, 255, 0.16);
+    transition: transform .35s cubic-bezier(.22,1,.36,1), box-shadow .35s;
+  }
+  .monitor-frame:hover {
+    transform: translateY(-4px);
+    box-shadow:
+      0 30px 64px rgba(0, 0, 0, 0.68),
+      0 0 50px rgba(255, 184, 77, 0.22),
+      inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  }
+  .monitor-chrome {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 0 4px 10px;
+  }
+  .monitor-chrome i {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    display: block;
+  }
+  .monitor-chrome i:nth-child(1) { background: #ff5f57; }
+  .monitor-chrome i:nth-child(2) { background: #febc2e; }
+  .monitor-chrome i:nth-child(3) { background: #28c840; }
+  .monitor-chrome span {
+    margin-left: 8px;
+    font-size: 0.74rem;
+    font-weight: 700;
+    color: var(--muted);
+    letter-spacing: 0.04em;
+  }
+  .monitor-screen {
+    position: relative;
+    border-radius: 13px;
+    overflow: hidden;
+    aspect-ratio: 1600 / 941;
+    background: #0d081c;
+  }
+  .screen-slide {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    transform: scale(0.98);
+    pointer-events: none;
+    transition: opacity .35s ease, transform .35s ease;
+  }
+  .screen-slide.active {
+    opacity: 1;
+    transform: scale(1);
+    pointer-events: auto;
+  }
+  .screen-slide img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  /* Stylized Neon Screenshot Placeholders */
+  .shot-slot {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 20px;
+    text-align: center;
+    position: relative;
+    background:
+      radial-gradient(circle at 30% 25%, rgba(255, 184, 77, 0.16), transparent 55%),
+      radial-gradient(circle at 75% 80%, rgba(139, 92, 246, 0.22), transparent 58%),
+      repeating-linear-gradient(135deg, rgba(255,255,255,0.025) 0 12px, transparent 12px 24px),
+      #120c24;
+    border: 1.5px dashed rgba(255, 210, 63, 0.34);
+    border-radius: 13px;
+  }
+  .shot-slot.pop-slot {
+    background:
+      radial-gradient(circle at 25% 20%, rgba(255, 46, 136, 0.22), transparent 55%),
+      radial-gradient(circle at 78% 78%, rgba(46, 242, 255, 0.2), transparent 55%),
+      repeating-linear-gradient(135deg, rgba(255,255,255,0.03) 0 10px, transparent 10px 20px),
+      #120a24;
+    border-color: rgba(46, 242, 255, 0.38);
+    border-radius: 22px;
+    padding: 16px 12px;
+  }
+  .shot-slot .slot-pill {
+    font-family: var(--font-display);
+    font-size: 0.7rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: rgba(255, 210, 63, 0.16);
+    color: var(--gold);
+  }
+  .shot-slot.pop-slot .slot-pill {
+    background: rgba(46, 242, 255, 0.16);
+    color: var(--cyan);
+  }
+  .shot-slot strong {
+    font-family: var(--font-display);
+    font-size: 1.05rem;
+    color: #fff;
+  }
+  .shot-slot code {
+    font-size: 0.76rem;
+    background: rgba(0, 0, 0, 0.45);
+    color: var(--lavender);
+    padding: 3px 9px;
+    border-radius: 6px;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+  }
+  .shot-slot span {
+    font-size: 0.8rem;
+    color: var(--muted);
+    max-width: 260px;
+    line-height: 1.35;
+  }
+
+  /* Inline Desktop Direct Download Dock */
+  .desktop-dl-box {
+    margin-top: 22px;
+    padding: 18px 20px;
+    border-radius: 20px;
+    background: rgba(16, 11, 31, 0.86);
+    border: 1px solid rgba(255, 210, 63, 0.24);
+    box-shadow: 0 16px 36px rgba(0, 0, 0, 0.36);
+  }
+  .dl-top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+  .os-tabs {
+    display: inline-flex;
+    gap: 6px;
+    padding: 4px;
+    border-radius: 999px;
+    background: rgba(8, 5, 17, 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+  }
+  .os-tab {
+    padding: 6px 14px;
+    border-radius: 999px;
+    border: none;
+    background: transparent;
+    color: var(--muted);
+    font-weight: 700;
+    font-size: 0.84rem;
+    transition: background .2s, color .2s;
+  }
+  .os-tab.active {
+    background: rgba(255, 210, 63, 0.22);
+    color: #fff;
+  }
+  .dl-meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 0.84rem;
+    color: var(--muted);
+  }
+  .dl-meta a { color: var(--gold); font-weight: 600; }
+  .os-pane { display: none; }
+  .os-pane.active {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+  }
+  .dl-more {
+    margin-top: 14px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    padding-top: 12px;
+  }
+  .dl-more summary {
+    cursor: pointer;
+    font-size: 0.85rem;
+    font-weight: 700;
+    color: var(--lavender);
+    list-style: none;
+  }
+  .dl-more summary::-webkit-details-marker { display: none; }
+  .dl-more summary::before {
+    content: "▸ ";
+    color: var(--gold);
+  }
+  .dl-more[open] summary::before { content: "▾ "; }
+  .dl-more-body {
+    margin-top: 12px;
+    display: grid;
+    gap: 10px;
+    font-size: 0.86rem;
+    color: var(--muted);
+  }
+  .dl-more-body p { margin: 0; }
+  .arm-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .arm-links a {
+    padding: 5px 12px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    color: var(--text);
+    font-size: 0.82rem;
+    font-weight: 600;
+  }
+  .arm-links a:hover { border-color: var(--gold); text-decoration: none; }
+
+  code {
+    background: rgba(255, 255, 255, 0.08);
+    color: var(--lavender);
+    padding: 0.12em 0.35em;
+    border-radius: 5px;
+    font-size: 0.86em;
+    overflow-wrap: anywhere;
+  }
+  pre {
+    background: rgba(7, 4, 15, 0.88);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 10px;
+    margin: 4px 0 0;
+    padding: 8px 12px;
+    white-space: pre-wrap;
+    font-size: 0.82rem;
+  }
+  pre code { background: none; padding: 0; color: #e9ddff; }
+
+  /* Chill Mascot */
+  .chill-mascot-col {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+  }
+  .chill-mascot-col::before {
+    content: "";
+    position: absolute;
+    inset: 4% 4% 6%;
+    background: radial-gradient(ellipse 58% 52% at 50% 52%, rgba(255, 184, 77, 0.22) 0%, rgba(139, 92, 246, 0.14) 48%, transparent 74%);
+    pointer-events: none;
+    z-index: 0;
+  }
+  .mascot-chill-img {
+    width: min(330px, 78vw);
+    animation: chillFloat 6s ease-in-out infinite;
+    transform-origin: bottom center;
+  }
+  @keyframes chillFloat {
+    0%, 100% { transform: translate3d(0, 0, 0) rotate(-0.8deg); }
+    50% { transform: translate3d(0, -10px, 0) rotate(1.1deg); }
+  }
+  .chill-aura {
+    position: absolute;
+    bottom: 2px;
+    width: 88%;
+    height: 46px;
+    border-radius: 50%;
+    background: radial-gradient(ellipse, rgba(255, 184, 77, 0.36), rgba(139, 92, 246, 0.18) 52%, transparent 74%);
+  }
+  .lofi-notes {
+    position: absolute;
+    top: 2%;
+    right: 6%;
+    pointer-events: none;
+  }
+  .lofi-notes span {
+    position: absolute;
+    font-size: 1.3rem;
+    color: var(--gold);
+    text-shadow: 0 0 12px rgba(255, 210, 63, 0.75);
+    opacity: 0;
+    animation: noteRise 4.2s ease-out infinite;
+  }
+  .lofi-notes span:nth-child(2) { left: -24px; top: 18px; color: var(--lavender); animation-delay: 1.4s; font-size: 1.05rem; }
+  .lofi-notes span:nth-child(3) { left: 10px; top: 30px; color: var(--pink-bright); animation-delay: 2.8s; font-size: 1.2rem; }
+  @keyframes noteRise {
+    0% { opacity: 0; transform: translate(0, 14px) rotate(-8deg) scale(0.8); }
+    25% { opacity: 0.9; }
+    100% { opacity: 0; transform: translate(18px, -48px) rotate(14deg) scale(1.15); }
+  }
+
+  /* ---------- MAIN FEATURES ---------- */
+  .features-section { padding: 72px 0 80px; }
+  .feat-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+  }
+  .feat-card {
+    background: rgba(20, 13, 38, 0.8);
+    border: 1px solid rgba(216, 180, 254, 0.16);
+    border-radius: 18px;
+    padding: 20px;
+    transition: transform .22s ease, border-color .22s ease;
+  }
+  .feat-card:hover {
+    transform: translateY(-3px);
+    border-color: rgba(255, 61, 139, 0.45);
+  }
+  .feat-tag {
+    display: inline-block;
+    font-family: var(--font-display);
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    padding: 3px 10px;
+    border-radius: 999px;
+    margin-bottom: 10px;
+    background: rgba(255, 61, 139, 0.15);
+    color: var(--pink-bright);
+  }
+  .feat-card.c-cyan .feat-tag { background: rgba(46, 242, 255, 0.14); color: var(--cyan); }
+  .feat-card.c-gold .feat-tag { background: rgba(255, 210, 63, 0.14); color: var(--gold); }
+  .feat-card h3 {
+    font-family: var(--font-display);
+    font-weight: 800;
+    font-size: 1.12rem;
+    margin: 0 0 8px;
+    color: #fff;
+  }
+  .feat-card p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.92rem;
+    line-height: 1.5;
+  }
+
+  /* ---------- INLINE FAQ ---------- */
+  .faq-section { padding: 68px 0 76px; }
+  .faq-list {
+    display: grid;
+    gap: 12px;
+    max-width: 820px;
+  }
+  .faq-item {
+    background: rgba(20, 13, 38, 0.8);
+    border: 1px solid rgba(216, 180, 254, 0.16);
+    border-radius: 16px;
+    padding: 16px 20px;
+    transition: border-color .2s;
+  }
+  .faq-item[open] { border-color: rgba(255, 61, 139, 0.42); }
+  .faq-item summary {
+    cursor: pointer;
+    font-family: var(--font-display);
+    font-weight: 800;
+    font-size: 1.02rem;
+    color: #fff;
+    list-style: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+  }
+  .faq-item summary::-webkit-details-marker { display: none; }
+  .faq-item summary::after {
+    content: "+";
+    font-size: 1.25rem;
+    color: var(--gold);
+    line-height: 1;
+    flex-shrink: 0;
+  }
+  .faq-item[open] summary::after { content: "−"; color: var(--pink-bright); }
+  .faq-item p {
+    margin: 10px 0 0;
+    color: var(--muted);
+    font-size: 0.94rem;
+    line-height: 1.58;
+  }
+  .faq-item strong { color: var(--text); }
+
+  /* ---------- Encore & Footer ---------- */
+  .encore {
+    padding: 64px 0 42px;
+    text-align: center;
+  }
+  .encore-title {
+    font-family: var(--font-display);
+    font-weight: 900;
+    font-size: clamp(1.8rem, 4.4vw, 2.9rem);
+    letter-spacing: -0.03em;
+    text-transform: uppercase;
+    margin: 0 0 20px;
+  }
+  .encore-actions {
+    display: flex;
+    justify-content: center;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 38px;
+  }
+  footer {
+    color: var(--muted);
+    font-size: 0.88rem;
+    padding-bottom: 28px;
+  }
+  footer a { color: var(--lavender); }
+
+  /* ---------- Responsive ---------- */
+  @media (max-width: 900px) {
+    .feat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  @media (max-width: 860px) {
+    .hero-grid,
+    .desktop-stage-grid,
+    .android-stage-grid {
+      grid-template-columns: 1fr;
+    }
+    .mascot-stage { min-height: 360px; }
+    .desktop-stage-grid .chill-mascot-col { order: -1; }
+    .phones-rig { gap: 8px; }
+    .phone-card { width: 130px; }
+    .phone-card.featured { width: 168px; }
+    .chip-hero-key { right: 4%; }
+    .chip-hero-vocal { left: 4%; }
+  }
+  @media (max-width: 600px) {
+    .feat-grid { grid-template-columns: 1fr; }
+    .nav-pill.hide-xs { display: none; }
+    .phones-rig { overflow-x: auto; justify-content: flex-start; padding-inline: 12px; }
+    .dl-popover { left: auto; right: 0; }
+  }
+
+  /* ---------- Accessibility: Reduced Motion ---------- */
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after {
+      animation-duration: 0.001ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.001ms !important;
     }
   }
-  * { box-sizing: border-box; }
-  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
-  a { color: var(--link); }
-  :focus-visible { outline: 2px solid var(--link); outline-offset: 3px; }
-  .wrap { max-width: 960px; margin: 0 auto; padding: 0 16px; }
-  header { padding: 56px 0 32px; text-align: center; }
-  .logo { border-radius: 20px; display: inline-block; box-shadow: 0 12px 40px rgba(255,61,139,.35); }
-  h1 { font-size: clamp(2.2rem, 7vw, 3.4rem); margin: 18px 0 4px; letter-spacing: -0.02em; font-weight: 900; }
-  h1 span { color: var(--link); }
-  .sub { margin: 0 0 10px; font-weight: 700; color: var(--text); font-size: 1.1rem; }
-  .hook { font-size: clamp(1.4rem, 4.5vw, 1.9rem); font-weight: 800; letter-spacing: -0.01em; margin: 22px auto 8px; max-width: 640px; line-height: 1.25; }
-  .tag { color: var(--muted); font-size: 1.15rem; margin: 0 auto 28px; max-width: 560px; }
-  .btn { display: inline-flex; align-items: center; gap: 10px; background: var(--pink); color: #1b1426; border: 1px solid transparent; text-decoration: none; font-weight: 700; padding: 14px 26px; border-radius: 999px; font-size: 1.05rem; }
-  .btn:hover { text-decoration: underline; }
-  .btn.secondary { background: var(--surface2); color: var(--text); border-color: var(--control-border); }
-  .btn.ghost { background: transparent; color: var(--text); border-color: var(--control-border); }
-  .btns { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
-  .small { color: var(--muted); font-size: .9rem; margin-top: 12px; }
-  .shots { display: flex; gap: 16px; justify-content: flex-start; margin: 40px 0; overflow-x: auto; padding-bottom: 8px; }
-  .shots img { width: 220px; max-width: 30vw; min-width: 160px; border-radius: 22px; border: 1px solid var(--border); flex-shrink: 0; }
-  .shots img:first-child { margin-left: auto; }
-  .shots img:last-child { margin-right: auto; }
-  h2 { font-size: 1.6rem; margin: 48px 0 16px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; }
-  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 18px; }
-  .card > b { display: block; margin-bottom: 4px; }
-  .card p { margin: 0; color: var(--muted); font-size: .95rem; }
-  .section-heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 12px; margin: 48px 0 16px; }
-  .section-heading h2, .card h3 { margin: 0; }
-  .badge { background: var(--surface2); color: var(--text); border-radius: 999px; padding: 2px 9px; font-size: .85rem; font-weight: 700; }
-  .downloads { margin: 8px 0 0; padding-left: 22px; }
-  .downloads li + li { margin-top: 6px; }
-  .install-guides { display: grid; gap: 14px; }
-  .install-guides ol { margin-bottom: 0; }
-  .install-guides .note { margin-top: 12px; }
-  .install-guides h4 { margin: 16px 0 4px; }
-  code { background: var(--surface2); color: var(--text); padding: .1em .3em; border-radius: 4px; overflow-wrap: anywhere; }
-  pre { background: var(--surface2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; margin: 6px 0; padding: 10px 12px; white-space: pre-wrap; }
-  pre code { padding: 0; }
-  ol { padding-left: 22px; } ol li { margin: 8px 0; }
-  .note { background: var(--surface2); border-left: 4px solid var(--gold); padding: 12px 16px; border-radius: 10px; color: var(--muted); font-size: .95rem; }
-  details { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 14px 18px; margin: 10px 0; }
-  summary { cursor: pointer; font-weight: 700; }
-  details p { color: var(--muted); margin: 10px 0 0; }
-  footer { color: var(--muted); font-size: .9rem; padding: 48px 0; text-align: center; }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <header>
-    <img class="logo" src="icon.png" width="84" height="84" alt="SingComfy icon">
-    <h1>Sing<span>Comfy</span></h1>
-    <p class="sub">Every song, in your key.</p>
-    <p class="hook">Too high? Too low? Make it fit your voice.</p>
-    <p class="tag">Sing from YouTube, music websites, or your own files—change the key, reduce vocals, loop sections, and save every song's key on Android, Windows &amp; Linux.</p>
-    <div class="btns">
-      <a class="btn" href="https://github.com/WinThiha/singcomfy/releases/latest/download/SingComfy.apk">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z"/></svg>
-        Download for Android
-      </a>
-      <a class="btn secondary" href="#desktop">Windows &amp; Linux Desktop</a>
-      <a class="btn ghost" href="https://github.com/WinThiha/singcomfy">Source code</a>
+
+<nav class="nav" aria-label="Primary navigation">
+  <div class="nav-inner">
+    <a class="brand" href="#top">
+      <img src="icon.png" width="34" height="34" alt="SingComfy icon">
+      Sing<span>Comfy</span>
+    </a>
+    <div class="nav-links">
+      <a class="nav-pill" href="#android">Android</a>
+      <a class="nav-pill hide-xs" href="#desktop">Desktop</a>
+      <a class="nav-pill hide-xs" href="#features">Features</a>
+      <a class="nav-pill" href="#faq">FAQ</a>
+      <a class="nav-pill accent" href="https://github.com/WinThiha/singcomfy/releases/latest/download/SingComfy.apk">Download APK</a>
     </div>
-    <p class="small">Free · open source (GPL-3.0) · Android 10+, Windows 10/11 &amp; Linux · no ads, no tracking</p>
+  </div>
+  <div class="scroll-progress" id="scroll-progress" aria-hidden="true"></div>
+</nav>
+
+<main class="page-flow">
+  <!-- Unified Seamless Atmospheric Backdrop -->
+  <div class="ambient-canvas" aria-hidden="true">
+    <div class="top-lights">
+      <div class="beam-lamp l1"></div>
+      <div class="beam-lamp l2"></div>
+      <div class="beam-lamp l3"></div>
+      <div class="beam beam-1"></div>
+      <div class="beam beam-2"></div>
+      <div class="beam beam-3"></div>
+    </div>
+    <div class="wash wash-hero-a"></div>
+    <div class="wash wash-hero-b"></div>
+    <div class="wash wash-android-a"></div>
+    <div class="wash wash-android-b"></div>
+    <div class="wash wash-desktop-a"></div>
+    <div class="wash wash-desktop-b"></div>
+    <div class="wash wash-lower"></div>
+    <div class="wash wash-encore"></div>
+    <div class="bokeh b1"></div>
+    <div class="bokeh b2"></div>
+    <div class="bokeh b3"></div>
+    <div class="bokeh b4"></div>
+  </div>
+
+  <!-- ==================== HERO ==================== -->
+  <header id="top" class="flow-band hero anim-scope in-view">
+    <div class="wrap hero-grid">
+      <div class="hero-copy">
+        <div class="kicker"><span class="dot"></span> Free &amp; Open Source · Android 10+ · Windows · Linux</div>
+        <h1 class="hero-title">
+          Every song.
+          <span class="neon-grad">In your key.</span>
+        </h1>
+        <p class="hero-splash"><strong>Too high? Too low?</strong> Shift pitch live, mute vocals, and record 9:16 covers straight from YouTube or your own files.</p>
+
+        <div class="key-toy" aria-label="Interactive key preview">
+          <span class="key-toy-label">Key</span>
+          <button class="key-btn" type="button" id="key-down" aria-label="Lower key">−</button>
+          <span class="key-readout" id="key-readout">KEY 0</span>
+          <button class="key-btn" type="button" id="key-up" aria-label="Raise key">+</button>
+          <span class="mini-eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>
+        </div>
+
+        <div class="hero-ctas">
+          <a class="btn btn-pink" href="https://github.com/WinThiha/singcomfy/releases/latest/download/SingComfy.apk">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z"/></svg>
+            Download Android APK
+          </a>
+
+          <!-- Direct Desktop Download right from the top -->
+          <div class="dl-split" id="hero-desktop-split">
+            <a class="btn btn-chill dl-split-main" id="hero-desktop-primary" data-release-asset="win-exe" href="https://github.com/WinThiha/singcomfy/releases/download/desktop-v0.2.0/SingComfy-Setup-0.2.0.exe">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z"/></svg>
+              <span id="hero-desktop-label">Windows (.exe)</span>
+              <span class="badge" data-release-field="desktop-version">v0.2.0</span>
+            </a>
+            <button class="btn btn-chill dl-split-caret" type="button" id="hero-desktop-toggle" aria-expanded="false" aria-controls="hero-dl-menu" aria-label="All desktop downloads">▾</button>
+
+            <div class="dl-popover" id="hero-dl-menu" role="menu">
+              <div class="dl-pop-label">Windows (x64)</div>
+              <a class="dl-pop-item" role="menuitem" data-release-asset="win-exe" href="https://github.com/WinThiha/singcomfy/releases/download/desktop-v0.2.0/SingComfy-Setup-0.2.0.exe"><span>Installer</span><small>.exe</small></a>
+              <a class="dl-pop-item" role="menuitem" data-release-asset="win-zip" href="https://github.com/WinThiha/singcomfy/releases/download/desktop-v0.2.0/SingComfy-0.2.0-win.zip"><span>Portable</span><small>.zip</small></a>
+              <div class="dl-pop-label">Linux (x64)</div>
+              <a class="dl-pop-item" role="menuitem" data-release-asset="linux-x64-deb" href="https://github.com/WinThiha/singcomfy/releases/download/desktop-v0.2.0/SingComfy-0.2.0-linux-amd64.deb"><span>Ubuntu / Debian</span><small>.deb</small></a>
+              <a class="dl-pop-item" role="menuitem" data-release-asset="linux-x64-rpm" href="https://github.com/WinThiha/singcomfy/releases/download/desktop-v0.2.0/SingComfy-0.2.0-linux-x86_64.rpm"><span>Fedora / openSUSE</span><small>.rpm</small></a>
+              <a class="dl-pop-item" role="menuitem" data-release-asset="linux-x64-appimage" href="https://github.com/WinThiha/singcomfy/releases/download/desktop-v0.2.0/SingComfy-0.2.0-linux-x86_64.AppImage"><span>Portable</span><small>.AppImage</small></a>
+              <div class="dl-pop-foot">
+                <a href="#desktop" id="hero-dl-more">ARM64 &amp; commands ↓</a>
+                <a data-release-link="desktop-release" href="https://github.com/WinThiha/singcomfy/releases/tag/desktop-v0.2.0">Notes →</a>
+              </div>
+            </div>
+          </div>
+
+          <a class="btn btn-glass" href="https://github.com/WinThiha/singcomfy">GitHub</a>
+        </div>
+
+        <div class="hero-foot">
+          <span>GPL-3.0 · Free &amp; open source · No ads · No app tracking</span>
+          <a href="#features">Explore features ↓</a>
+        </div>
+      </div>
+
+      <div class="mascot-stage" id="hero-stage" data-pose="stage">
+        <div class="stage-floor" aria-hidden="true"></div>
+        <div class="stage-flash" id="stage-flash" aria-hidden="true"></div>
+        <div class="mascot-wrap" data-mascot="hero" id="hero-mascot-rig" title="Click to change pose &amp; outfit!">
+          <svg class="mic-waves" viewBox="0 0 100 100" aria-hidden="true">
+            <path d="M 65 25 A 38 38 0 0 0 32 62"/>
+            <path d="M 52 14 A 54 54 0 0 0 14 58"/>
+            <path d="M 40 6 A 68 68 0 0 0 2 54"/>
+          </svg>
+          <div class="hero-puppet" id="hero-puppet">
+            <div class="hero-click-stage" id="hero-click-stage">
+              <div class="hero-body-track" id="hero-body-track">
+                <!-- Pose 1: Stage Diva (fabulous concert dress + live eye tracking, auto-blink, singing swap & articulated head) -->
+                <div class="hero-pose active" data-pose-view="stage">
+                  <div class="hero-art-box">
+                    <div class="hero-body-groove">
+                      <img class="mascot-img" src="assets/mascot-hero-dress-body.png" width="499" height="820" decoding="async" fetchpriority="high" alt="SingComfy singer mascot in a glamorous midnight-plum concert dress performing on stage">
+                      <div class="hero-head-track" id="hero-head-track">
+                        <div class="hero-head-react" id="hero-head-react">
+                          <div class="hero-head-groove">
+                            <img class="mascot-img hero-head-idle" src="assets/mascot-hero-dress-head-idle.png" width="499" height="820" decoding="async" fetchpriority="high" alt="" aria-hidden="true">
+                            <img class="mascot-img hero-head-sing" src="assets/mascot-hero-dress-head-sing.png" width="499" height="820" decoding="async" fetchpriority="high" alt="" aria-hidden="true">
+                            <svg class="hero-eyes-svg" viewBox="0 0 499 820" aria-hidden="true">
+                              <defs>
+                                <clipPath id="hero-eye-l"><ellipse cx="251.5" cy="113.5" rx="7.6" ry="4.4"/></clipPath>
+                                <clipPath id="hero-eye-r"><ellipse cx="289.5" cy="113.5" rx="7.6" ry="4.4"/></clipPath>
+                              </defs>
+                              <g clip-path="url(#hero-eye-l)">
+                                <g id="hero-pupil-l">
+                                  <circle cx="251.5" cy="113.5" r="4.3" fill="#472682"/>
+                                  <circle cx="251.5" cy="113.5" r="2.4" fill="#120624"/>
+                                  <circle cx="250.2" cy="112.1" r="1.2" fill="#ffffff"/>
+                                  <circle cx="252.9" cy="115.0" r="0.55" fill="#e9d5ff" opacity="0.75"/>
+                                </g>
+                              </g>
+                              <g clip-path="url(#hero-eye-r)">
+                                <g id="hero-pupil-r">
+                                  <circle cx="289.5" cy="113.5" r="4.3" fill="#472682"/>
+                                  <circle cx="289.5" cy="113.5" r="2.4" fill="#120624"/>
+                                  <circle cx="288.2" cy="112.1" r="1.2" fill="#ffffff"/>
+                                  <circle cx="290.9" cy="115.0" r="0.55" fill="#e9d5ff" opacity="0.75"/>
+                                </g>
+                              </g>
+                              <g class="hero-lid" id="hero-lid-l">
+                                <path d="M 241.5 107.5 Q 251.5 104 261.5 107.5 L 261.5 118.2 Q 251.5 120.2 241.5 118.2 Z" fill="#5e3796"/>
+                                <path d="M 241.5 117.6 Q 251.5 119.8 261.5 117.6" fill="none" stroke="#16082c" stroke-width="2.1" stroke-linecap="round"/>
+                              </g>
+                              <g class="hero-lid" id="hero-lid-r">
+                                <path d="M 279.5 107.5 Q 289.5 104 299.5 107.5 L 299.5 118.2 Q 289.5 120.2 279.5 118.2 Z" fill="#5e3796"/>
+                                <path d="M 279.5 117.6 Q 289.5 119.8 299.5 117.6" fill="none" stroke="#16082c" stroke-width="2.1" stroke-linecap="round"/>
+                              </g>
+                            </svg>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <!-- Pose 2: Cozy TV / Desktop Lounge -->
+                <div class="hero-pose" data-pose-view="lounge">
+                  <img class="mascot-img hero-pose-img" src="assets/mascot-hero-tv.png" width="589" height="800" loading="lazy" decoding="async" alt="SingComfy mascot smiling in a cozy cardigan with a microphone and remote in front of a glowing karaoke TV">
+                </div>
+                <!-- Pose 3: 9:16 Phone Creator -->
+                <div class="hero-pose" data-pose-view="phone">
+                  <img class="mascot-img hero-pose-img" src="assets/mascot-pop.png" width="394" height="800" loading="lazy" decoding="async" alt="SingComfy mascot holding a phone and mic in 9:16 recording mode">
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="splash-chip chip-hero-key" id="hero-chip">KEY 0 · LIVE</div>
+          <div class="splash-chip chip-hero-vocal" id="hero-subchip">✦ VOCAL REMOVER</div>
+        </div>
+      </div>
+    </div>
   </header>
 
-  <div class="shots">
-    <img src="screenshots/home.png" alt="SingComfy home screen with the big Start button">
-    <img src="screenshots/live.png" alt="Live FX running with volume control and the floating bubble">
-    <img src="screenshots/panel.png" alt="Floating control panel with key, vocal remover and EQ">
-  </div>
-
-  <h2>What it does</h2>
-  <div class="grid">
-    <div class="card"><b>Real-time key &amp; tempo change</b><p>Shift any song's key up or down (±12 semitones) and adjust speed independently on Android, Windows, and Linux—powered by Signalsmith Stretch DSP on desktop.</p></div>
-    <div class="card"><b>Sing browser &amp; local Library</b><p>Play YouTube, YouTube Music, SoundCloud, direct HTTPS/HLS links, or local audio and video files with saved per-song keys, bookmarks, A–B section loops, and an Up Next queue.</p></div>
-    <div class="card"><b>Vocal remover</b><p>Reduces the lead vocal on most studio tracks while keeping bass punchy so you can sing right over the music.</p></div>
-    <div class="card"><b>10-band EQ &amp; output boost</b><p>Built-in presets for karaoke, bass boost, vocal boost and more, custom EQ presets on desktop, plus a clean output limiter.</p></div>
-    <div class="card"><b>Desktop Studio controls</b><p>Fullscreen karaoke overlay, keyboard &amp; global shortcuts (<code>[</code>, <code>]</code>, <code>0</code>, <code>V</code>), audio output device picker, and Songbook JSON backup on Windows and Linux.</p></div>
-    <div class="card"><b>Android Live FX &amp; floating bubble</b><p>On Android, process audio from external apps like YouTube or Chrome with a floating control bubble and normal hardware volume buttons.</p></div>
-  </div>
-
-  <section id="desktop" aria-labelledby="desktop-heading">
-    <div class="section-heading">
-      <h2 id="desktop-heading">Desktop downloads</h2>
-      <span class="badge" data-release-field="desktop-version">v0.2.0</span>
-      <a data-release-link="desktop-release" href="https://github.com/WinThiha/singcomfy/releases/tag/desktop-v0.2.0">Release notes</a>
-    </div>
-    <div class="grid">
-      <div class="card">
-        <h3>Windows (x64)</h3>
-        <ul class="downloads">
-          <li><a data-release-asset="win-exe" href="https://github.com/WinThiha/singcomfy/releases/download/desktop-v0.2.0/SingComfy-Setup-0.2.0.exe">Installer (.exe)</a></li>
-          <li><a data-release-asset="win-zip" href="https://github.com/WinThiha/singcomfy/releases/download/desktop-v0.2.0/SingComfy-0.2.0-win.zip">Portable (.zip)</a></li>
-        </ul>
+  <!-- ==================== ANDROID (PRIORITY) ==================== -->
+  <section id="android" class="flow-band stage-android anim-scope" aria-labelledby="android-heading">
+    <div class="wrap">
+      <div class="stage-head gs-reveal">
+        <div>
+          <div class="stage-eyebrow">⚡ Android 10+ · Flagship Pocket Karaoke &amp; 9:16 Studio</div>
+          <h2 id="android-heading" class="stage-title">Hit record.<br><span class="pop-grad">Own the feed.</span></h2>
+        </div>
+        <div class="splash-pills">
+          <span class="splash-pill" style="--tilt:-2deg">Sing Browser</span>
+          <span class="splash-pill" style="--tilt:1.5deg">9:16 Recorder</span>
+          <span class="splash-pill" style="--tilt:-1.2deg">Cam + Visualizers</span>
+          <span class="splash-pill" style="--tilt:2deg">Live Stem Mix</span>
+          <span class="splash-pill" style="--tilt:-1.8deg">Live FX Bubble</span>
+        </div>
       </div>
-      <div class="card">
-        <h3>Linux (x64)</h3>
-        <ul class="downloads">
-          <li><a data-release-asset="linux-x64-deb" href="https://github.com/WinThiha/singcomfy/releases/download/desktop-v0.2.0/SingComfy-0.2.0-linux-amd64.deb">Ubuntu / Debian (.deb)</a></li>
-          <li><a data-release-asset="linux-x64-rpm" href="https://github.com/WinThiha/singcomfy/releases/download/desktop-v0.2.0/SingComfy-0.2.0-linux-x86_64.rpm">Fedora / openSUSE (.rpm)</a></li>
-          <li><a data-release-asset="linux-x64-appimage" href="https://github.com/WinThiha/singcomfy/releases/download/desktop-v0.2.0/SingComfy-0.2.0-linux-x86_64.AppImage">Portable (.AppImage)</a></li>
-        </ul>
+
+      <div class="android-stage-grid">
+        <div class="pop-mascot-col gs-pop-mascot">
+          <div class="pop-aura" aria-hidden="true"></div>
+          <div class="mascot-wrap" data-mascot="pop" title="Tap to record!">
+            <div class="rec-pill" aria-hidden="true"><i></i> REC 9:16</div>
+            <img class="mascot-img mascot-pop-img" src="assets/mascot-pop.png" width="394" height="800" loading="lazy" decoding="async" alt="SingComfy mascot winking and holding a microphone and vertical smartphone in a pop recording pose">
+          </div>
+        </div>
+
+        <div class="phones-stage">
+          <div class="phones-rig" id="phones-rig">
+            <div class="phone-slot gs-phone-left">
+              <div class="phone-card" style="--phone-rot:-5deg" data-phone="sing" tabindex="0" role="button" aria-label="Spotlight Android Sing Browser screenshot">
+                <div class="phone-notch" aria-hidden="true"></div>
+                <div class="phone-screen">
+                  <img src="screenshots/android-sing.png" width="540" height="1200" loading="lazy" decoding="async" alt="SingComfy Android Sing Browser playing a karaoke song with live Key +2 and 85% Vocal Remover">
+                </div>
+                <div class="phone-caption">Sing Browser</div>
+              </div>
+            </div>
+
+            <div class="phone-slot gs-phone-center">
+              <div class="phone-card featured" style="--phone-rot:0deg" data-phone="recorder" tabindex="0" role="button" aria-label="Spotlight Android 9:16 Recorder Mode screenshot">
+                <div class="phone-notch" aria-hidden="true"></div>
+                <div class="phone-screen">
+                  <img src="screenshots/android-recorder.png" width="540" height="1200" loading="lazy" decoding="async" alt="SingComfy Android 9:16 Recorder Mode split view with karaoke lyrics on top and live singer recording below">
+                </div>
+                <div class="phone-caption">9:16 Recorder Mode</div>
+              </div>
+            </div>
+
+            <div class="phone-slot gs-phone-right">
+              <div class="phone-card" style="--phone-rot:5deg" data-phone="live" tabindex="0" role="button" aria-label="Spotlight Android Live FX screenshot">
+                <div class="phone-notch" aria-hidden="true"></div>
+                <div class="phone-screen">
+                  <img src="screenshots/android-live.png" width="540" height="1200" loading="lazy" decoding="async" alt="SingComfy Android Live FX floating control panel over the YouTube app with Key, Vocal Remover, and 10-band EQ">
+                </div>
+                <div class="phone-caption">Live FX Bubble</div>
+              </div>
+            </div>
+          </div>
+          <div class="phones-hint">Tap any phone to spotlight</div>
+
+          <div class="stage-actions" style="justify-content:center;">
+            <a class="btn btn-pop" href="https://github.com/WinThiha/singcomfy/releases/latest/download/SingComfy.apk">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z"/></svg>
+              Instant Download APK
+            </a>
+            <a class="btn btn-glass" href="https://github.com/WinThiha/singcomfy/releases">All Releases</a>
+          </div>
+          <p class="apk-note">Direct APK from GitHub Releases · Android 10+ · Built-in auto-update check. <a href="#faq">Install or Play Protect prompt? See FAQ ↓</a></p>
+        </div>
       </div>
     </div>
-    <details>
-      <summary>Linux ARM64 (experimental)</summary>
-      <ul class="downloads">
-        <li><a data-release-asset="linux-arm64-deb" href="https://github.com/WinThiha/singcomfy/releases/download/desktop-v0.2.0/SingComfy-0.2.0-linux-arm64.deb">Ubuntu / Debian (.deb)</a></li>
-        <li><a data-release-asset="linux-arm64-rpm" href="https://github.com/WinThiha/singcomfy/releases/download/desktop-v0.2.0/SingComfy-0.2.0-linux-aarch64.rpm">Fedora / openSUSE (.rpm)</a></li>
-        <li><a data-release-asset="linux-arm64-appimage" href="https://github.com/WinThiha/singcomfy/releases/download/desktop-v0.2.0/SingComfy-0.2.0-linux-arm64.AppImage">Portable (.AppImage)</a></li>
-      </ul>
-    </details>
   </section>
 
-  <h2>Install</h2>
-  <div class="install-guides">
-    <div class="card">
-      <h3>Android</h3>
-      <ol>
-        <li>On your Android phone, tap <b>Download for Android</b> above.</li>
-        <li>Open the downloaded <code>SingComfy.apk</code>. If asked, allow your browser or file manager to <b>install unknown apps</b>.</li>
-        <li>If Play Protect warns about an unrecognized app, tap <b>More details → Install anyway</b>. SingComfy isn't on the Play Store yet, so Google doesn't recognize it.</li>
-        <li>Open SingComfy. It checks GitHub for new versions and offers updates by itself.</li>
-      </ol>
-    </div>
-    <div class="card">
-      <h3>Windows</h3>
-      <ol>
-        <li>Run <code data-release-filename="win-exe">SingComfy-Setup-0.2.0.exe</code> and follow the installer prompts.</li>
-        <li>For the portable version, extract <code data-release-filename="win-zip">SingComfy-0.2.0-win.zip</code> and run <code>SingComfy.exe</code> from the extracted folder.</li>
-      </ol>
-      <p class="note">If SmartScreen warns about the unsigned open-source build you downloaded from GitHub, choose <strong>More info → Run anyway</strong>.</p>
-    </div>
-    <div class="card">
-      <h3>Linux</h3>
-      <p>Open a terminal in your download folder. On ARM64, substitute the filename of the ARM64 package you downloaded.</p>
-      <h4>Ubuntu / Debian / Mint</h4>
-      <pre><code>sudo apt install ./<span data-release-filename="linux-x64-deb">SingComfy-0.2.0-linux-amd64.deb</span></code></pre>
-      <p>To uninstall, run <code>sudo apt remove singcomfy-desktop</code>.</p>
-      <h4>Fedora / RHEL / openSUSE</h4>
-      <pre><code>sudo dnf install ./<span data-release-filename="linux-x64-rpm">SingComfy-0.2.0-linux-x86_64.rpm</span></code></pre>
-      <p>On openSUSE, use:</p>
-      <pre><code>sudo zypper install ./<span data-release-filename="linux-x64-rpm">SingComfy-0.2.0-linux-x86_64.rpm</span></code></pre>
-      <p>To uninstall, run <code>sudo dnf remove singcomfy-desktop</code> or <code>sudo zypper remove singcomfy-desktop</code>.</p>
-      <h4>Any distro (AppImage)</h4>
-      <pre><code>chmod +x <span data-release-filename="linux-x64-appimage">SingComfy-0.2.0-linux-x86_64.AppImage</span> &amp;&amp; ./<span data-release-filename="linux-x64-appimage">SingComfy-0.2.0-linux-x86_64.AppImage</span></code></pre>
-      <p class="note">On Ubuntu 24.04 or newer, use the .deb package for out-of-the-box Chromium sandbox support.</p>
-    </div>
-  </div>
+  <!-- ==================== DESKTOP ==================== -->
+  <section id="desktop" class="flow-band stage-desktop anim-scope" aria-labelledby="desktop-heading">
+    <div class="wrap">
+      <div class="stage-head gs-reveal">
+        <div>
+          <div class="stage-eyebrow">✦ Windows 10/11 &amp; Linux · Cozy Karaoke Lounge</div>
+          <h2 id="desktop-heading" class="stage-title">Sink in.<br><span class="chill-grad">Sing out.</span></h2>
+        </div>
+        <div class="splash-pills">
+          <span class="splash-pill">Signalsmith DSP</span>
+          <span class="splash-pill">Sing Browser + Local</span>
+          <span class="splash-pill">9:16 Recorder</span>
+          <span class="splash-pill">10-Band EQ</span>
+          <span class="splash-pill">Auto-Updates</span>
+        </div>
+      </div>
 
-  <h2>Sing with YouTube</h2>
-  <div class="install-guides">
-    <div class="card">
-      <h3>Windows &amp; Linux Desktop</h3>
-      <ol>
-        <li>Open SingComfy Desktop and search or pick a song in the built-in <b>Sing</b> browser (YouTube, YouTube Music, SoundCloud, or any HTTPS site)—or drop local songs and videos into <b>Library</b>.</li>
-        <li>Use the <b>Sound Studio</b> dock (or press <code>[</code> / <code>]</code> for ±1 semitone, <code>Shift+[</code> / <code>Shift+]</code> for half steps, <code>0</code> to reset, <code>V</code> for vocal removal) to dial in your key, tempo, vocal remover, A–B loop, and 10-band EQ.</li>
-        <li>SingComfy automatically remembers your saved key and vocal level per song and lets you pick your headphones or karaoke speaker in <b>Settings</b>.</li>
-      </ol>
+      <div class="desktop-stage-grid">
+        <div class="desktop-rig gs-monitor">
+          <div class="rig-tabs" role="tablist" aria-label="Desktop app views">
+            <button class="rig-tab active" type="button" role="tab" aria-selected="true" data-desktop-view="studio">Sing Studio</button>
+            <button class="rig-tab" type="button" role="tab" aria-selected="false" data-desktop-view="recorder">9:16 Recorder</button>
+          </div>
+
+          <div class="monitor-frame">
+            <div class="monitor-chrome" aria-hidden="true">
+              <i></i><i></i><i></i>
+              <span>SingComfy Desktop · Sound Studio</span>
+            </div>
+            <div class="monitor-screen">
+              <div class="screen-slide active" data-desktop-pane="studio">
+                <img src="screenshots/desktop-studio.png" width="1600" height="941" loading="lazy" decoding="async" alt="SingComfy Desktop Sing Browser and Sound Studio dock playing a karaoke video with Key -2 and 85% Vocal Remover">
+              </div>
+              <div class="screen-slide" data-desktop-pane="recorder">
+                <img src="screenshots/desktop-recorder.png" width="1600" height="941" loading="lazy" decoding="async" alt="SingComfy Desktop 9:16 Recorder Mode with vertical karaoke preview and stem recording controls">
+              </div>
+            </div>
+          </div>
+
+          <!-- Direct One-Click Desktop Downloads (preserves all data-release-* hooks for CI sync) -->
+          <div class="desktop-dl-box" aria-label="Desktop direct downloads">
+            <div class="dl-top">
+              <div class="os-tabs" role="tablist" aria-label="Choose desktop operating system">
+                <button class="os-tab active" type="button" role="tab" aria-selected="true" data-os-tab="windows">Windows</button>
+                <button class="os-tab" type="button" role="tab" aria-selected="false" data-os-tab="linux">Linux</button>
+              </div>
+              <div class="dl-meta">
+                <span class="badge" data-release-field="desktop-version">v0.2.0</span>
+                <a data-release-link="desktop-release" href="https://github.com/WinThiha/singcomfy/releases/tag/desktop-v0.2.0">Release notes →</a>
+              </div>
+            </div>
+
+            <div class="os-pane active" data-os-pane="windows">
+              <a class="btn btn-chill btn-sm" data-release-asset="win-exe" href="https://github.com/WinThiha/singcomfy/releases/download/desktop-v0.2.0/SingComfy-Setup-0.2.0.exe">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z"/></svg>
+                Windows Installer (.exe)
+              </a>
+              <a class="btn btn-glass btn-sm" data-release-asset="win-zip" href="https://github.com/WinThiha/singcomfy/releases/download/desktop-v0.2.0/SingComfy-0.2.0-win.zip">Portable (.zip)</a>
+            </div>
+
+            <div class="os-pane" data-os-pane="linux">
+              <a class="btn btn-chill btn-sm" data-release-asset="linux-x64-deb" href="https://github.com/WinThiha/singcomfy/releases/download/desktop-v0.2.0/SingComfy-0.2.0-linux-amd64.deb">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z"/></svg>
+                Ubuntu / Debian (.deb)
+              </a>
+              <a class="btn btn-glass btn-sm" data-release-asset="linux-x64-rpm" href="https://github.com/WinThiha/singcomfy/releases/download/desktop-v0.2.0/SingComfy-0.2.0-linux-x86_64.rpm">Fedora / SUSE (.rpm)</a>
+              <a class="btn btn-glass btn-sm" data-release-asset="linux-x64-appimage" href="https://github.com/WinThiha/singcomfy/releases/download/desktop-v0.2.0/SingComfy-0.2.0-linux-x86_64.AppImage">AppImage</a>
+            </div>
+
+            <details class="dl-more">
+              <summary>Linux ARM64 &amp; quick install commands</summary>
+              <div class="dl-more-body">
+                <div class="arm-links">
+                  <a data-release-asset="linux-arm64-deb" href="https://github.com/WinThiha/singcomfy/releases/download/desktop-v0.2.0/SingComfy-0.2.0-linux-arm64.deb">ARM64 .deb</a>
+                  <a data-release-asset="linux-arm64-rpm" href="https://github.com/WinThiha/singcomfy/releases/download/desktop-v0.2.0/SingComfy-0.2.0-linux-aarch64.rpm">ARM64 .rpm</a>
+                  <a data-release-asset="linux-arm64-appimage" href="https://github.com/WinThiha/singcomfy/releases/download/desktop-v0.2.0/SingComfy-0.2.0-linux-arm64.AppImage">ARM64 .AppImage</a>
+                </div>
+                <p>Windows: run <code data-release-filename="win-exe">SingComfy-Setup-0.2.0.exe</code> or extract <code data-release-filename="win-zip">SingComfy-0.2.0-win.zip</code>.</p>
+                <pre><code>sudo apt install ./<span data-release-filename="linux-x64-deb">SingComfy-0.2.0-linux-amd64.deb</span></code></pre>
+                <pre><code>sudo dnf install ./<span data-release-filename="linux-x64-rpm">SingComfy-0.2.0-linux-x86_64.rpm</span></code></pre>
+                <pre><code>chmod +x <span data-release-filename="linux-x64-appimage">SingComfy-0.2.0-linux-x86_64.AppImage</span> &amp;&amp; ./<span data-release-filename="linux-x64-appimage">SingComfy-0.2.0-linux-x86_64.AppImage</span></code></pre>
+              </div>
+            </details>
+          </div>
+        </div>
+
+        <div class="chill-mascot-col gs-chill-mascot">
+          <div class="chill-aura" aria-hidden="true"></div>
+          <div class="mascot-wrap" data-mascot="chill" title="Tap for chill notes">
+            <div class="lofi-notes" aria-hidden="true">
+              <span>♪</span><span>♫</span><span>✦</span>
+            </div>
+            <img class="mascot-img mascot-chill-img" src="assets/mascot-chill.png" width="701" height="800" loading="lazy" decoding="async" alt="SingComfy mascot lounging comfortably on a dark plush cushion with headphones and a karaoke microphone">
+          </div>
+        </div>
+      </div>
     </div>
-    <div class="card">
-      <h3>Android</h3>
-      <ol>
-        <li>Open SingComfy and sing right away in the built-in <b>Sing</b> browser or local <b>Library</b>—no extra permissions needed, and Bluetooth speakers work out of the box.</li>
-        <li>To process external apps with <b>Live FX</b>, finish the short setup on the home screen (floating bubble + <b>SingComfy audio output</b> in Accessibility), tap <b>YouTube</b> under "Sing with", allow the screen-share prompt, and use the floating bubble to change the key.</li>
-      </ol>
-      <p class="note"><b>"Restricted setting" when turning on SingComfy audio output?</b> Android blocks accessibility settings for sideloaded apps. Open <b>Settings → Apps → SingComfy</b>, tap <b>⋮</b> (top right), choose <b>Allow restricted settings</b>, then turn it on. Apps that block audio capture (like Netflix) can't be processed by Live FX.</p>
+  </section>
+
+  <!-- ==================== MAIN FEATURES ==================== -->
+  <section id="features" class="flow-band features-section" aria-labelledby="features-heading">
+    <div class="wrap">
+      <div class="stage-head gs-reveal">
+        <div>
+          <div class="stage-eyebrow">✦ Built for Real Karaoke Sessions</div>
+          <h2 id="features-heading" class="stage-title">Everything you need.<br><span class="pop-grad">Zero clutter.</span></h2>
+        </div>
+      </div>
+
+      <div class="feat-grid">
+        <article class="feat-card">
+          <span class="feat-tag">Pitch &amp; Tempo</span>
+          <h3>±12 Semitones Live</h3>
+          <p>Shift any song's key up or down in half-step or full-step increments and adjust playback speed independently—powered by Signalsmith Stretch DSP on desktop.</p>
+        </article>
+
+        <article class="feat-card c-cyan">
+          <span class="feat-tag">9:16 Recorder</span>
+          <h3>Record &amp; Mix Locally</h3>
+          <p>Capture vertical karaoke covers with your camera or reactive visualizers, live mic + backing stem mixing, pause/resume, and local MP4 or audio export.</p>
+        </article>
+
+        <article class="feat-card c-gold">
+          <span class="feat-tag">Sing Browser</span>
+          <h3>YouTube &amp; Local Library</h3>
+          <p>Open YouTube, YouTube Music, SoundCloud, direct HTTPS streams, or your own audio/video files with saved per-song keys, A–B section loops, and an Up Next queue.</p>
+        </article>
+
+        <article class="feat-card c-cyan">
+          <span class="feat-tag">Android Exclusive</span>
+          <h3>Live FX Floating Bubble</h3>
+          <p>Process audio from external Android apps like YouTube with a floating key/EQ bubble and normal hardware volume buttons—no root needed.</p>
+        </article>
+
+        <article class="feat-card">
+          <span class="feat-tag">Audio Engine</span>
+          <h3>Vocal Remover &amp; 10-Band EQ</h3>
+          <p>Reduce lead vocals while keeping bass punchy, dial in karaoke/vocal/bass presets (plus custom EQ on desktop), and stay loud and clean with a built-in limiter.</p>
+        </article>
+
+        <article class="feat-card c-gold">
+          <span class="feat-tag">Desktop Studio</span>
+          <h3>Shortcuts &amp; Auto-Updates</h3>
+          <p>Fullscreen karaoke overlay, instant key/vocal shortcuts (<code>[</code>, <code>]</code>, <code>0</code>, <code>V</code>), audio output device picker, Songbook JSON backup, and GitHub auto-updates.</p>
+        </article>
+      </div>
     </div>
-  </div>
+  </section>
 
-  <h2>Questions</h2>
-  <details><summary>How do I change the key of a YouTube song on Android, Windows, or Linux?</summary><p>On Windows or Linux, open SingComfy Desktop, play any YouTube or music page in the built-in Sing Browser, and adjust the key in Sound Studio or with keyboard shortcuts (<code>[</code> and <code>]</code>). On Android, use the built-in Sing browser directly or start Live FX over the YouTube app and adjust the key from the floating bubble.</p></details>
-  <details><summary>Does SingComfy work on Windows and Linux PCs?</summary><p>Yes. SingComfy Desktop is available for Windows 10/11 (installer and portable zip) and Linux (.deb, .rpm, and AppImage) with Signalsmith Stretch real-time pitch shifting, vocal removal, 10-band EQ, local library playback, Songbook key memory, and audio output device selection.</p></details>
-  <details><summary>Can I remove the vocals from a YouTube song?</summary><p>Yes. SingComfy's vocal remover reduces the lead vocal on most studio recordings across Android, Windows, and Linux so you can sing over the music.</p></details>
-  <details><summary>Does SingComfy need root on Android?</summary><p>No. The built-in Sing browser and local Library need no special permissions, and Live FX uses Android's standard playback capture feature on Android 10 or newer.</p></details>
-  <details><summary>Does it work with a Bluetooth karaoke speaker?</summary><p>Yes. On Windows, Linux, and Android's Sing browser or Library, audio routes straight to your Bluetooth speaker. When using Live FX over external Android apps, turn on "SingComfy audio output" in Settings → Accessibility so only the processed sound plays through your speaker.</p></details>
-  <details><summary>Is SingComfy free?</summary><p>Yes. SingComfy is free and open source (GPL-3.0) on Android, Windows, and Linux, with no ads and no tracking.</p></details>
+  <!-- ==================== FAQ ==================== -->
+  <section id="faq" class="flow-band faq-section" aria-labelledby="faq-heading">
+    <div class="wrap">
+      <div class="stage-head gs-reveal">
+        <div>
+          <div class="stage-eyebrow">✦ Good To Know</div>
+          <h2 id="faq-heading" class="stage-title">Questions that <span class="chill-grad">actually matter.</span></h2>
+        </div>
+      </div>
 
+      <div class="faq-list">
+        <details class="faq-item" open>
+          <summary>Does SingComfy work with YouTube and Bluetooth karaoke speakers?</summary>
+          <p>Yes. In the built-in <strong>Sing</strong> browser and local <strong>Library</strong> (Android, Windows, and Linux), audio routes straight to your Bluetooth speaker with no extra setup. When using Android <strong>Live FX</strong> over the external YouTube app, turn on <strong>SingComfy audio output</strong> in <strong>Settings → Accessibility</strong> so the original audio is muted and only the pitch-shifted sound plays.</p>
+        </details>
 
-  <footer>
-    <a href="privacy.html">Privacy policy</a> · <a href="https://github.com/WinThiha/singcomfy/issues">Report a problem</a> · <a href="https://github.com/WinThiha/singcomfy/releases">All releases</a>
-  </footer>
-</div>
+        <details class="faq-item">
+          <summary>Why does Android warn about "unknown apps", Play Protect, or "Restricted setting"?</summary>
+          <p>SingComfy is installed directly as an open-source APK from GitHub Releases rather than the Play Store. Allow your browser or file manager to install unknown apps, and tap <strong>More details → Install anyway</strong> if Play Protect prompts. If Android blocks Accessibility with <strong>"Restricted setting"</strong>, open <strong>Settings → Apps → SingComfy → ⋮ → Allow restricted settings</strong>, then enable SingComfy audio output.</p>
+        </details>
+
+        <details class="faq-item">
+          <summary>Does Android Live FX need root—and why can't it capture some apps?</summary>
+          <p>No root is needed; Live FX uses Android 10+'s built-in playback capture feature. DRM-protected apps (like Netflix) block external audio capture by design. For YouTube, SoundCloud, or local songs, the built-in <strong>Sing</strong> browser and <strong>Library</strong> always work without capture restrictions.</p>
+        </details>
+
+        <details class="faq-item">
+          <summary>Are my microphone, camera, and 9:16 recordings uploaded anywhere?</summary>
+          <p>No. Recorder Mode mixes your mic, optional camera, visualizers, and backing track strictly locally on your device and saves exports directly to your storage. Nothing is uploaded unless you share the exported file yourself.</p>
+        </details>
+
+        <details class="faq-item">
+          <summary>Windows SmartScreen or Ubuntu 24.04+ install issues—what should I pick?</summary>
+          <p>Desktop builds are open-source and unsigned, so if Windows SmartScreen warns you, choose <strong>More info → Run anyway</strong>. On Ubuntu 24.04+, install the <code>.deb</code> package for out-of-the-box Chromium sandbox support. Both Android and Desktop check GitHub Releases for future updates automatically.</p>
+        </details>
+
+        <details class="faq-item">
+          <summary>Is SingComfy free and open source?</summary>
+          <p>Yes. SingComfy is free and open source under <strong>GPL-3.0</strong> on Android, Windows, and Linux—no ads, no paywalls, no account required, and zero tracking inside the apps.</p>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== ENCORE & FOOTER ==================== -->
+  <section class="flow-band encore" aria-label="Download and footer">
+    <div class="wrap gs-reveal">
+      <h2 class="encore-title">Ready for your <span class="chill-grad">encore?</span></h2>
+      <div class="encore-actions">
+        <a class="btn btn-pink" href="https://github.com/WinThiha/singcomfy/releases/latest/download/SingComfy.apk">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z"/></svg>
+          Download Android APK
+        </a>
+        <a class="btn btn-glass" href="#desktop">Desktop Builds ↑</a>
+        <a class="btn btn-glass" href="#top">Back to Top ↑</a>
+      </div>
+      <footer>
+        <a href="privacy.html">Privacy policy</a> · <a href="https://github.com/WinThiha/singcomfy/issues">Report a problem</a> · <a href="https://github.com/WinThiha/singcomfy/releases">All releases</a> · <a href="https://github.com/WinThiha/singcomfy">GitHub</a>
+      </footer>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const isLinuxDesktop = /linux/i.test(navigator.userAgent) && !/android/i.test(navigator.userAgent);
+
+  // ---- Hero Desktop Split Download Popover ----
+  const split = document.getElementById('hero-desktop-split');
+  const splitToggle = document.getElementById('hero-desktop-toggle');
+  const heroPrimary = document.getElementById('hero-desktop-primary');
+  const heroLabel = document.getElementById('hero-desktop-label');
+  const heroMenu = document.getElementById('hero-dl-menu');
+
+  if (isLinuxDesktop && heroPrimary && heroMenu) {
+    const linuxDeb = heroMenu.querySelector('[data-release-asset="linux-x64-deb"]');
+    if (linuxDeb) {
+      heroPrimary.href = linuxDeb.href;
+      heroLabel.textContent = 'Linux (.deb)';
+    }
+  }
+  function setSplitOpen(open) {
+    split.classList.toggle('open', open);
+    splitToggle.setAttribute('aria-expanded', String(open));
+  }
+  splitToggle.addEventListener('click', e => {
+    e.stopPropagation();
+    setSplitOpen(!split.classList.contains('open'));
+  });
+  document.getElementById('hero-dl-more').addEventListener('click', () => setSplitOpen(false));
+  document.addEventListener('click', e => {
+    if (split.classList.contains('open') && !split.contains(e.target)) setSplitOpen(false);
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && split.classList.contains('open')) setSplitOpen(false);
+  });
+
+  // ---- Desktop Monitor View Switcher ----
+  const dTabs = [...document.querySelectorAll('[data-desktop-view]')];
+  const dPanes = [...document.querySelectorAll('[data-desktop-pane]')];
+  dTabs.forEach(tab => {
+    tab.addEventListener('click', () => {
+      const target = tab.dataset.desktopView;
+      dTabs.forEach(t => {
+        const active = t.dataset.desktopView === target;
+        t.classList.toggle('active', active);
+        t.setAttribute('aria-selected', String(active));
+      });
+      dPanes.forEach(p => p.classList.toggle('active', p.dataset.desktopPane === target));
+    });
+  });
+
+  // ---- Desktop Direct Download OS Switcher ----
+  const osTabs = [...document.querySelectorAll('[data-os-tab]')];
+  const osPanes = [...document.querySelectorAll('[data-os-pane]')];
+  function selectOs(os) {
+    osTabs.forEach(t => {
+      const active = t.dataset.osTab === os;
+      t.classList.toggle('active', active);
+      t.setAttribute('aria-selected', String(active));
+    });
+    osPanes.forEach(p => p.classList.toggle('active', p.dataset.osPane === os));
+  }
+  osTabs.forEach(t => t.addEventListener('click', () => selectOs(t.dataset.osTab)));
+  if (isLinuxDesktop) selectOs('linux');
+
+  // ---- Android 3-Phone Spotlight Switcher ----
+  const phones = [...document.querySelectorAll('.phone-card')];
+  phones.forEach(card => {
+    const activate = () => {
+      phones.forEach(c => c.classList.toggle('featured', c === card));
+    };
+    card.addEventListener('click', activate);
+    card.addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(); }
+    });
+  });
+
+  // ---- Hero Interactive Key-Shifter Toy + Click-to-Cycle 3 Poses ----
+  let semitone = 0;
+  const readout = document.getElementById('key-readout');
+  const heroChip = document.getElementById('hero-chip');
+  const heroSubchip = document.getElementById('hero-subchip');
+  const heroStage = document.getElementById('hero-stage');
+  const stageFlash = document.getElementById('stage-flash');
+  const heroRig = document.getElementById('hero-mascot-rig');
+  const heroPuppet = document.getElementById('hero-puppet');
+  const heroClickStage = document.getElementById('hero-click-stage');
+  const heroBodyTrack = document.getElementById('hero-body-track');
+  const heroHeadTrack = document.getElementById('hero-head-track');
+  const heroHeadReact = document.getElementById('hero-head-react');
+  const heroPupilL = document.getElementById('hero-pupil-l');
+  const heroPupilR = document.getElementById('hero-pupil-r');
+  const heroLidL = document.getElementById('hero-lid-l');
+  const heroLidR = document.getElementById('hero-lid-r');
+  const heroSection = document.getElementById('top');
+  const poseViews = [...document.querySelectorAll('[data-pose-view]')];
+  const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let keySingTimer = 0;
+
+  function triggerBlink(winkOnly = false) {
+    if (reducedMotion || currentPose !== 'stage' || !heroLidL || !heroLidR) return;
+    if (!winkOnly) heroLidL.classList.add('closed');
+    heroLidR.classList.add('closed');
+    setTimeout(() => {
+      heroLidL.classList.remove('closed');
+      heroLidR.classList.remove('closed');
+    }, winkOnly ? 220 : 125);
+  }
+  if (!reducedMotion && heroLidL && heroLidR) {
+    (function loopBlink() {
+      setTimeout(() => {
+        if (heroSection && heroSection.classList.contains('in-view')) triggerBlink(false);
+        loopBlink();
+      }, 3200 + Math.random() * 2400);
+    })();
+  }
+
+  const poseMeta = {
+    stage: { sub: '✦ VOCAL REMOVER', palette: ['#ffd23f', '#ff3d8b', '#d8b4fe'] },
+    lounge: { sub: '✦ DESKTOP STUDIO', palette: ['#ffd23f', '#ff9f43', '#d8b4fe'] },
+    phone: { sub: '✦ 9:16 RECORDER', palette: ['#2ef2ff', '#ff3d8b', '#ffd23f'] },
+  };
+  const poseOrder = ['stage', 'lounge', 'phone'];
+  let currentPose = 'stage';
+
+  function refreshHeroChip() {
+    const label = semitone === 0 ? 'KEY 0' : `KEY ${semitone > 0 ? '+' : ''}${semitone}`;
+    readout.textContent = label;
+    heroChip.textContent = `${label} · LIVE`;
+  }
+
+  function triggerHeadKeyNod(delta) {
+    if (reducedMotion || !window.gsap || !heroHeadReact) return;
+    gsap.killTweensOf(heroHeadReact);
+    gsap.timeline()
+      .to(heroHeadReact, { rotation: delta > 0 ? -7 : 7, y: delta > 0 ? -5 : 4, duration: 0.14, ease: 'power2.out' })
+      .to(heroHeadReact, { rotation: 0, y: 0, duration: 0.34, ease: 'elastic.out(1, 0.5)' });
+  }
+
+  function updateKey(delta) {
+    semitone = Math.max(-12, Math.min(12, semitone + delta));
+    refreshHeroChip();
+    triggerHeadKeyNod(delta);
+    triggerBlink(true);
+    if (heroStage && heroSection) {
+      heroStage.classList.add('is-singing');
+      heroSection.classList.add('is-singing');
+      clearTimeout(keySingTimer);
+      keySingTimer = setTimeout(() => {
+        if (!heroStage.matches(':hover')) {
+          heroStage.classList.remove('is-singing');
+          heroSection.classList.remove('is-singing');
+        }
+      }, 850);
+    }
+    spawnNotes(heroRig, semitone >= 0 ? ['#ffd23f', '#ff3d8b'] : ['#2ef2ff', '#d8b4fe'], false);
+  }
+  document.getElementById('key-up').addEventListener('click', () => updateKey(1));
+  document.getElementById('key-down').addEventListener('click', () => updateKey(-1));
+
+  // Switch outfit & pose cleanly on click (spotlight flash + stage pop)
+  function switchHeroPose(nextPose, animate = true) {
+    if (!poseMeta[nextPose]) return;
+    currentPose = nextPose;
+    heroStage.dataset.pose = currentPose;
+    poseViews.forEach(v => v.classList.toggle('active', v.dataset.poseView === currentPose));
+    heroSubchip.textContent = poseMeta[currentPose].sub;
+
+    if (!animate || reducedMotion) return;
+    if (window.gsap && heroClickStage) {
+      gsap.killTweensOf([heroClickStage, stageFlash, heroHeadReact]);
+      if (stageFlash) {
+        gsap.fromTo(stageFlash,
+          { opacity: 0.9, scale: 0.72 },
+          { opacity: 0, scale: 1.25, duration: 0.45, ease: 'power2.out' }
+        );
+      }
+      gsap.timeline()
+        .fromTo(heroClickStage,
+          { y: 12, scale: 0.92, rotation: -3 },
+          { y: -12, scale: 1.04, rotation: 2.5, duration: 0.22, ease: 'power2.out' }
+        )
+        .to(heroClickStage, { y: 0, scale: 1, rotation: 0, duration: 0.46, ease: 'elastic.out(1, 0.55)' });
+      if (heroHeadReact && currentPose === 'stage') {
+        gsap.timeline()
+          .to(heroHeadReact, { rotation: -8, y: -4, duration: 0.16, ease: 'power2.out' })
+          .to(heroHeadReact, { rotation: 0, y: 0, duration: 0.36, ease: 'elastic.out(1, 0.5)' });
+      }
+    } else {
+      heroRig.classList.remove('popped');
+      void heroRig.offsetWidth;
+      heroRig.classList.add('popped');
+      setTimeout(() => heroRig.classList.remove('popped'), 620);
+    }
+    spawnNotes(heroRig, poseMeta[currentPose].palette, false);
+  }
+
+  // ---- Hero Mascot Cursor-Following Head & Stage Presence ----
+  if (!reducedMotion && heroPuppet && heroHeadTrack && heroBodyTrack) {
+    let targetX = 0, targetY = 0, curX = 0, curY = 0, rafId = 0;
+    let overStage = false, lastTrailAt = 0;
+
+    function tickHead() {
+      curX += (targetX - curX) * 0.14;
+      curY += (targetY - curY) * 0.14;
+
+      if (currentPose === 'stage') {
+        heroHeadTrack.style.transform =
+          `perspective(680px) translate3d(${(curX * 3.2).toFixed(2)}px, ${(curY * 2.2).toFixed(2)}px, 0) ` +
+          `rotateZ(${(curX * 4.6 + curY * 0.8).toFixed(2)}deg) rotateY(${(curX * 9.5).toFixed(2)}deg) rotateX(${(-curY * 6.0).toFixed(2)}deg)`;
+        heroBodyTrack.style.transform =
+          `translate3d(${(curX * 1.8).toFixed(2)}px, ${(curY * 1.0).toFixed(2)}px, 0) rotateZ(${(curX * 1.4).toFixed(2)}deg)`;
+        if (heroPupilL && heroPupilR) {
+          const px = (curX * 3.0).toFixed(2);
+          const py = (curY * 1.4).toFixed(2);
+          const t = `translate(${px} ${py})`;
+          heroPupilL.setAttribute('transform', t);
+          heroPupilR.setAttribute('transform', t);
+        }
+      } else {
+        heroBodyTrack.style.transform =
+          `perspective(820px) translate3d(${(curX * 4).toFixed(2)}px, ${(curY * 2.5).toFixed(2)}px, 0) ` +
+          `rotateY(${(curX * 8).toFixed(2)}deg) rotateX(${(-curY * 5).toFixed(2)}deg) rotateZ(${(curX * 2.2).toFixed(2)}deg)`;
+      }
+
+      if (Math.abs(targetX - curX) > 0.001 || Math.abs(targetY - curY) > 0.001) {
+        rafId = requestAnimationFrame(tickHead);
+      } else {
+        rafId = 0;
+      }
+    }
+    function scheduleHead() {
+      if (!rafId) rafId = requestAnimationFrame(tickHead);
+    }
+
+    if (heroStage) {
+      heroStage.addEventListener('pointerenter', () => {
+        overStage = true;
+        heroStage.classList.add('is-singing');
+        heroSection.classList.add('is-singing');
+      });
+      heroStage.addEventListener('pointerleave', () => {
+        overStage = false;
+        heroStage.classList.remove('is-singing');
+        heroSection.classList.remove('is-singing');
+      });
+    }
+
+    window.addEventListener('pointermove', e => {
+      if (heroSection && !heroSection.classList.contains('in-view')) return;
+      const rect = heroPuppet.getBoundingClientRect();
+      if (!rect.width || !rect.height) return;
+      const pivotX = rect.left + rect.width * 0.537;
+      const pivotY = rect.top + rect.height * 0.14;
+      targetX = Math.max(-1, Math.min(1, (e.clientX - pivotX) / 420));
+      targetY = Math.max(-1, Math.min(1, (e.clientY - pivotY) / 340));
+      scheduleHead();
+
+      if (overStage) {
+        const now = performance.now();
+        if (now - lastTrailAt > 420 && Math.hypot(e.movementX || 0, e.movementY || 0) > 6) {
+          lastTrailAt = now;
+          const stageRect = heroRig.getBoundingClientRect();
+          const note = document.createElement('span');
+          note.className = 'burst-note';
+          note.textContent = noteGlyphs[Math.floor(Math.random() * noteGlyphs.length)];
+          const pal = poseMeta[currentPose].palette;
+          note.style.color = pal[Math.floor(Math.random() * pal.length)];
+          note.style.fontSize = '1.05rem';
+          note.style.left = (e.clientX - stageRect.left) + 'px';
+          note.style.top = (e.clientY - stageRect.top) + 'px';
+          note.style.setProperty('--tx', (Math.random() * 54 - 27).toFixed(0) + 'px');
+          note.style.setProperty('--ty', (-40 - Math.random() * 44).toFixed(0) + 'px');
+          note.style.setProperty('--rot', (Math.random() * 40 - 20).toFixed(0) + 'deg');
+          heroRig.appendChild(note);
+          setTimeout(() => note.remove(), 1100);
+        }
+      }
+    }, { passive: true });
+
+    document.documentElement.addEventListener('pointerleave', () => {
+      targetX = 0;
+      targetY = 0;
+      scheduleHead();
+    });
+  }
+
+  // ---- Mascot Tap Pop + Musical Note Burst ----
+  const noteGlyphs = ['♪', '♫', '✦', '★'];
+  function spawnNotes(container, palette = ['#ffd23f', '#ff3d8b', '#2ef2ff', '#d8b4fe'], animate = true) {
+    if (!container) return;
+    if (animate) {
+      if (container === heroRig) {
+        const nextIdx = (poseOrder.indexOf(currentPose) + 1) % poseOrder.length;
+        switchHeroPose(poseOrder[nextIdx], true);
+        return;
+      }
+      container.classList.remove('popped');
+      void container.offsetWidth;
+      container.classList.add('popped');
+      setTimeout(() => container.classList.remove('popped'), 580);
+    }
+    for (let i = 0; i < 7; i++) {
+      const el = document.createElement('span');
+      el.className = 'burst-note';
+      el.textContent = noteGlyphs[i % noteGlyphs.length];
+      el.style.color = palette[i % palette.length];
+      el.style.left = (32 + Math.random() * 34) + '%';
+      el.style.top = (20 + Math.random() * 32) + '%';
+      el.style.setProperty('--tx', (Math.random() * 150 - 75).toFixed(0) + 'px');
+      el.style.setProperty('--ty', (-60 - Math.random() * 90).toFixed(0) + 'px');
+      el.style.setProperty('--rot', (Math.random() * 64 - 32).toFixed(0) + 'deg');
+      container.appendChild(el);
+      setTimeout(() => el.remove(), 1200);
+    }
+  }
+  document.querySelectorAll('[data-mascot]').forEach(m => {
+    m.addEventListener('click', () => spawnNotes(m));
+  });
+
+  // ---- Pause off-screen CSS micro-animations ----
+  const scopes = document.querySelectorAll('.anim-scope');
+  if ('IntersectionObserver' in window) {
+    const io = new IntersectionObserver(entries => {
+      entries.forEach(entry => entry.target.classList.toggle('in-view', entry.isIntersecting));
+    }, { rootMargin: '80px 0px' });
+    scopes.forEach(el => io.observe(el));
+  } else {
+    scopes.forEach(el => el.classList.add('in-view'));
+  }
+
+  // ---- GSAP ScrollTrigger Scroll-Anchored Animations (GPU transform/opacity only) ----
+  document.addEventListener('DOMContentLoaded', () => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (!window.gsap || !window.ScrollTrigger) return;
+    gsap.registerPlugin(ScrollTrigger);
+
+    // Top reading progress line
+    gsap.to('#scroll-progress', {
+      scaleX: 1,
+      ease: 'none',
+      scrollTrigger: { trigger: document.body, start: 'top top', end: 'bottom bottom', scrub: true }
+    });
+
+    // Overhead beams subtly sweep with scroll
+    gsap.to('.top-lights .beam-1', {
+      rotation: -2,
+      ease: 'none',
+      scrollTrigger: { trigger: '.hero', start: 'top top', end: 'bottom top', scrub: 0.8 }
+    });
+    gsap.to('.top-lights .beam-3', {
+      rotation: 2,
+      ease: 'none',
+      scrollTrigger: { trigger: '.hero', start: 'top top', end: 'bottom top', scrub: 0.8 }
+    });
+
+    // Subtle Hero parallax depth on scroll-out
+    gsap.to('.mascot-stage', {
+      y: -36,
+      ease: 'none',
+      scrollTrigger: { trigger: '.hero', start: 'top top', end: 'bottom top', scrub: 0.7 }
+    });
+
+    // Section headers glide smoothly into place
+    gsap.utils.toArray('.gs-reveal').forEach(el => {
+      gsap.from(el, {
+        y: 34,
+        opacity: 0,
+        duration: 0.75,
+        ease: 'power2.out',
+        clearProps: 'transform,opacity',
+        scrollTrigger: { trigger: el, start: 'top 86%', once: true }
+      });
+    });
+
+    // Android stage: scrubbed mascot depth + 3-phone fan-out
+    gsap.fromTo('.gs-pop-mascot',
+      { y: 42 },
+      {
+        y: -18,
+        ease: 'none',
+        scrollTrigger: { trigger: '#android', start: 'top 85%', end: 'bottom 25%', scrub: 0.8 }
+      }
+    );
+    gsap.from('.gs-phone-left', {
+      x: -28, y: 26, opacity: 0.25,
+      ease: 'none',
+      scrollTrigger: { trigger: '#phones-rig', start: 'top 92%', end: 'top 48%', scrub: 0.7 }
+    });
+    gsap.from('.gs-phone-center', {
+      y: 44, scale: 0.94, opacity: 0.3,
+      ease: 'none',
+      scrollTrigger: { trigger: '#phones-rig', start: 'top 94%', end: 'top 46%', scrub: 0.7 }
+    });
+    gsap.from('.gs-phone-right', {
+      x: 28, y: 26, opacity: 0.25,
+      ease: 'none',
+      scrollTrigger: { trigger: '#phones-rig', start: 'top 92%', end: 'top 48%', scrub: 0.7 }
+    });
+
+    // Desktop stage: monitor lift + cozy mascot opposite drift + bokeh parallax
+    gsap.from('.gs-monitor', {
+      y: 46, scale: 0.96, opacity: 0.35,
+      ease: 'none',
+      scrollTrigger: { trigger: '#desktop', start: 'top 90%', end: 'top 42%', scrub: 0.7 }
+    });
+    gsap.fromTo('.gs-chill-mascot',
+      { y: 38 },
+      {
+        y: -22,
+        ease: 'none',
+        scrollTrigger: { trigger: '#desktop', start: 'top 85%', end: 'bottom 20%', scrub: 0.9 }
+      }
+    );
+    gsap.to('.bokeh', {
+      y: -70,
+      ease: 'none',
+      stagger: 0.05,
+      scrollTrigger: { trigger: '#desktop', start: 'top bottom', end: 'bottom top', scrub: 1 }
+    });
+
+    // Main features staggered reveal
+    gsap.from('.feat-card', {
+      y: 30,
+      opacity: 0,
+      duration: 0.65,
+      stagger: 0.07,
+      ease: 'power2.out',
+      clearProps: 'transform,opacity',
+      scrollTrigger: { trigger: '.feat-grid', start: 'top 84%', once: true }
+    });
+
+    // FAQ staggered reveal
+    gsap.from('.faq-item', {
+      y: 22,
+      opacity: 0,
+      duration: 0.55,
+      stagger: 0.06,
+      ease: 'power2.out',
+      clearProps: 'transform,opacity',
+      scrollTrigger: { trigger: '.faq-list', start: 'top 86%', once: true }
+    });
+  });
+})();
+</script>
+<!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "0a92769ac8c0482285da32ce3ba747d5"}'></script><!-- End Cloudflare Web Analytics -->
 </body>
 </html>

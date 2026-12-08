@@ -27,9 +27,12 @@
 <div class="wrap">
   <p><a href="./">← SingComfy</a></p>
   <h1>Privacy policy</h1>
-  <p class="muted">SingComfy for Android, Windows &amp; Linux · Last updated: November 29, 2026</p>
+  <p class="muted">SingComfy for Android, Windows &amp; Linux · Last updated: December 8, 2026</p>
 
-  <p>SingComfy is a free, open-source karaoke app for Android, Windows, and Linux. <b>It does not collect, store or share any personal data.</b> It has no accounts, no ads, no analytics and no tracking. All audio processing happens locally on your device.</p>
+  <p>SingComfy is a free, open-source karaoke app for Android, Windows, and Linux. <b>The apps do not collect, store, or share any personal data.</b> They have no accounts, no ads, no analytics, and no tracking. All audio processing happens locally on your device.</p>
+
+  <h2>Recorder Mode (microphone &amp; camera)</h2>
+  <p>When you open Recorder Mode, SingComfy asks for microphone access (and optional camera access if you record video). Audio and video are mixed and exported <b>strictly locally on your device</b>. Nothing is uploaded, transmitted, or shared unless you explicitly choose to share an exported file yourself.</p>
 
   <h2>Audio from other apps (Live FX)</h2>
   <p>When you turn on Live FX, Android asks you to allow screen capture. SingComfy uses this permission <b>only for audio playback capture</b>. It processes the sound other apps are playing (key change, vocal remover, EQ) and plays it back right away. The audio is never recorded, saved, or sent anywhere, and SingComfy never captures your screen image. Live FX stops when you tap Stop, and Android shows a status-bar icon while it runs.</p>
@@ -37,7 +40,9 @@
   <h2>Permissions and why they're needed</h2>
   <table>
     <tr><th>Permission</th><th>Used for</th></tr>
-    <tr><td>Record audio / screen capture <i>(GitHub build only)</i></td><td>Required by Android for Live FX to process other apps' audio. Your microphone is never used.</td></tr>
+    <tr><td>Microphone (Record audio)</td><td>Used by Recorder Mode to record your voice locally alongside the backing track. In the Android GitHub build, Android also requires this permission for Live FX playback capture.</td></tr>
+    <tr><td>Camera <i>(optional)</i></td><td>Used only when you choose camera mode in Recorder Mode to record 9:16 karaoke videos locally.</td></tr>
+    <tr><td>Screen capture <i>(Android GitHub build only)</i></td><td>Required by Android for Live FX to process other apps' audio. SingComfy never captures your screen image.</td></tr>
     <tr><td>Music and video access</td><td>Shows audio files in Library (plus optional video access in the GitHub build).</td></tr>
     <tr><td>Display over other apps <i>(GitHub build only)</i></td><td>The floating bubble with the key and EQ controls.</td></tr>
     <tr><td>Accessibility service ("SingComfy audio output", optional, <i>GitHub build only</i>)</td><td>Gives SingComfy its own audio channel, so the original sound is muted while you hear the processed version. While Live FX is on, it also turns the volume buttons into karaoke volume buttons. It only reacts to the volume up/down buttons, does not read screen content or what you type, and collects nothing.</td></tr>
@@ -48,7 +53,8 @@
   <h2>Network connections</h2>
   <ul>
     <li><b>Sing browser &amp; websites:</b> The Sing tab is an HTTPS-only web browser (defaulting to m.youtube.com). Sites you visit handle their own requests and may store cookies on your device, as in any browser.</li>
-    <li><b>Update check (GitHub build only):</b> SingComfy automatically checks the GitHub API (api.github.com) at most once every 6 hours, plus whenever you manually tap <b>Check for updates</b>. No personal information is sent.</li>
+    <li><b>Update check (Desktop &amp; Android GitHub build):</b> SingComfy checks GitHub Releases (api.github.com) for newer versions and whenever you manually tap <b>Check for updates</b>. No personal information is sent.</li>
+    <li><b>Project website (Cloudflare Web Analytics):</b> This website uses privacy-friendly, cookieless Cloudflare Web Analytics for basic aggregate page-view and performance metrics. The SingComfy apps themselves contain no analytics or tracking.</li>
   </ul>
 
   <h2>Data stored on your device</h2>
@@ -60,5 +66,6 @@
   <h2>Changes and contact</h2>
   <p>Changes to this policy will be posted on this page. Questions? Open an issue at <a href="https://github.com/WinThiha/singcomfy/issues">github.com/WinThiha/singcomfy/issues</a>.</p>
 </div>
+<!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "0a92769ac8c0482285da32ce3ba747d5"}'></script><!-- End Cloudflare Web Analytics -->
 </body>
 </html>

@@ -4,22 +4,28 @@
 
 # SingComfy: every song, in your key
 
-Too high? Too low? SingComfy is a free, open-source **karaoke player & key changer** for **Android, Windows, and Linux**. Sing from YouTube, music websites, or your own local library—shift pitch (`±12` semitones) and tempo independently, reduce lead vocals, loop sections (A–B), save per-song keys in your Songbook, and tune with a 10-band EQ.
+Too high? Too low? SingComfy is a free, open-source **karaoke player & key changer** for **Android, Windows, and Linux**. Sing from YouTube, music websites, or your own local library—shift pitch (`±12` semitones) and tempo independently, reduce lead vocals, loop sections (A–B), record 9:16 karaoke covers, save per-song keys in your Songbook, and tune with a 10-band EQ.
 
 **[⬇ Download for Android (APK)](https://github.com/WinThiha/singcomfy/releases/latest/download/SingComfy.apk)** · **[⬇ Download for Windows & Linux](https://winthiha.github.io/singcomfy/#desktop)** · [Website](https://winthiha.github.io/singcomfy/) · [Privacy policy](https://winthiha.github.io/singcomfy/privacy.html)
 
 <p>
-  <img src="docs/screenshots/home.png" width="220" alt="Home screen">
-  <img src="docs/screenshots/live.png" width="220" alt="Live FX running">
-  <img src="docs/screenshots/panel.png" width="220" alt="Floating control panel">
+  <img src="docs/screenshots/android-sing.png" width="210" alt="Android Sing Browser">
+  <img src="docs/screenshots/android-recorder.png" width="210" alt="Android 9:16 Recorder Mode">
+  <img src="docs/screenshots/android-live.png" width="210" alt="Android Live FX floating panel">
+</p>
+
+<p>
+  <img src="docs/screenshots/desktop-studio.png" width="420" alt="Desktop Sing Studio">
+  <img src="docs/screenshots/desktop-recorder.png" width="420" alt="Desktop 9:16 Recorder Mode">
 </p>
 
 ## Features
-- **Desktop app (Windows 10/11 & Linux):** Electron + React Studio in [`desktop/`](desktop/) powered by **Signalsmith Stretch** WASM AudioWorklet (`±12` semitones, Low-Latency & Max Clarity modes, optional formant preservation, `0.5×–1.5×` tempo), embedded Sing Browser with closed Shadow DOM fullscreen controls, local watched-folder & drag-and-drop media player (including HLS `.m3u8`), 10-band EQ with custom presets, Songbook key memory + JSON export/import, Up Next queue, audio output device routing, and global keyboard shortcuts.
+- **Desktop app (Windows 10/11 & Linux):** Electron + React Studio in [`desktop/`](desktop/) powered by **Signalsmith Stretch** WASM AudioWorklet (`±12` semitones, Low-Latency & Max Clarity modes, optional formant preservation, `0.5×–1.5×` tempo), embedded Sing Browser with closed Shadow DOM fullscreen controls, local watched-folder & drag-and-drop media player (including HLS `.m3u8`), 9:16 **Recorder Mode** with live stem mixing and visualizers, 10-band EQ with custom presets, Songbook key memory + JSON export/import, Up Next queue, audio output device routing, global keyboard shortcuts, and in-app auto-updates.
 - **Android Sing browser:** Opens `m.youtube.com` and other HTTPS music/karaoke sites with real-time Web Audio DSP — pitch shift (`AudioWorklet` WSOLA with automatic fallback), 160 Hz bass-preserving vocal remover, 10-band EQ, gain limiter, speed control, A–B loop, fullscreen key controls, song bookmarks, and per-video saved key memory. Plays directly on the normal media stream for clean Bluetooth A2DP stereo output with standard volume buttons.
 - **Android Library player:** Local audio and video playback backed by ExoPlayer + custom PCM `DspChain` (`±12` semitones, `Male −5` / `Female +5` quick presets, tempo control, vocal remover, EQ, and A–B loop), plus direct HTTPS media links.
+- **Android 9:16 Recorder Mode:** Unified split view for recording vertical karaoke covers with camera or audio visualizers, live mic + backing stem mixing, pause/resume, and local MP4/audio export.
 - **Android Live FX (`github` flavor only):** System-wide `AudioPlaybackCapture` + optional Accessibility channel & floating bubble to process external apps (official YouTube app, YouTube Music, Chrome…) when sideloaded.
-- **Self-update check (`github` flavor only):** Checks GitHub Releases for newer APK versions.
+- **In-app auto-updates (Desktop & Android `github` flavor):** Checks GitHub Releases for newer versions.
 
 ## Build flavors
 SingComfy builds from two product flavors:
