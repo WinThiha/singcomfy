@@ -4,22 +4,23 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
-<title>SingComfy: Karaoke Player &amp; Key Changer (Android, PC)</title>
-<meta name="description" content="Sing any song in your key on Android, Windows &amp; Linux. Built-in karaoke browser, local media player, real-time pitch &amp; tempo, vocal remover, 10-band EQ, and 9:16 Recorder Mode.">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>SingComfy: Free Karaoke Player &amp; Key Changer (Android, PC)</title>
+<meta name="description" content="Free, open-source karaoke player &amp; key changer for Android, Windows &amp; Linux. Built-in karaoke browser, local media player, real-time pitch &amp; tempo, vocal remover, 10-band EQ, and 9:16 Recorder Mode.">
 <link rel="canonical" href="https://winthiha.github.io/singcomfy/">
 <meta name="robots" content="index, follow">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="SingComfy">
-<meta property="og:title" content="SingComfy: Karaoke Player &amp; Key Changer (Android, PC)">
-<meta property="og:description" content="Sing any song in your key on Android, Windows &amp; Linux. Built-in karaoke browser, local media player, real-time pitch &amp; tempo, vocal remover, 10-band EQ, and 9:16 Recorder Mode.">
+<meta property="og:title" content="SingComfy: Free Karaoke Player &amp; Key Changer (Android, PC)">
+<meta property="og:description" content="Free, open-source karaoke player &amp; key changer for Android, Windows &amp; Linux. Real-time pitch &amp; tempo, vocal remover, 10-band EQ, and 9:16 Recorder Mode.">
 <meta property="og:url" content="https://winthiha.github.io/singcomfy/">
-<meta property="og:image" content="https://winthiha.github.io/singcomfy/og.png">
+<meta property="og:image" content="https://winthiha.github.io/singcomfy/og.png?v=2">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="SingComfy: Karaoke Player &amp; Key Changer (Android, PC)">
-<meta name="twitter:description" content="Sing any song in your key on Android, Windows &amp; Linux. Built-in karaoke browser, local media player, real-time pitch &amp; tempo, vocal remover, 10-band EQ, and 9:16 Recorder Mode.">
-<meta name="twitter:image" content="https://winthiha.github.io/singcomfy/og.png">
+<meta name="twitter:title" content="SingComfy: Free Karaoke Player &amp; Key Changer (Android, PC)">
+<meta name="twitter:description" content="Free, open-source karaoke player &amp; key changer for Android, Windows &amp; Linux. Real-time pitch &amp; tempo, vocal remover, 10-band EQ, and 9:16 Recorder Mode.">
+<meta name="twitter:image" content="https://winthiha.github.io/singcomfy/og.png?v=2">
 <script type="application/ld+json">
 {
  "@context": "https://schema.org",
@@ -35,7 +36,7 @@
  "@type": "SoftwareApplication",
  "name": "SingComfy",
  "alternateName": "SingComfy Karaoke Player & Key Changer",
- "description": "Sing any song in your key on Android, Windows & Linux. Built-in karaoke browser, local media player, real-time pitch & tempo, vocal remover, 10-band EQ, and 9:16 Recorder Mode.",
+ "description": "Free, open-source karaoke player & key changer for Android, Windows & Linux. Built-in karaoke browser, local media player, real-time pitch & tempo, vocal remover, 10-band EQ, and 9:16 Recorder Mode.",
  "operatingSystem": "Android 10+, Windows 10/11, Linux",
  "applicationCategory": "MultimediaApplication",
  "applicationSubCategory": "Karaoke",
@@ -125,9 +126,10 @@
 <link rel="apple-touch-icon" sizes="180x180" href="apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-<script defer src="https://cdn.jsdelivr.net/npm/gsap@3.12.7/dist/gsap.min.js"></script>
-<script defer src="https://cdn.jsdelivr.net/npm/gsap@3.12.7/dist/ScrollTrigger.min.js"></script>
+<link rel="preload" href="https://fonts.googleapis.com/css2?family=Outfit:wght@700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" as="style" onload="this.onload=null;this.rel='stylesheet'">
+<noscript><link href="https://fonts.googleapis.com/css2?family=Outfit:wght@700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet"></noscript>
+<script defer src="https://cdn.jsdelivr.net/npm/gsap@3.12.7/dist/gsap.min.js" integrity="sha384-pEQB1h4Zmn9xhS6jotzltHSIQq6N0Oh3BXkCNOH5LKI81R2NRbb9efarAJYw9gTY" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/gsap@3.12.7/dist/ScrollTrigger.min.js" integrity="sha384-TgZ1GoXcDnrw/czNfaiSZSFV1zgIRv8aQOevBA8ppS4SkNONmzYfjARpXsDfdnUE" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 <style>
   :root {
     color-scheme: dark;
@@ -149,13 +151,18 @@
   }
 
   * { box-sizing: border-box; }
-  html { scroll-behavior: smooth; }
+  picture { display: contents; }
+  html {
+    scroll-behavior: smooth;
+    scroll-padding-top: 72px;
+  }
   body {
     margin: 0;
     background: var(--bg);
     color: var(--text);
     font: 16px/1.55 var(--font-body);
     overflow-x: clip;
+    overflow-wrap: break-word;
     -webkit-font-smoothing: antialiased;
     cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32' fill='none'%3E%3Cg transform='rotate(-40 14 14)'%3E%3Crect x='11.5' y='14' width='5' height='14' rx='2.5' fill='%231d1435' stroke='%23ff66a8' stroke-width='1.7'/%3E%3Cline x1='13.2' y1='18' x2='14.8' y2='18' stroke='%23ffd23f' stroke-width='1.6' stroke-linecap='round'/%3E%3Ccircle cx='14' cy='9.5' r='5.2' fill='%23f7f3ff' stroke='%23ff3d8b' stroke-width='1.8'/%3E%3Cline x1='9' y1='9.5' x2='19' y2='9.5' stroke='%238b5cf6' stroke-width='1.5'/%3E%3C/g%3E%3C/svg%3E") 7 7, auto;
   }
@@ -184,6 +191,18 @@
     transform-origin: left center;
     transform: scaleX(0);
     pointer-events: none;
+  }
+  @keyframes scrollProgressFill {
+    from { transform: scaleX(0); }
+    to { transform: scaleX(1); }
+  }
+  @supports (animation-timeline: scroll()) {
+    @media (prefers-reduced-motion: no-preference) {
+      .scroll-progress {
+        animation: scrollProgressFill linear both;
+        animation-timeline: scroll(root);
+      }
+    }
   }
   .nav-inner {
     max-width: 1120px;
@@ -539,29 +558,6 @@
     align-items: center;
     gap: 28px;
   }
-  .kicker {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    padding: 6px 14px;
-    border-radius: 999px;
-    font-size: 0.76rem;
-    font-weight: 800;
-    letter-spacing: 0.12em;
-    text-transform: uppercase;
-    color: var(--lavender);
-    background: rgba(139, 92, 246, 0.14);
-    border: 1px solid rgba(216, 180, 254, 0.25);
-    margin-bottom: 18px;
-  }
-  .kicker .dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background: var(--pink);
-    box-shadow: 0 0 12px var(--pink);
-    animation: dotBlink 2s ease-in-out infinite;
-  }
   @keyframes dotBlink {
     0%, 100% { opacity: 1; transform: scale(1); }
     50% { opacity: 0.45; transform: scale(0.8); }
@@ -570,11 +566,12 @@
   .hero-title {
     font-family: var(--font-display);
     font-weight: 900;
-    font-size: clamp(2.8rem, 7vw, 5.2rem);
+    font-size: clamp(2.2rem, 9.2vw, 5.2rem);
     line-height: 0.94;
     letter-spacing: -0.035em;
     margin: 0 0 16px;
     text-transform: uppercase;
+    text-wrap: balance;
   }
   .hero-title .neon-grad {
     display: block;
@@ -600,6 +597,7 @@
     display: inline-flex;
     align-items: center;
     gap: 10px;
+    max-width: 100%;
     padding: 8px 12px;
     border-radius: 18px;
     background: rgba(19, 13, 36, 0.92);
@@ -756,11 +754,8 @@
     height: auto;
     pointer-events: none;
   }
-  /* Articulated Hero Mascot Stage (3 switchable poses + live eye/head tracking + blink + singing swap) */
+  /* Animated Hero Mascot Stage (3 looping WebP setups + Stories-style timeline + hold-to-pause) */
   .hero-puppet {
-    --rig-ratio: 499 / 820;
-    --neck-x: 53.7%;
-    --neck-y: 21.2%;
     position: relative;
     width: min(326px, 74vw);
     height: min(462px, 95vw);
@@ -785,87 +780,208 @@
     opacity: 0;
     visibility: hidden;
     pointer-events: none;
+    transition: opacity .22s ease;
   }
   .hero-pose.active {
     opacity: 1;
     visibility: visible;
   }
-  .hero-art-box {
-    position: relative;
-    height: 100%;
-    aspect-ratio: var(--rig-ratio);
-    max-width: 100%;
-  }
-  .hero-body-track,
-  .hero-head-track,
-  .hero-head-react,
-  .hero-head-groove,
-  .hero-body-groove {
+  .hero-poster-img,
+  .hero-anim-media {
     position: absolute;
-    inset: 0;
-    pointer-events: none;
-  }
-  .hero-body-track { transform-origin: 50% 94%; }
-  .hero-body-groove {
-    transform-origin: 50% 96%;
-    animation: heroGroove 4.2s ease-in-out infinite;
-  }
-  .mascot-stage.is-singing .hero-body-groove { animation-duration: 2.3s; }
-  .hero-head-track { transform-origin: var(--neck-x) var(--neck-y); }
-  .hero-head-react { transform-origin: var(--neck-x) var(--neck-y); }
-  .hero-head-groove {
-    transform-origin: var(--neck-x) var(--neck-y);
-    animation: heroHeadBob 2.6s ease-in-out infinite;
-  }
-  .mascot-stage.is-singing .hero-head-groove { animation-duration: 1.5s; }
-  .hero-art-box .mascot-img {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    object-fit: contain;
-  }
-  .hero-head-sing {
-    opacity: 0;
-    transition: opacity .12s ease;
-  }
-  .mascot-stage.is-singing .hero-head-sing { opacity: 1; }
-  .hero-eyes-svg {
-    position: absolute;
-    inset: 0;
-    width: 100%;
-    height: 100%;
-    pointer-events: none;
-    overflow: visible;
-  }
-  .hero-lid {
-    transform-box: fill-box;
-    transform-origin: 50% 0%;
-    transform: scaleY(0);
-    transition: transform .07s ease-in;
-  }
-  .hero-lid.closed { transform: scaleY(1); }
-  .hero-pose-img {
-    max-height: 92%;
+    bottom: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    max-height: 96%;
     max-width: 100%;
     width: auto;
     height: auto;
     object-fit: contain;
-    transform-origin: 50% 94%;
-    animation: heroGroove 4.6s ease-in-out infinite;
+    user-select: none;
+    -webkit-user-drag: none;
+    -webkit-touch-callout: none;
+    pointer-events: none;
   }
-  .hero-pose[data-pose-view="lounge"] .hero-pose-img { max-height: 92%; }
-  .mascot-stage.is-singing .hero-pose-img { animation-duration: 2.4s; }
-
-  @keyframes heroGroove {
-    0%, 100% { transform: translate3d(0, 0, 0) rotate(-1deg); }
-    25% { transform: translate3d(0, -7px, 0) rotate(0.9deg); }
-    50% { transform: translate3d(0, -2px, 0) rotate(1.3deg); }
-    75% { transform: translate3d(0, -9px, 0) rotate(-0.5deg); }
+  .hero-anim-media {
+    opacity: 0;
+    transition: opacity .18s ease;
+    z-index: 2;
   }
-  @keyframes heroHeadBob {
-    0%, 100% { transform: translate3d(0, 0, 0) rotate(-1.2deg); }
-    50% { transform: translate3d(0, -2.5px, 0) rotate(1.6deg); }
+  .hero-pose.is-ready .hero-anim-media { opacity: 1; }
+  .hero-pose.is-ready .hero-poster-img { opacity: 0; }
+  .mascot-stage.is-paused .stage-floor,
+  .mascot-stage.is-paused .mic-waves path,
+  .mascot-stage.is-paused .splash-chip {
+    animation-play-state: paused;
+  }
+  .mascot-wrap[data-mascot="hero"] {
+    touch-action: manipulation;
+    -webkit-touch-callout: none;
+  }
+  .stage-pause-badge {
+    position: absolute;
+    top: 10px;
+    left: 50%;
+    transform: translateX(-50%) translateY(-4px);
+    padding: 4px 11px;
+    border-radius: 999px;
+    background: rgba(16, 10, 34, 0.82);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    color: rgba(255, 255, 255, 0.9);
+    font-family: var(--font-display);
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity .16s ease, transform .16s ease;
+    z-index: 8;
+  }
+  .mascot-stage.is-paused .stage-pause-badge {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+  /* Stories-style bottom timeline bar */
+  .hero-timeline {
+    position: relative;
+    z-index: 6;
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    width: min(336px, 94%);
+    margin-top: 8px;
+    padding: 8px 12px 9px;
+    border-radius: 16px;
+    background: rgba(18, 11, 38, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.32);
+  }
+  .timeline-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 0 2px;
+  }
+  .kara-nameplate {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-family: var(--font-display);
+    font-size: 0.78rem;
+    font-weight: 900;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    background: linear-gradient(90deg, #fff, var(--pink-bright), var(--gold));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .kara-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--pink-bright);
+    box-shadow: 0 0 8px var(--pink-bright);
+    flex-shrink: 0;
+  }
+  .mascot-stage.is-paused .kara-dot {
+    background: var(--muted);
+    box-shadow: none;
+  }
+  .timeline-hint {
+    font-size: 0.66rem;
+    font-weight: 600;
+    color: rgba(255, 255, 255, 0.48);
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+  }
+  .timeline-controls {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .timeline-toggle {
+    flex: 0 0 auto;
+    width: 30px;
+    height: 30px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    background: rgba(255, 255, 255, 0.08);
+    color: #fff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    transition: background-color .16s ease, border-color .16s ease;
+  }
+  .timeline-toggle:hover,
+  .timeline-toggle:focus-visible {
+    background: rgba(255, 61, 139, 0.25);
+    border-color: rgba(255, 61, 139, 0.65);
+    outline: none;
+  }
+  .timeline-toggle svg { width: 13px; height: 13px; fill: currentColor; }
+  .timeline-segs {
+    flex: 1;
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+  .timeline-seg {
+    appearance: none;
+    background: none;
+    border: 0;
+    padding: 2px 0;
+    cursor: pointer;
+    text-align: left;
+    color: rgba(255, 255, 255, 0.56);
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    transition: color .18s ease;
+  }
+  .timeline-seg:hover,
+  .timeline-seg:focus-visible,
+  .timeline-seg.active {
+    color: #fff;
+    outline: none;
+  }
+  .timeline-track {
+    position: relative;
+    width: 100%;
+    height: 4px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.16);
+    overflow: hidden;
+  }
+  .timeline-fill {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: linear-gradient(90deg, var(--pink-bright), var(--gold));
+    transform-origin: left center;
+    transform: scaleX(0);
+    will-change: transform;
+  }
+  .timeline-seg[data-pose-target="lounge"] .timeline-fill {
+    background: linear-gradient(90deg, var(--gold), #ff9f43);
+  }
+  .timeline-seg[data-pose-target="phone"] .timeline-fill {
+    background: linear-gradient(90deg, var(--cyan), var(--pink-bright));
+  }
+  .timeline-label {
+    font-family: var(--font-display);
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.03em;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .mascot-wrap.popped .mascot-img {
     animation: mascotClickPop .55s cubic-bezier(.22, 1.4, .36, 1) !important;
@@ -984,11 +1100,12 @@
   .stage-title {
     font-family: var(--font-display);
     font-weight: 900;
-    font-size: clamp(2.1rem, 5.2vw, 3.6rem);
+    font-size: clamp(2rem, 5.2vw, 3.6rem);
     line-height: 0.98;
     letter-spacing: -0.03em;
     margin: 0;
     text-transform: uppercase;
+    text-wrap: balance;
   }
   .chill-grad {
     background: linear-gradient(95deg, #fff5dc 0%, #ffd23f 48%, #d8b4fe 100%);
@@ -1104,6 +1221,8 @@
     display: flex;
     flex-direction: column;
     align-items: center;
+    min-width: 0;
+    width: 100%;
   }
   .phones-rig {
     display: flex;
@@ -1202,7 +1321,7 @@
     gap: 28px;
     align-items: center;
   }
-  .desktop-rig { position: relative; }
+  .desktop-rig { position: relative; min-width: 0; width: 100%; }
   .rig-tabs {
     display: inline-flex;
     gap: 6px;
@@ -1267,6 +1386,10 @@
     font-weight: 700;
     color: var(--muted);
     letter-spacing: 0.04em;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .monitor-screen {
     position: relative;
@@ -1470,10 +1593,12 @@
     border-radius: 10px;
     margin: 4px 0 0;
     padding: 8px 12px;
-    white-space: pre-wrap;
+    overflow-x: auto;
+    white-space: pre;
+    max-width: 100%;
     font-size: 0.82rem;
   }
-  pre code { background: none; padding: 0; color: #e9ddff; }
+  pre code { background: none; padding: 0; color: #e9ddff; overflow-wrap: normal; }
 
   /* Chill Mascot */
   .chill-mascot-col {
@@ -1531,7 +1656,11 @@
   }
 
   /* ---------- MAIN FEATURES ---------- */
-  .features-section { padding: 72px 0 80px; }
+  .features-section {
+    padding: 72px 0 80px;
+    content-visibility: auto;
+    contain-intrinsic-size: auto none auto 640px;
+  }
   .feat-grid {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -1578,7 +1707,11 @@
   }
 
   /* ---------- INLINE FAQ ---------- */
-  .faq-section { padding: 68px 0 76px; }
+  .faq-section {
+    padding: 68px 0 76px;
+    content-visibility: auto;
+    contain-intrinsic-size: auto none auto 560px;
+  }
   .faq-list {
     display: grid;
     gap: 12px;
@@ -1588,7 +1721,6 @@
     background: rgba(20, 13, 38, 0.8);
     border: 1px solid rgba(216, 180, 254, 0.16);
     border-radius: 16px;
-    padding: 16px 20px;
     transition: border-color .2s;
   }
   .faq-item[open] { border-color: rgba(255, 61, 139, 0.42); }
@@ -1603,23 +1735,52 @@
     align-items: center;
     justify-content: space-between;
     gap: 12px;
+    padding: 16px 20px;
   }
   .faq-item summary::-webkit-details-marker { display: none; }
   .faq-item summary::after {
     content: "+";
-    font-size: 1.25rem;
+    font-size: 1.3rem;
     color: var(--gold);
     line-height: 1;
     flex-shrink: 0;
+    transition: transform .28s cubic-bezier(.22, 1, .36, 1), color .2s;
   }
-  .faq-item[open] summary::after { content: "−"; color: var(--pink-bright); }
+  .faq-item[open] summary::after {
+    transform: rotate(45deg);
+    color: var(--pink-bright);
+  }
   .faq-item p {
-    margin: 10px 0 0;
+    margin: 0;
+    padding: 0 20px 16px;
     color: var(--muted);
     font-size: 0.94rem;
     line-height: 1.58;
+    text-wrap: pretty;
   }
   .faq-item strong { color: var(--text); }
+
+  /* Smooth native <details> open/close (FAQ & Desktop install commands) */
+  details::details-content {
+    interpolate-size: allow-keywords;
+    overflow: clip;
+    contain: layout;
+  }
+  details:not([open])::details-content {
+    block-size: 0;
+    opacity: 0;
+  }
+  details[open]::details-content {
+    opacity: 1;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    details::details-content {
+      transition: block-size 0.32s cubic-bezier(.22, 1, .36, 1),
+                  opacity 0.24s ease,
+                  content-visibility 0.32s allow-discrete,
+                  display 0.32s allow-discrete;
+    }
+  }
 
   /* ---------- Encore & Footer ---------- */
   .encore {
@@ -1632,6 +1793,7 @@
     font-size: clamp(1.8rem, 4.4vw, 2.9rem);
     letter-spacing: -0.03em;
     text-transform: uppercase;
+    text-wrap: balance;
     margin: 0 0 20px;
   }
   .encore-actions {
@@ -1645,8 +1807,50 @@
     color: var(--muted);
     font-size: 0.88rem;
     padding-bottom: 28px;
+    content-visibility: auto;
+    contain-intrinsic-size: auto none auto 80px;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 6px 10px;
   }
-  footer a { color: var(--lavender); }
+  footer a {
+    color: var(--lavender);
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 2px;
+  }
+
+  /* ---------- Touch Target Ergonomics ---------- */
+  @media (pointer: coarse) {
+    .key-btn {
+      width: 44px;
+      height: 44px;
+      font-size: 1.15rem;
+    }
+    .timeline-toggle {
+      width: 38px;
+      height: 38px;
+    }
+    .nav-pill,
+    .rig-tab,
+    .os-tab,
+    .dl-pop-item,
+    .arm-links a,
+    footer a {
+      min-height: 44px;
+    }
+    .dl-more summary {
+      display: flex;
+      align-items: center;
+      min-height: 44px;
+    }
+    .arm-links a {
+      display: inline-flex;
+      align-items: center;
+    }
+  }
 
   /* ---------- Responsive ---------- */
   @media (max-width: 900px) {
@@ -1656,21 +1860,184 @@
     .hero-grid,
     .desktop-stage-grid,
     .android-stage-grid {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
     .mascot-stage { min-height: 360px; }
-    .desktop-stage-grid .chill-mascot-col { order: -1; }
-    .phones-rig { gap: 8px; }
-    .phone-card { width: 130px; }
-    .phone-card.featured { width: 168px; }
+    .pop-mascot-col,
+    .chill-mascot-col {
+      display: none;
+    }
+    .phones-rig { gap: 10px; }
+    .phone-card { width: 150px; }
+    .phone-card.featured { width: 185px; }
     .chip-hero-key { right: 4%; }
     .chip-hero-vocal { left: 4%; }
   }
   @media (max-width: 600px) {
+    html { scroll-padding-top: 66px; }
+    [id] { scroll-margin-top: 66px; }
+    .wrap { padding: 0 16px; }
+    .nav-inner {
+      padding: 10px 16px;
+      gap: 10px;
+      flex-wrap: nowrap;
+    }
+    .brand {
+      font-size: 1.1rem;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .brand img {
+      width: 30px;
+      height: 30px;
+      border-radius: 9px;
+    }
+    .nav-links {
+      flex-wrap: nowrap;
+      gap: 6px;
+    }
+    .nav-pill:not(.accent) { display: none; }
+    .nav-pill.accent {
+      padding: 8px 14px;
+      font-size: 0.84rem;
+      white-space: nowrap;
+    }
+
+    .hero { padding: 14px 0 40px; }
+    .hero-grid { gap: 14px; }
+    .stage-android,
+    .stage-desktop { padding: 48px 0 56px; }
+    .features-section,
+    .faq-section { padding: 48px 0 52px; }
+    .encore { padding: 44px 0 32px; }
+    .stage-head {
+      gap: 12px;
+      margin-bottom: 24px;
+    }
+
+    .mascot-stage {
+      order: -1;
+      min-height: 0;
+      padding-top: 2px;
+    }
+    .hero-puppet {
+      width: min(195px, 48vw);
+      height: min(245px, 60vw);
+    }
+    .hero-timeline {
+      width: min(300px, 100%);
+      margin-top: 4px;
+      padding: 6px 10px;
+      gap: 8px;
+    }
+    .splash-chip {
+      padding: 4px 9px;
+      font-size: 0.68rem;
+    }
+    .chip-hero-key { top: 6%; right: -8%; }
+    .chip-hero-vocal { bottom: 14%; left: -10%; }
+
+    .hero-copy {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      text-align: center;
+    }
+    .hero-title { margin-bottom: 10px; }
+    .hero-splash {
+      font-size: 1.02rem;
+      margin-bottom: 14px;
+      max-width: 34ch;
+    }
+    .key-toy {
+      gap: 8px;
+      padding: 6px 10px;
+      margin-bottom: 14px;
+    }
+    .key-readout { min-width: 68px; font-size: 0.98rem; }
+    .hero-ctas {
+      width: 100%;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 10px;
+    }
+    .hero-ctas > .btn { width: 100%; }
+    .hero-ctas .dl-split,
+    .hero-ctas .btn-glass {
+      display: none;
+    }
+    .hero-foot {
+      margin-top: 12px;
+      justify-content: center;
+      gap: 6px 12px;
+      font-size: 0.78rem;
+    }
+
+    .stage-android .splash-pill { transform: none; }
+    .stage-android .splash-pill:hover { transform: scale(1.03); }
+
+    .phones-rig {
+      width: calc(100% + 32px);
+      margin-inline: -16px;
+      overflow-x: auto;
+      justify-content: flex-start;
+      gap: 14px;
+      padding: 24px calc(50% - min(105px, 29vw)) 28px;
+      scroll-snap-type: x mandatory;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+    }
+    .phones-rig::-webkit-scrollbar { display: none; }
+    .phone-slot { scroll-snap-align: center; }
+    .phone-card {
+      width: min(210px, 58vw);
+      opacity: 0.72;
+      transform: scale(0.92) rotate(0deg);
+    }
+    .phone-card:hover {
+      opacity: 0.9;
+      transform: scale(0.95) rotate(0deg);
+    }
+    .phone-card.featured {
+      width: min(210px, 58vw);
+      opacity: 1;
+      transform: scale(1.04) translateY(-6px) rotate(0deg);
+    }
+
+    .rig-tabs {
+      width: 100%;
+      display: flex;
+    }
+    .rig-tab {
+      flex: 1;
+      text-align: center;
+      padding: 8px 12px;
+    }
+    .monitor-frame {
+      padding: 8px 8px 10px;
+      border-radius: 16px;
+    }
+    .monitor-chrome { padding: 0 2px 8px; }
+    .monitor-screen { border-radius: 10px; }
+    .desktop-dl-box { padding: 14px; border-radius: 16px; }
+    .os-pane.active > .btn { flex: 1 1 auto; }
+
     .feat-grid { grid-template-columns: 1fr; }
-    .nav-pill.hide-xs { display: none; }
-    .phones-rig { overflow-x: auto; justify-content: flex-start; padding-inline: 12px; }
-    .dl-popover { left: auto; right: 0; }
+    .feat-card { padding: 16px; }
+    .faq-item summary { padding: 14px 16px; font-size: 0.96rem; }
+    .faq-item p { padding: 0 16px 14px; font-size: 0.9rem; }
+  }
+  @media (max-width: 480px) {
+    .stage-actions,
+    .encore-actions {
+      flex-direction: column;
+      align-items: stretch;
+      width: 100%;
+    }
+    .stage-actions > .btn,
+    .encore-actions > .btn {
+      width: 100%;
+    }
   }
 
   /* ---------- Accessibility: Reduced Motion ---------- */
@@ -1689,7 +2056,10 @@
 <nav class="nav" aria-label="Primary navigation">
   <div class="nav-inner">
     <a class="brand" href="#top">
-      <img src="icon.png" width="34" height="34" alt="SingComfy icon">
+      <picture>
+        <source type="image/webp" srcset="icon-68.webp">
+        <img src="icon-48.png" width="34" height="34" decoding="async" alt="SingComfy icon">
+      </picture>
       Sing<span>Comfy</span>
     </a>
     <div class="nav-links">
@@ -1732,7 +2102,6 @@
   <header id="top" class="flow-band hero anim-scope in-view">
     <div class="wrap hero-grid">
       <div class="hero-copy">
-        <div class="kicker"><span class="dot"></span> Free &amp; Open Source · Android 10+ · Windows · Linux</div>
         <h1 class="hero-title">
           Every song.
           <span class="neon-grad">In your key.</span>
@@ -1786,10 +2155,11 @@
         </div>
       </div>
 
-      <div class="mascot-stage" id="hero-stage" data-pose="stage">
+      <div class="mascot-stage is-singing" id="hero-stage" data-pose="stage">
         <div class="stage-floor" aria-hidden="true"></div>
         <div class="stage-flash" id="stage-flash" aria-hidden="true"></div>
-        <div class="mascot-wrap" data-mascot="hero" id="hero-mascot-rig" title="Click to change pose &amp; outfit!">
+        <div class="stage-pause-badge" id="hero-pause-badge" aria-hidden="true">Paused</div>
+        <div class="mascot-wrap" data-mascot="hero" id="hero-mascot-rig" title="Kara — tap to skip · hold to pause">
           <svg class="mic-waves" viewBox="0 0 100 100" aria-hidden="true">
             <path d="M 65 25 A 38 38 0 0 0 32 62"/>
             <path d="M 52 14 A 54 54 0 0 0 14 58"/>
@@ -1797,66 +2167,47 @@
           </svg>
           <div class="hero-puppet" id="hero-puppet">
             <div class="hero-click-stage" id="hero-click-stage">
-              <div class="hero-body-track" id="hero-body-track">
-                <!-- Pose 1: Stage Diva (fabulous concert dress + live eye tracking, auto-blink, singing swap & articulated head) -->
-                <div class="hero-pose active" data-pose-view="stage">
-                  <div class="hero-art-box">
-                    <div class="hero-body-groove">
-                      <img class="mascot-img" src="assets/mascot-hero-dress-body.png" width="499" height="820" decoding="async" fetchpriority="high" alt="SingComfy singer mascot in a glamorous midnight-plum concert dress performing on stage">
-                      <div class="hero-head-track" id="hero-head-track">
-                        <div class="hero-head-react" id="hero-head-react">
-                          <div class="hero-head-groove">
-                            <img class="mascot-img hero-head-idle" src="assets/mascot-hero-dress-head-idle.png" width="499" height="820" decoding="async" fetchpriority="high" alt="" aria-hidden="true">
-                            <img class="mascot-img hero-head-sing" src="assets/mascot-hero-dress-head-sing.png" width="499" height="820" decoding="async" fetchpriority="high" alt="" aria-hidden="true">
-                            <svg class="hero-eyes-svg" viewBox="0 0 499 820" aria-hidden="true">
-                              <defs>
-                                <clipPath id="hero-eye-l"><ellipse cx="251.5" cy="113.5" rx="7.6" ry="4.4"/></clipPath>
-                                <clipPath id="hero-eye-r"><ellipse cx="289.5" cy="113.5" rx="7.6" ry="4.4"/></clipPath>
-                              </defs>
-                              <g clip-path="url(#hero-eye-l)">
-                                <g id="hero-pupil-l">
-                                  <circle cx="251.5" cy="113.5" r="4.3" fill="#472682"/>
-                                  <circle cx="251.5" cy="113.5" r="2.4" fill="#120624"/>
-                                  <circle cx="250.2" cy="112.1" r="1.2" fill="#ffffff"/>
-                                  <circle cx="252.9" cy="115.0" r="0.55" fill="#e9d5ff" opacity="0.75"/>
-                                </g>
-                              </g>
-                              <g clip-path="url(#hero-eye-r)">
-                                <g id="hero-pupil-r">
-                                  <circle cx="289.5" cy="113.5" r="4.3" fill="#472682"/>
-                                  <circle cx="289.5" cy="113.5" r="2.4" fill="#120624"/>
-                                  <circle cx="288.2" cy="112.1" r="1.2" fill="#ffffff"/>
-                                  <circle cx="290.9" cy="115.0" r="0.55" fill="#e9d5ff" opacity="0.75"/>
-                                </g>
-                              </g>
-                              <g class="hero-lid" id="hero-lid-l">
-                                <path d="M 241.5 107.5 Q 251.5 104 261.5 107.5 L 261.5 118.2 Q 251.5 120.2 241.5 118.2 Z" fill="#5e3796"/>
-                                <path d="M 241.5 117.6 Q 251.5 119.8 261.5 117.6" fill="none" stroke="#16082c" stroke-width="2.1" stroke-linecap="round"/>
-                              </g>
-                              <g class="hero-lid" id="hero-lid-r">
-                                <path d="M 279.5 107.5 Q 289.5 104 299.5 107.5 L 299.5 118.2 Q 289.5 120.2 279.5 118.2 Z" fill="#5e3796"/>
-                                <path d="M 279.5 117.6 Q 289.5 119.8 299.5 117.6" fill="none" stroke="#16082c" stroke-width="2.1" stroke-linecap="round"/>
-                              </g>
-                            </svg>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-                <!-- Pose 2: Cozy TV / Desktop Lounge -->
-                <div class="hero-pose" data-pose-view="lounge">
-                  <img class="mascot-img hero-pose-img" src="assets/mascot-hero-tv.png" width="589" height="800" loading="lazy" decoding="async" alt="SingComfy mascot smiling in a cozy cardigan with a microphone and remote in front of a glowing karaoke TV">
-                </div>
-                <!-- Pose 3: 9:16 Phone Creator -->
-                <div class="hero-pose" data-pose-view="phone">
-                  <img class="mascot-img hero-pose-img" src="assets/mascot-pop.png" width="394" height="800" loading="lazy" decoding="async" alt="SingComfy mascot holding a phone and mic in 9:16 recording mode">
-                </div>
+              <!-- Pose 1: Stage Diva -->
+              <div class="hero-pose active" data-pose-view="stage" data-webm="assets/mascot-stage-diva.webm" data-mp4="assets/mascot-stage-diva-alpha.mp4" data-webp="assets/mascot-stage-diva.webp" data-w="250" data-h="480">
+                <img class="mascot-img hero-poster-img" src="assets/mascot-stage-diva-poster.webp" width="250" height="480" decoding="async" fetchpriority="high" alt="Kara, the SingComfy mascot, singing and dancing on stage in a midnight-plum concert dress">
+              </div>
+              <!-- Pose 2: Desktop Lounge -->
+              <div class="hero-pose" data-pose-view="lounge" data-webm="assets/mascot-desktop-lounge.webm" data-mp4="assets/mascot-desktop-lounge-alpha.mp4" data-webp="assets/mascot-desktop-lounge.webp" data-w="276" data-h="480">
+                <img class="mascot-img hero-poster-img" src="assets/mascot-desktop-lounge-poster.webp" width="276" height="480" decoding="async" fetchpriority="low" alt="Kara, the SingComfy mascot, chilling and singing in a cozy cardigan in front of a glowing karaoke TV">
+              </div>
+              <!-- Pose 3: 9:16 Selfie Creator -->
+              <div class="hero-pose" data-pose-view="phone" data-webm="assets/mascot-selfie-creator.webm" data-mp4="assets/mascot-selfie-creator-alpha.mp4" data-webp="assets/mascot-selfie-creator.webp" data-w="276" data-h="480">
+                <img class="mascot-img hero-poster-img" src="assets/mascot-selfie-creator-poster.webp" width="276" height="480" decoding="async" fetchpriority="low" alt="Kara, the SingComfy mascot, singing and emoting into a microphone while recording a 9:16 selfie karaoke video">
               </div>
             </div>
           </div>
           <div class="splash-chip chip-hero-key" id="hero-chip">KEY 0 · LIVE</div>
           <div class="splash-chip chip-hero-vocal" id="hero-subchip">✦ VOCAL REMOVER</div>
+        </div>
+        <div class="hero-timeline" role="group" aria-label="Kara showcase timeline">
+          <div class="timeline-head">
+            <span class="kara-nameplate"><i class="kara-dot" aria-hidden="true"></i>Kara</span>
+            <span class="timeline-hint" aria-hidden="true">Tap to skip · Hold to pause</span>
+          </div>
+          <div class="timeline-controls">
+            <button class="timeline-toggle" id="hero-play-toggle" type="button" aria-label="Pause Kara showcase">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="2.5" width="3.5" height="11" rx="1"/><rect x="9.5" y="2.5" width="3.5" height="11" rx="1"/></svg>
+            </button>
+            <div class="timeline-segs">
+              <button class="timeline-seg active" type="button" data-pose-target="stage">
+                <span class="timeline-track"><span class="timeline-fill"></span></span>
+                <span class="timeline-label">Stage Diva</span>
+              </button>
+              <button class="timeline-seg" type="button" data-pose-target="lounge">
+                <span class="timeline-track"><span class="timeline-fill"></span></span>
+                <span class="timeline-label">Lounge</span>
+              </button>
+              <button class="timeline-seg" type="button" data-pose-target="phone">
+                <span class="timeline-track"><span class="timeline-fill"></span></span>
+                <span class="timeline-label">9:16 Selfie</span>
+              </button>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -1882,9 +2233,12 @@
       <div class="android-stage-grid">
         <div class="pop-mascot-col gs-pop-mascot">
           <div class="pop-aura" aria-hidden="true"></div>
-          <div class="mascot-wrap" data-mascot="pop" title="Tap to record!">
+          <div class="mascot-wrap" data-mascot="pop" title="Kara — tap to record!">
             <div class="rec-pill" aria-hidden="true"><i></i> REC 9:16</div>
-            <img class="mascot-img mascot-pop-img" src="assets/mascot-pop.png" width="394" height="800" loading="lazy" decoding="async" alt="SingComfy mascot winking and holding a microphone and vertical smartphone in a pop recording pose">
+            <picture>
+              <source type="image/webp" srcset="assets/mascot-pop.webp">
+              <img class="mascot-img mascot-pop-img" src="assets/mascot-pop.png" width="394" height="800" loading="lazy" decoding="async" alt="Kara, the SingComfy mascot, winking and holding a microphone and vertical smartphone in a pop recording pose">
+            </picture>
           </div>
         </div>
 
@@ -1894,7 +2248,10 @@
               <div class="phone-card" style="--phone-rot:-5deg" data-phone="sing" tabindex="0" role="button" aria-label="Spotlight Android Sing Browser screenshot">
                 <div class="phone-notch" aria-hidden="true"></div>
                 <div class="phone-screen">
-                  <img src="screenshots/android-sing.png" width="540" height="1200" loading="lazy" decoding="async" alt="SingComfy Android Sing Browser playing a karaoke song with live Key +2 and 85% Vocal Remover">
+                  <picture>
+                    <source type="image/webp" srcset="screenshots/android-sing.webp">
+                    <img src="screenshots/android-sing.png" width="540" height="1200" loading="lazy" decoding="async" alt="SingComfy Android Sing Browser playing a karaoke song with live Key +2 and 85% Vocal Remover">
+                  </picture>
                 </div>
                 <div class="phone-caption">Sing Browser</div>
               </div>
@@ -1904,7 +2261,10 @@
               <div class="phone-card featured" style="--phone-rot:0deg" data-phone="recorder" tabindex="0" role="button" aria-label="Spotlight Android 9:16 Recorder Mode screenshot">
                 <div class="phone-notch" aria-hidden="true"></div>
                 <div class="phone-screen">
-                  <img src="screenshots/android-recorder.png" width="540" height="1200" loading="lazy" decoding="async" alt="SingComfy Android 9:16 Recorder Mode split view with karaoke lyrics on top and live singer recording below">
+                  <picture>
+                    <source type="image/webp" srcset="screenshots/android-recorder.webp">
+                    <img src="screenshots/android-recorder.png" width="540" height="1200" loading="lazy" decoding="async" alt="SingComfy Android 9:16 Recorder Mode split view with karaoke lyrics on top and live singer recording below">
+                  </picture>
                 </div>
                 <div class="phone-caption">9:16 Recorder Mode</div>
               </div>
@@ -1914,7 +2274,10 @@
               <div class="phone-card" style="--phone-rot:5deg" data-phone="live" tabindex="0" role="button" aria-label="Spotlight Android Live FX screenshot">
                 <div class="phone-notch" aria-hidden="true"></div>
                 <div class="phone-screen">
-                  <img src="screenshots/android-live.png" width="540" height="1200" loading="lazy" decoding="async" alt="SingComfy Android Live FX floating control panel over the YouTube app with Key, Vocal Remover, and 10-band EQ">
+                  <picture>
+                    <source type="image/webp" srcset="screenshots/android-live.webp">
+                    <img src="screenshots/android-live.png" width="540" height="1200" loading="lazy" decoding="async" alt="SingComfy Android Live FX floating control panel over the YouTube app with Key, Vocal Remover, and 10-band EQ">
+                  </picture>
                 </div>
                 <div class="phone-caption">Live FX Bubble</div>
               </div>
@@ -1966,10 +2329,16 @@
             </div>
             <div class="monitor-screen">
               <div class="screen-slide active" data-desktop-pane="studio">
-                <img src="screenshots/desktop-studio.png" width="1600" height="941" loading="lazy" decoding="async" alt="SingComfy Desktop Sing Browser and Sound Studio dock playing a karaoke video with Key -2 and 85% Vocal Remover">
+                <picture>
+                  <source type="image/webp" srcset="screenshots/desktop-studio.webp">
+                  <img src="screenshots/desktop-studio.png" width="1600" height="941" loading="lazy" decoding="async" alt="SingComfy Desktop Sing Browser and Sound Studio dock playing a karaoke video with Key -2 and 85% Vocal Remover">
+                </picture>
               </div>
               <div class="screen-slide" data-desktop-pane="recorder">
-                <img src="screenshots/desktop-recorder.png" width="1600" height="941" loading="lazy" decoding="async" alt="SingComfy Desktop 9:16 Recorder Mode with vertical karaoke preview and stem recording controls">
+                <picture>
+                  <source type="image/webp" srcset="screenshots/desktop-recorder.webp">
+                  <img src="screenshots/desktop-recorder.png" width="1600" height="941" loading="lazy" decoding="async" alt="SingComfy Desktop 9:16 Recorder Mode with vertical karaoke preview and stem recording controls">
+                </picture>
               </div>
             </div>
           </div>
@@ -2023,11 +2392,14 @@
 
         <div class="chill-mascot-col gs-chill-mascot">
           <div class="chill-aura" aria-hidden="true"></div>
-          <div class="mascot-wrap" data-mascot="chill" title="Tap for chill notes">
+          <div class="mascot-wrap" data-mascot="chill" title="Kara — tap for chill notes">
             <div class="lofi-notes" aria-hidden="true">
               <span>♪</span><span>♫</span><span>✦</span>
             </div>
-            <img class="mascot-img mascot-chill-img" src="assets/mascot-chill.png" width="701" height="800" loading="lazy" decoding="async" alt="SingComfy mascot lounging comfortably on a dark plush cushion with headphones and a karaoke microphone">
+            <picture>
+              <source type="image/webp" srcset="assets/mascot-chill.webp">
+              <img class="mascot-img mascot-chill-img" src="assets/mascot-chill.png" width="701" height="800" loading="lazy" decoding="async" alt="Kara, the SingComfy mascot, lounging comfortably on a dark plush cushion with headphones and a karaoke microphone">
+            </picture>
           </div>
         </div>
       </div>
@@ -2211,18 +2583,52 @@
   if (isLinuxDesktop) selectOs('linux');
 
   // ---- Android 3-Phone Spotlight Switcher ----
+  const phonesRig = document.getElementById('phones-rig');
   const phones = [...document.querySelectorAll('.phone-card')];
+  const isCompactPhoneRig = () => window.matchMedia('(max-width: 600px)').matches;
+  function setFeaturedPhone(card) {
+    phones.forEach(c => c.classList.toggle('featured', c === card));
+  }
+  function centerPhoneCard(card, behavior = 'smooth') {
+    if (!phonesRig || !card || !isCompactPhoneRig()) return;
+    const slot = card.closest('.phone-slot') || card;
+    const targetLeft = slot.offsetLeft - (phonesRig.clientWidth - slot.offsetWidth) / 2;
+    phonesRig.scrollTo({ left: Math.max(0, targetLeft), behavior });
+  }
   phones.forEach(card => {
     const activate = () => {
-      phones.forEach(c => c.classList.toggle('featured', c === card));
+      setFeaturedPhone(card);
+      centerPhoneCard(card, 'smooth');
     };
     card.addEventListener('click', activate);
     card.addEventListener('keydown', e => {
       if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); activate(); }
     });
   });
+  if (phonesRig) {
+    let rigScrollTimer = 0;
+    phonesRig.addEventListener('scroll', () => {
+      if (!isCompactPhoneRig()) return;
+      clearTimeout(rigScrollTimer);
+      rigScrollTimer = setTimeout(() => {
+        const rigCenter = phonesRig.scrollLeft + phonesRig.clientWidth / 2;
+        let closest = null, bestDist = Infinity;
+        phones.forEach(card => {
+          const slot = card.closest('.phone-slot') || card;
+          const slotCenter = slot.offsetLeft + slot.offsetWidth / 2;
+          const dist = Math.abs(slotCenter - rigCenter);
+          if (dist < bestDist) { bestDist = dist; closest = card; }
+        });
+        if (closest) setFeaturedPhone(closest);
+      }, 80);
+    }, { passive: true });
+  }
+  const initialFeaturedPhone = phones.find(c => c.classList.contains('featured'));
+  if (initialFeaturedPhone) {
+    requestAnimationFrame(() => centerPhoneCard(initialFeaturedPhone, 'auto'));
+  }
 
-  // ---- Hero Interactive Key-Shifter Toy + Click-to-Cycle 3 Poses ----
+  // ---- Hero Interactive Key-Shifter Toy + Stories-Style 3-Setup Showcase ----
   let semitone = 0;
   const readout = document.getElementById('key-readout');
   const heroChip = document.getElementById('hero-chip');
@@ -2230,45 +2636,253 @@
   const heroStage = document.getElementById('hero-stage');
   const stageFlash = document.getElementById('stage-flash');
   const heroRig = document.getElementById('hero-mascot-rig');
-  const heroPuppet = document.getElementById('hero-puppet');
   const heroClickStage = document.getElementById('hero-click-stage');
-  const heroBodyTrack = document.getElementById('hero-body-track');
-  const heroHeadTrack = document.getElementById('hero-head-track');
-  const heroHeadReact = document.getElementById('hero-head-react');
-  const heroPupilL = document.getElementById('hero-pupil-l');
-  const heroPupilR = document.getElementById('hero-pupil-r');
-  const heroLidL = document.getElementById('hero-lid-l');
-  const heroLidR = document.getElementById('hero-lid-r');
+  const heroPlayToggle = document.getElementById('hero-play-toggle');
   const heroSection = document.getElementById('top');
   const poseViews = [...document.querySelectorAll('[data-pose-view]')];
+  const timelineSegs = [...document.querySelectorAll('.timeline-seg[data-pose-target]')];
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  let keySingTimer = 0;
 
-  function triggerBlink(winkOnly = false) {
-    if (reducedMotion || currentPose !== 'stage' || !heroLidL || !heroLidR) return;
-    if (!winkOnly) heroLidL.classList.add('closed');
-    heroLidR.classList.add('closed');
-    setTimeout(() => {
-      heroLidL.classList.remove('closed');
-      heroLidR.classList.remove('closed');
-    }, winkOnly ? 220 : 125);
-  }
-  if (!reducedMotion && heroLidL && heroLidR) {
-    (function loopBlink() {
-      setTimeout(() => {
-        if (heroSection && heroSection.classList.contains('in-view')) triggerBlink(false);
-        loopBlink();
-      }, 3200 + Math.random() * 2400);
-    })();
-  }
+  const PAUSE_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><rect x="3" y="2.5" width="3.5" height="11" rx="1"/><rect x="9.5" y="2.5" width="3.5" height="11" rx="1"/></svg>';
+  const PLAY_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5 L13.5 8 L4 13.5 Z"/></svg>';
 
   const poseMeta = {
-    stage: { sub: '✦ VOCAL REMOVER', palette: ['#ffd23f', '#ff3d8b', '#d8b4fe'] },
-    lounge: { sub: '✦ DESKTOP STUDIO', palette: ['#ffd23f', '#ff9f43', '#d8b4fe'] },
-    phone: { sub: '✦ 9:16 RECORDER', palette: ['#2ef2ff', '#ff3d8b', '#ffd23f'] },
+    stage: { sub: '✦ VOCAL REMOVER', duration: 4800, palette: ['#ffd23f', '#ff3d8b', '#d8b4fe'] },
+    lounge: { sub: '✦ DESKTOP STUDIO', duration: 4500, palette: ['#ffd23f', '#ff9f43', '#d8b4fe'] },
+    phone: { sub: '✦ 9:16 RECORDER', duration: 4300, palette: ['#2ef2ff', '#ff3d8b', '#ffd23f'] },
   };
   const poseOrder = ['stage', 'lounge', 'phone'];
   let currentPose = 'stage';
+  let elapsedMs = 0;
+  let lastTickAt = 0;
+  let timelineRaf = 0;
+  let manualPaused = reducedMotion;
+  let holdingPause = false;
+  let stageInView = true;
+
+  const isWebKitSafari = /iP(ad|hone|od)/.test(navigator.userAgent) ||
+    (/^((?!chrome|chromium|android|crios|fxios|edg).)*safari/i.test(navigator.userAgent));
+  const supportsWebmAlpha = !isWebKitSafari &&
+    document.createElement('video').canPlayType('video/webm; codecs="vp9"') !== '';
+
+  const poseMedia = new Map();
+  let secondaryPreloaded = false;
+
+  function fallbackToStaticPoster(poseName) {
+    if (poseName === 'stage') preloadSecondaryPoses();
+    const ctrl = { play() {}, pause() {} };
+    poseMedia.set(poseName, ctrl);
+    return ctrl;
+  }
+
+  function mountStackedAlphaVideo(view, poseName) {
+    const w = Number(view.dataset.w) || 276;
+    const h = Number(view.dataset.h) || 480;
+    const canvas = document.createElement('canvas');
+    canvas.className = 'mascot-img hero-anim-media';
+    canvas.width = w;
+    canvas.height = h;
+    canvas.setAttribute('aria-hidden', 'true');
+    const gl = canvas.getContext('webgl', { alpha: true, premultipliedAlpha: true, antialias: false });
+    if (!gl) return fallbackToStaticPoster(poseName);
+
+    const compile = (type, src) => {
+      const sh = gl.createShader(type);
+      gl.shaderSource(sh, src);
+      gl.compileShader(sh);
+      return gl.getShaderParameter(sh, gl.COMPILE_STATUS) ? sh : null;
+    };
+    const vs = compile(gl.VERTEX_SHADER,
+      'attribute vec2 p;varying vec2 v;void main(){v=vec2((p.x+1.0)*0.5,(1.0-p.y)*0.5);gl_Position=vec4(p,0.0,1.0);}');
+    const fs = compile(gl.FRAGMENT_SHADER,
+      'precision mediump float;varying vec2 v;uniform sampler2D t;void main(){vec3 c=texture2D(t,vec2(v.x,v.y*0.5)).rgb;float a=texture2D(t,vec2(v.x,v.y*0.5+0.5)).r;gl_FragColor=vec4(c*a,a);}');
+    if (!vs || !fs) return fallbackToStaticPoster(poseName);
+
+    const prog = gl.createProgram();
+    gl.attachShader(prog, vs);
+    gl.attachShader(prog, fs);
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return fallbackToStaticPoster(poseName);
+    gl.useProgram(prog);
+
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(prog, 'p');
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.viewport(0, 0, w, h);
+
+    const video = document.createElement('video');
+    video.src = view.dataset.mp4;
+    video.muted = true;
+    video.loop = true;
+    video.playsInline = true;
+    video.preload = 'auto';
+
+    let rafId = 0;
+    let ready = false;
+    let failed = false;
+
+    const failToPoster = () => {
+      if (failed) return;
+      failed = true;
+      video.pause();
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      view.classList.remove('is-ready');
+      canvas.remove();
+      fallbackToStaticPoster(poseName);
+    };
+
+    const draw = () => {
+      rafId = 0;
+      if (failed) return;
+      if (video.readyState >= 2) {
+        try {
+          gl.bindTexture(gl.TEXTURE_2D, tex);
+          gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
+          gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+          if (!ready) {
+            ready = true;
+            view.classList.add('is-ready');
+            if (poseName === 'stage') preloadSecondaryPoses();
+          }
+        } catch {
+          failToPoster();
+          return;
+        }
+      }
+      if (!video.paused && !video.ended) {
+        rafId = requestAnimationFrame(draw);
+      }
+    };
+
+    video.addEventListener('error', failToPoster, { once: true });
+
+    video.addEventListener('loadeddata', () => {
+      if (currentPose === poseName && !isPaused() && stageInView) {
+        ctrl.play();
+      }
+    }, { once: true });
+
+    view.appendChild(canvas);
+    const ctrl = {
+      play() {
+        if (failed) return;
+        video.play().then(() => {
+          if (!rafId && !failed && !video.paused && !video.ended) {
+            rafId = requestAnimationFrame(draw);
+          }
+        }).catch(() => {});
+      },
+      pause() {
+        video.pause();
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      },
+    };
+    poseMedia.set(poseName, ctrl);
+    return ctrl;
+  }
+
+  function ensurePoseMedia(poseName) {
+    if (poseMedia.has(poseName)) return poseMedia.get(poseName);
+    const view = poseViews.find(v => v.dataset.poseView === poseName);
+    if (!view) return null;
+
+    if (supportsWebmAlpha && view.dataset.webm) {
+      const video = document.createElement('video');
+      video.className = 'mascot-img hero-anim-media';
+      video.src = view.dataset.webm;
+      video.width = Number(view.dataset.w) || 276;
+      video.height = Number(view.dataset.h) || 480;
+      video.muted = true;
+      video.loop = true;
+      video.playsInline = true;
+      video.preload = 'auto';
+      video.setAttribute('aria-hidden', 'true');
+      const markReady = () => {
+        view.classList.add('is-ready');
+        if (poseName === 'stage') preloadSecondaryPoses();
+      };
+      video.addEventListener('playing', markReady, { once: true });
+      video.addEventListener('loadeddata', () => {
+        if (currentPose === poseName && !isPaused() && stageInView) {
+          video.play().catch(() => {});
+        }
+      }, { once: true });
+      view.appendChild(video);
+      const ctrl = {
+        play() { video.play().catch(() => {}); },
+        pause() { video.pause(); },
+      };
+      poseMedia.set(poseName, ctrl);
+      return ctrl;
+    }
+
+    if (view.dataset.mp4) return mountStackedAlphaVideo(view, poseName);
+    return fallbackToStaticPoster(poseName);
+  }
+
+  function preloadSecondaryPoses() {
+    if (secondaryPreloaded) return;
+    secondaryPreloaded = true;
+    ['lounge', 'phone'].forEach(p => ensurePoseMedia(p));
+  }
+
+  function isPaused() {
+    return manualPaused || holdingPause;
+  }
+
+  function syncActiveVideo() {
+    const shouldPlay = stageInView && !document.hidden && !isPaused();
+    poseOrder.forEach(p => {
+      const ctrl = poseMedia.get(p);
+      if (!ctrl) return;
+      if (p === currentPose && shouldPlay) ctrl.play();
+      else ctrl.pause();
+    });
+  }
+
+  function syncPlaybackUI() {
+    const paused = isPaused();
+    if (!paused) ensurePoseMedia(currentPose);
+    syncActiveVideo();
+    if (heroStage) {
+      heroStage.classList.toggle('is-paused', paused);
+      heroStage.classList.toggle('is-singing', !paused);
+    }
+    if (heroSection) heroSection.classList.toggle('is-singing', !paused);
+    if (heroPlayToggle) {
+      heroPlayToggle.innerHTML = manualPaused ? PLAY_ICON : PAUSE_ICON;
+      heroPlayToggle.setAttribute('aria-label', manualPaused ? 'Play Kara showcase' : 'Pause Kara showcase');
+    }
+  }
+
+  function renderTimelineProgress() {
+    const activeIdx = poseOrder.indexOf(currentPose);
+    const dur = poseMeta[currentPose].duration;
+    const frac = Math.max(0, Math.min(1, elapsedMs / dur));
+    timelineSegs.forEach((seg, idx) => {
+      seg.classList.toggle('active', idx === activeIdx);
+      const fill = seg.querySelector('.timeline-fill');
+      if (!fill) return;
+      const scale = idx < activeIdx ? 1 : (idx === activeIdx ? frac : 0);
+      fill.style.transform = `scaleX(${scale.toFixed(4)})`;
+    });
+  }
 
   function refreshHeroChip() {
     const label = semitone === 0 ? 'KEY 0' : `KEY ${semitone > 0 ? '+' : ''}${semitone}`;
@@ -2276,172 +2890,165 @@
     heroChip.textContent = `${label} · LIVE`;
   }
 
-  function triggerHeadKeyNod(delta) {
-    if (reducedMotion || !window.gsap || !heroHeadReact) return;
-    gsap.killTweensOf(heroHeadReact);
+  function popStage(delta = 1) {
+    if (reducedMotion || !window.gsap || !heroClickStage) return;
+    gsap.killTweensOf(heroClickStage);
     gsap.timeline()
-      .to(heroHeadReact, { rotation: delta > 0 ? -7 : 7, y: delta > 0 ? -5 : 4, duration: 0.14, ease: 'power2.out' })
-      .to(heroHeadReact, { rotation: 0, y: 0, duration: 0.34, ease: 'elastic.out(1, 0.5)' });
+      .to(heroClickStage, { y: delta > 0 ? -9 : 5, scale: 1.03, rotation: delta > 0 ? -2 : 2, duration: 0.14, ease: 'power2.out' })
+      .to(heroClickStage, { y: 0, scale: 1, rotation: 0, duration: 0.36, ease: 'elastic.out(1, 0.55)' });
   }
 
   function updateKey(delta) {
     semitone = Math.max(-12, Math.min(12, semitone + delta));
     refreshHeroChip();
-    triggerHeadKeyNod(delta);
-    triggerBlink(true);
-    if (heroStage && heroSection) {
-      heroStage.classList.add('is-singing');
-      heroSection.classList.add('is-singing');
-      clearTimeout(keySingTimer);
-      keySingTimer = setTimeout(() => {
-        if (!heroStage.matches(':hover')) {
-          heroStage.classList.remove('is-singing');
-          heroSection.classList.remove('is-singing');
-        }
-      }, 850);
-    }
+    popStage(delta);
     spawnNotes(heroRig, semitone >= 0 ? ['#ffd23f', '#ff3d8b'] : ['#2ef2ff', '#d8b4fe'], false);
   }
   document.getElementById('key-up').addEventListener('click', () => updateKey(1));
   document.getElementById('key-down').addEventListener('click', () => updateKey(-1));
 
-  // Switch outfit & pose cleanly on click (spotlight flash + stage pop)
-  function switchHeroPose(nextPose, animate = true) {
+  // Switch setup cleanly (spotlight flash + stage pop + timeline reset)
+  function switchHeroPose(nextPose, animate = true, burst = true) {
     if (!poseMeta[nextPose]) return;
     currentPose = nextPose;
+    elapsedMs = 0;
     heroStage.dataset.pose = currentPose;
     poseViews.forEach(v => v.classList.toggle('active', v.dataset.poseView === currentPose));
     heroSubchip.textContent = poseMeta[currentPose].sub;
+    if (!isPaused()) ensurePoseMedia(currentPose);
+    syncActiveVideo();
+    renderTimelineProgress();
 
     if (!animate || reducedMotion) return;
     if (window.gsap && heroClickStage) {
-      gsap.killTweensOf([heroClickStage, stageFlash, heroHeadReact]);
+      gsap.killTweensOf([heroClickStage, stageFlash]);
       if (stageFlash) {
         gsap.fromTo(stageFlash,
-          { opacity: 0.9, scale: 0.72 },
-          { opacity: 0, scale: 1.25, duration: 0.45, ease: 'power2.out' }
+          { opacity: 0.85, scale: 0.76 },
+          { opacity: 0, scale: 1.24, duration: 0.42, ease: 'power2.out' }
         );
       }
       gsap.timeline()
         .fromTo(heroClickStage,
-          { y: 12, scale: 0.92, rotation: -3 },
-          { y: -12, scale: 1.04, rotation: 2.5, duration: 0.22, ease: 'power2.out' }
+          { y: 10, scale: 0.94, rotation: -2 },
+          { y: -10, scale: 1.03, rotation: 1.8, duration: 0.2, ease: 'power2.out' }
         )
-        .to(heroClickStage, { y: 0, scale: 1, rotation: 0, duration: 0.46, ease: 'elastic.out(1, 0.55)' });
-      if (heroHeadReact && currentPose === 'stage') {
-        gsap.timeline()
-          .to(heroHeadReact, { rotation: -8, y: -4, duration: 0.16, ease: 'power2.out' })
-          .to(heroHeadReact, { rotation: 0, y: 0, duration: 0.36, ease: 'elastic.out(1, 0.5)' });
-      }
+        .to(heroClickStage, { y: 0, scale: 1, rotation: 0, duration: 0.44, ease: 'elastic.out(1, 0.55)' });
     } else {
       heroRig.classList.remove('popped');
       void heroRig.offsetWidth;
       heroRig.classList.add('popped');
       setTimeout(() => heroRig.classList.remove('popped'), 620);
     }
-    spawnNotes(heroRig, poseMeta[currentPose].palette, false);
+    if (burst) spawnNotes(heroRig, poseMeta[currentPose].palette, false);
   }
 
-  // ---- Hero Mascot Cursor-Following Head & Stage Presence ----
-  if (!reducedMotion && heroPuppet && heroHeadTrack && heroBodyTrack) {
-    let targetX = 0, targetY = 0, curX = 0, curY = 0, rafId = 0;
-    let overStage = false, lastTrailAt = 0;
+  function advanceHeroPose(burst = true) {
+    const nextIdx = (poseOrder.indexOf(currentPose) + 1) % poseOrder.length;
+    switchHeroPose(poseOrder[nextIdx], true, burst);
+  }
 
-    function tickHead() {
-      curX += (targetX - curX) * 0.14;
-      curY += (targetY - curY) * 0.14;
-
-      if (currentPose === 'stage') {
-        heroHeadTrack.style.transform =
-          `perspective(680px) translate3d(${(curX * 3.2).toFixed(2)}px, ${(curY * 2.2).toFixed(2)}px, 0) ` +
-          `rotateZ(${(curX * 4.6 + curY * 0.8).toFixed(2)}deg) rotateY(${(curX * 9.5).toFixed(2)}deg) rotateX(${(-curY * 6.0).toFixed(2)}deg)`;
-        heroBodyTrack.style.transform =
-          `translate3d(${(curX * 1.8).toFixed(2)}px, ${(curY * 1.0).toFixed(2)}px, 0) rotateZ(${(curX * 1.4).toFixed(2)}deg)`;
-        if (heroPupilL && heroPupilR) {
-          const px = (curX * 3.0).toFixed(2);
-          const py = (curY * 1.4).toFixed(2);
-          const t = `translate(${px} ${py})`;
-          heroPupilL.setAttribute('transform', t);
-          heroPupilR.setAttribute('transform', t);
-        }
+  function tickTimeline(now) {
+    timelineRaf = 0;
+    if (!stageInView || document.hidden || isPaused()) {
+      lastTickAt = 0;
+      return;
+    }
+    if (lastTickAt) {
+      elapsedMs += Math.min(now - lastTickAt, 100);
+      if (elapsedMs >= poseMeta[currentPose].duration) {
+        advanceHeroPose(false);
       } else {
-        heroBodyTrack.style.transform =
-          `perspective(820px) translate3d(${(curX * 4).toFixed(2)}px, ${(curY * 2.5).toFixed(2)}px, 0) ` +
-          `rotateY(${(curX * 8).toFixed(2)}deg) rotateX(${(-curY * 5).toFixed(2)}deg) rotateZ(${(curX * 2.2).toFixed(2)}deg)`;
-      }
-
-      if (Math.abs(targetX - curX) > 0.001 || Math.abs(targetY - curY) > 0.001) {
-        rafId = requestAnimationFrame(tickHead);
-      } else {
-        rafId = 0;
+        renderTimelineProgress();
       }
     }
-    function scheduleHead() {
-      if (!rafId) rafId = requestAnimationFrame(tickHead);
+    lastTickAt = now;
+    timelineRaf = requestAnimationFrame(tickTimeline);
+  }
+
+  function ensureTimelineRunning() {
+    if (!timelineRaf && stageInView && !document.hidden && !isPaused()) {
+      lastTickAt = 0;
+      timelineRaf = requestAnimationFrame(tickTimeline);
     }
+  }
 
-    if (heroStage) {
-      heroStage.addEventListener('pointerenter', () => {
-        overStage = true;
-        heroStage.classList.add('is-singing');
-        heroSection.classList.add('is-singing');
-      });
-      heroStage.addEventListener('pointerleave', () => {
-        overStage = false;
-        heroStage.classList.remove('is-singing');
-        heroSection.classList.remove('is-singing');
-      });
-    }
+  // Tap/click to skip · Press & hold (>=180ms) to pause
+  if (heroRig) {
+    let holdTimer = 0;
+    let pointerDown = false;
 
-    window.addEventListener('pointermove', e => {
-      if (heroSection && !heroSection.classList.contains('in-view')) return;
-      const rect = heroPuppet.getBoundingClientRect();
-      if (!rect.width || !rect.height) return;
-      const pivotX = rect.left + rect.width * 0.537;
-      const pivotY = rect.top + rect.height * 0.14;
-      targetX = Math.max(-1, Math.min(1, (e.clientX - pivotX) / 420));
-      targetY = Math.max(-1, Math.min(1, (e.clientY - pivotY) / 340));
-      scheduleHead();
-
-      if (overStage) {
-        const now = performance.now();
-        if (now - lastTrailAt > 420 && Math.hypot(e.movementX || 0, e.movementY || 0) > 6) {
-          lastTrailAt = now;
-          const stageRect = heroRig.getBoundingClientRect();
-          const note = document.createElement('span');
-          note.className = 'burst-note';
-          note.textContent = noteGlyphs[Math.floor(Math.random() * noteGlyphs.length)];
-          const pal = poseMeta[currentPose].palette;
-          note.style.color = pal[Math.floor(Math.random() * pal.length)];
-          note.style.fontSize = '1.05rem';
-          note.style.left = (e.clientX - stageRect.left) + 'px';
-          note.style.top = (e.clientY - stageRect.top) + 'px';
-          note.style.setProperty('--tx', (Math.random() * 54 - 27).toFixed(0) + 'px');
-          note.style.setProperty('--ty', (-40 - Math.random() * 44).toFixed(0) + 'px');
-          note.style.setProperty('--rot', (Math.random() * 40 - 20).toFixed(0) + 'deg');
-          heroRig.appendChild(note);
-          setTimeout(() => note.remove(), 1100);
-        }
+    const releaseHold = (shouldSkip) => {
+      if (!pointerDown) return;
+      pointerDown = false;
+      clearTimeout(holdTimer);
+      holdTimer = 0;
+      if (holdingPause) {
+        holdingPause = false;
+        syncPlaybackUI();
+        ensureTimelineRunning();
+      } else if (shouldSkip) {
+        advanceHeroPose(true);
       }
-    }, { passive: true });
+    };
 
-    document.documentElement.addEventListener('pointerleave', () => {
-      targetX = 0;
-      targetY = 0;
-      scheduleHead();
+    heroRig.addEventListener('pointerdown', e => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      pointerDown = true;
+      clearTimeout(holdTimer);
+      holdTimer = setTimeout(() => {
+        if (!pointerDown) return;
+        holdingPause = true;
+        syncPlaybackUI();
+      }, 180);
+    });
+    heroRig.addEventListener('pointerup', () => releaseHold(true));
+    heroRig.addEventListener('pointercancel', () => releaseHold(false));
+    heroRig.addEventListener('pointerleave', () => {
+      if (holdingPause) releaseHold(false);
+    });
+    heroRig.addEventListener('contextmenu', e => e.preventDefault());
+  }
+
+  if (heroPlayToggle) {
+    heroPlayToggle.addEventListener('click', () => {
+      manualPaused = !manualPaused;
+      syncPlaybackUI();
+      ensureTimelineRunning();
     });
   }
+
+  timelineSegs.forEach(seg => {
+    seg.addEventListener('click', () => {
+      const target = seg.dataset.poseTarget;
+      if (target) switchHeroPose(target, true, true);
+      ensureTimelineRunning();
+    });
+  });
+
+  if (heroStage && 'IntersectionObserver' in window) {
+    const heroVisObs = new IntersectionObserver(entries => {
+      stageInView = entries[0].isIntersecting;
+      syncActiveVideo();
+      if (stageInView) ensureTimelineRunning();
+    }, { threshold: 0.1 });
+    heroVisObs.observe(heroStage);
+  }
+  document.addEventListener('visibilitychange', () => {
+    syncActiveVideo();
+    if (!document.hidden) ensureTimelineRunning();
+  });
+
+  // Initial state: show instant poster and upgrade to live 24fps WebM (or WebP on Safari)
+  renderTimelineProgress();
+  syncPlaybackUI();
+  ensureTimelineRunning();
 
   // ---- Mascot Tap Pop + Musical Note Burst ----
   const noteGlyphs = ['♪', '♫', '✦', '★'];
   function spawnNotes(container, palette = ['#ffd23f', '#ff3d8b', '#2ef2ff', '#d8b4fe'], animate = true) {
     if (!container) return;
     if (animate) {
-      if (container === heroRig) {
-        const nextIdx = (poseOrder.indexOf(currentPose) + 1) % poseOrder.length;
-        switchHeroPose(poseOrder[nextIdx], true);
-        return;
-      }
       container.classList.remove('popped');
       void container.offsetWidth;
       container.classList.add('popped');
@@ -2462,6 +3069,7 @@
     }
   }
   document.querySelectorAll('[data-mascot]').forEach(m => {
+    if (m === heroRig) return;
     m.addEventListener('click', () => spawnNotes(m));
   });
 
@@ -2482,12 +3090,14 @@
     if (!window.gsap || !window.ScrollTrigger) return;
     gsap.registerPlugin(ScrollTrigger);
 
-    // Top reading progress line
-    gsap.to('#scroll-progress', {
-      scaleX: 1,
-      ease: 'none',
-      scrollTrigger: { trigger: document.body, start: 'top top', end: 'bottom bottom', scrub: true }
-    });
+    // Top reading progress line (fallback only when CSS Scroll-Driven Animations are unsupported)
+    if (!window.CSS || !CSS.supports('animation-timeline', 'scroll()')) {
+      gsap.to('#scroll-progress', {
+        scaleX: 1,
+        ease: 'none',
+        scrollTrigger: { trigger: document.body, start: 'top top', end: 'bottom bottom', scrub: true }
+      });
+    }
 
     // Overhead beams subtly sweep with scroll
     gsap.to('.top-lights .beam-1', {
@@ -2529,8 +3139,9 @@
         scrollTrigger: { trigger: '#android', start: 'top 85%', end: 'bottom 25%', scrub: 0.8 }
       }
     );
+    const phoneSideX = isCompactPhoneRig() ? 0 : 28;
     gsap.from('.gs-phone-left', {
-      x: -28, y: 26, opacity: 0.25,
+      x: -phoneSideX, y: 26, opacity: 0.25,
       ease: 'none',
       scrollTrigger: { trigger: '#phones-rig', start: 'top 92%', end: 'top 48%', scrub: 0.7 }
     });
@@ -2540,7 +3151,7 @@
       scrollTrigger: { trigger: '#phones-rig', start: 'top 94%', end: 'top 46%', scrub: 0.7 }
     });
     gsap.from('.gs-phone-right', {
-      x: 28, y: 26, opacity: 0.25,
+      x: phoneSideX, y: 26, opacity: 0.25,
       ease: 'none',
       scrollTrigger: { trigger: '#phones-rig', start: 'top 92%', end: 'top 48%', scrub: 0.7 }
     });
