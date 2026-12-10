@@ -63,5 +63,6 @@ Release signing reads `keystore.properties` (git-ignored) with `storeFile`, `sto
 ## Maintaining
 Step-by-step guides for building, releasing, the signing key, Play Store submission, and troubleshooting: see [`guides/`](guides/README.md).
 
-## License
-[GPL-3.0](LICENSE).
+## License & Trademarks
+- **Source code:** Licensed under [GPL-3.0](LICENSE).
+- **Trademarks & brand assets:** **SingComfy™**, its app icons/logos (`docs/icon*`, `desktop/build/icon*`, Android launcher icons), and the **Kara** mascot artwork (`docs/assets/`) are **Copyright © 2026 Win Thiha — All Rights Reserved** and are not covered by the GPL-3.0 license. See [TRADEMARKS.md](TRADEMARKS.md) for permitted uses and fork rebranding rules.
