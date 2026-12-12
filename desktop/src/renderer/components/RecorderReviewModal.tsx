@@ -16,8 +16,11 @@ import { fmtSec } from './SoundStudioDock'
 interface RecorderReviewModalProps {
   take: RecordedTake
   onClose: () => void
-  onToast: (message: string, tone?: 'info' | 'warning' | 'error') => void
+  onToast: (message: string, tone?: 'info' | 'warning' | 'error', savedPath?: string) => void
 }
+
+// Each queued job owns the take's encoded packets after review closes.
+let exportQueue = Promise.resolve()
 
 export function RecorderReviewModal({
   take,
@@ -30,7 +33,6 @@ export function RecorderReviewModal({
   const [playing, setPlaying] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
   const [exporting, setExporting] = useState(false)
-  const [savedPath, setSavedPath] = useState<string | null>(null)
 
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const audioCtxRef = useRef<AudioContext | null>(null)
@@ -106,18 +108,13 @@ export function RecorderReviewModal({
   }, [playing, startAudioAt, take.durationSec])
 
   const updateMix = useCallback((partial: Partial<MixSettings>, restartForSync = false) => {
-    setMix((prev) => {
-      const next = { ...prev, ...partial }
-      mixRef.current = next
-      if (playing) {
-        if (restartForSync && videoRef.current) {
-          void startAudioAt(videoRef.current.currentTime)
-        } else {
-          mixHandleRef.current?.update(next)
-        }
-      }
-      return next
-    })
+    const next = { ...mixRef.current, ...partial }
+    mixRef.current = next
+    setMix(next)
+    if (playing) {
+      if (restartForSync && videoRef.current) void startAudioAt(videoRef.current.currentTime)
+      else mixHandleRef.current?.update(next)
+    }
   }, [playing, startAudioAt])
 
   const handleExport = useCallback(async () => {
@@ -129,21 +126,31 @@ export function RecorderReviewModal({
         stopAudio()
         setPlaying(false)
       }
-      const { data, extension } = await exportRecordedTake(take, mixRef.current)
-      const baseName = take.songTitle ? `${take.songTitle} - SingComfy` : 'singcomfy-cover'
-      const res = await window.singcomfy.recorder.saveRecording(data, baseName, extension)
-      if (res.error) {
-        onToast(res.error, 'error')
-      } else if (!res.canceled && res.filePath) {
-        setSavedPath(res.filePath)
-        onToast('Recording saved!', 'info')
-      }
+      const name = take.songTitle ? `${take.songTitle} - SingComfy` : 'singcomfy-cover'
+      const recorder = window.singcomfy.recorder
+      const { saveId, error } = await recorder.chooseDestination(name)
+      if (error) throw new Error(error)
+      if (saveId === undefined) return
+      const settings = mixRef.current
+      exportQueue = exportQueue.then(async () => {
+        const data = await exportRecordedTake(take, settings).catch(async (err) => {
+          await recorder.finishSave(saveId, null)
+          throw err
+        })
+        const result = await recorder.finishSave(saveId, data)
+        if (result.error) throw new Error(result.error)
+        onToast(`Saved ${name}`, 'info', result.filePath)
+      }).catch((err) => {
+        onToast(`${name} · ${err instanceof Error ? err.message : 'Export failed.'}`, 'error')
+      })
+      onToast('Saving in the background. You can record again.', 'info')
+      onClose()
     } catch (err) {
       onToast(err instanceof Error ? err.message : 'Export failed.', 'error')
     } finally {
       setExporting(false)
     }
-  }, [exporting, onToast, playing, stopAudio, take])
+  }, [exporting, onClose, onToast, playing, stopAudio, take])
 
   return (
     <div className="rec-review-backdrop" role="dialog" aria-modal="true" aria-label="Review and mix recording">
@@ -231,43 +238,29 @@ export function RecorderReviewModal({
               />
             </div>
 
-            <div className="rec-mix-group">
-              <div className="rec-mix-head">
-                <span>Vocal Sync</span>
-                <span className="mono">{mix.syncOffsetMs > 0 ? `+${mix.syncOffsetMs}` : mix.syncOffsetMs} ms</span>
-              </div>
-              <RangeSlider
-                min={-500}
-                max={500}
-                step={5}
-                value={mix.syncOffsetMs}
-                ariaLabel="Vocal sync offset in milliseconds"
-                onChange={(v) => updateMix({ syncOffsetMs: v }, true)}
-              />
-              <div className="rec-nudge-row">
-                <button
-                  type="button"
-                  className="mini-chip"
-                  onClick={() => updateMix({ syncOffsetMs: Math.max(-500, mix.syncOffsetMs - 20) }, true)}
-                >
-                  −20 ms
-                </button>
-                <button
-                  type="button"
-                  className="mini-chip"
-                  onClick={() => updateMix({ syncOffsetMs: 0 }, true)}
-                >
-                  0 ms
-                </button>
-                <button
-                  type="button"
-                  className="mini-chip"
-                  onClick={() => updateMix({ syncOffsetMs: Math.min(500, mix.syncOffsetMs + 20) }, true)}
-                >
-                  +20 ms
-                </button>
-              </div>
-            </div>
+            {(['syncOffsetMs', 'audioOffsetMs'] as const).map((key) => {
+              const vocal = key === 'syncOffsetMs'
+              const label = vocal ? 'Vocal Sync' : 'Audio/Video Sync'
+              const limit = vocal ? 500 : 1000
+              const value = mix[key]
+              const change = (ms: number) => updateMix({ [key]: Math.max(-limit, Math.min(limit, ms)) }, true)
+              return (
+                <div className="rec-mix-group" key={key}>
+                  <div className="rec-mix-head">
+                    <span>{label}</span>
+                    <span className="mono">{value > 0 ? '+' : ''}{value} ms</span>
+                  </div>
+                  <RangeSlider min={-limit} max={limit} step={5} value={value}
+                    ariaLabel={label + ' offset in milliseconds'} onChange={change} />
+                  <div className="rec-nudge-row">
+                    <button type="button" className="mini-chip" onClick={() => change(value - 20)}>−20 ms</button>
+                    <button type="button" className="mini-chip" onClick={() => change(0)}>Reset</button>
+                    <button type="button" className="mini-chip" onClick={() => change(value + 20)}>+20 ms</button>
+                  </div>
+                </div>
+              )
+            })}
+            <small>Positive values delay audio. Negative values play it earlier.</small>
 
             <div className="rec-mix-group">
               <div className="rec-mix-head">
@@ -301,21 +294,6 @@ export function RecorderReviewModal({
               </div>
             ) : null}
 
-            {savedPath ? (
-              <div className="rec-saved-box">
-                <div className="rec-saved-title">Saved successfully</div>
-                <div className="rec-saved-path">{savedPath}</div>
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => void window.singcomfy.recorder.revealFile(savedPath)}
-                >
-                  <Icon name="folder" />
-                  Show in Folder
-                </button>
-              </div>
-            ) : null}
-
             <div className="rec-review-actions">
               <button type="button" className="btn" disabled={exporting} onClick={onClose}>
                 Retake
@@ -327,7 +305,7 @@ export function RecorderReviewModal({
                 onClick={() => void handleExport()}
               >
                 <Icon name="download" />
-                {exporting ? 'Exporting MP4…' : 'Save MP4'}
+                {exporting ? 'Choosing location…' : 'Save MP4'}
               </button>
             </div>
           </div>

@@ -201,7 +201,7 @@ object AudioStemMixer {
         }
 
         fun sampleAt(outFrame: Int, ch: Int): Float {
-            if (totalFrames <= 0) return 0f
+            if (outFrame < 0 || totalFrames <= 0) return 0f
             val srcPos = outFrame.toDouble() * srcRate.toDouble() / OUT_SAMPLE_RATE.toDouble()
             val i0 = srcPos.toInt()
             if (i0 < 0 || i0 >= totalFrames) return 0f
@@ -209,6 +209,7 @@ object AudioStemMixer {
             val frac = (srcPos - i0).toFloat()
             val c = min(channels - 1, ch)
             val s0 = shortAt(i0 * channels + c) / 32768f
+            if (frac == 0f) return s0
             val s1 = shortAt(i1 * channels + c) / 32768f
             return s0 + (s1 - s0) * frac
         }
@@ -281,9 +282,10 @@ object AudioStemMixer {
                     while (running && frame < totalFrames) {
                         val s = settings
                         val syncFrames = ((s.syncOffsetMs / 1000.0) * OUT_SAMPLE_RATE).toInt()
+                        val audioFrames = s.audioOffsetMs * OUT_SAMPLE_RATE / 1000
                         val n = min(chunkFrames, totalFrames - frame)
                         for (i in 0 until n) {
-                            val f = frame + i
+                            val f = frame + i - audioFrames
                             val vIdx = f - syncFrames
                             val vSample = if (vocal != null && vIdx >= 0) vocal.sampleAt(vIdx, 0) else 0f
                             proc.processSample(vSample, s.vocalPolish, s.roomMode, vOut)
@@ -346,6 +348,7 @@ object AudioStemMixer {
         val backing = openPcmStream(take.backingPcmFile, take.backingChannels.coerceIn(1, 2), take.backingSampleRate)
         val totalFrames = ((take.durationMs / 1000.0) * OUT_SAMPLE_RATE).toInt().coerceAtLeast(OUT_SAMPLE_RATE / 4)
         val syncFrames = ((settings.syncOffsetMs / 1000.0) * OUT_SAMPLE_RATE).toInt()
+        val audioFrames = settings.audioOffsetMs * OUT_SAMPLE_RATE / 1000
         val videoFrames = ((take.durationMs * fps) / 1000L).toInt().coerceAtLeast(1)
         val samplesPerVideoFrame = max(1, OUT_SAMPLE_RATE / fps)
         val result = Array(videoFrames) { FloatArray(28) }
@@ -361,9 +364,9 @@ object AudioStemMixer {
                     val s1 = min(totalFrames, s0 + binSpan)
                     var s = s0
                     while (s < s1) {
-                        val vIdx = s - syncFrames
+                        val vIdx = s - audioFrames - syncFrames
                         val v = if (vocal != null && vIdx >= 0) vocal.sampleAt(vIdx, 0) * settings.vocalVolume else 0f
-                        val bk = if (backing != null) backing.sampleAt(s, 0) * settings.musicVolume else 0f
+                        val bk = if (backing != null) backing.sampleAt(s - audioFrames, 0) * settings.musicVolume else 0f
                         val m = abs(v + bk)
                         if (m > peak) peak = m
                         s += 4
@@ -381,11 +384,12 @@ object AudioStemMixer {
     }
 
     /** Offline mixes stems into AAC (streaming from disk) and remuxes with the pre-encoded H.264 video into outputMp4. */
-    fun exportMixedMp4(videoFile: File, take: RecordedTake, settings: MixSettings, outputMp4: File) {
+    fun exportMixedMp4(videoFile: File, take: RecordedTake, settings: MixSettings, outputMp4: File, onProgress: (Float) -> Unit) {
         val vocal = openPcmStream(take.vocalPcmFile, 1, take.vocalSampleRate)
         val backing = openPcmStream(take.backingPcmFile, take.backingChannels.coerceIn(1, 2), take.backingSampleRate)
         val totalFrames = ((take.durationMs / 1000.0) * OUT_SAMPLE_RATE).toInt().coerceAtLeast(OUT_SAMPLE_RATE / 4)
         val syncFrames = ((settings.syncOffsetMs / 1000.0) * OUT_SAMPLE_RATE).toInt()
+        val audioFrames = settings.audioOffsetMs * OUT_SAMPLE_RATE / 1000
 
         val extractor = MediaExtractor()
         extractor.setDataSource(videoFile.absolutePath)
@@ -418,16 +422,30 @@ object AudioStemMixer {
         val proc = VocalProcessor(OUT_SAMPLE_RATE)
         val vOut = FloatArray(2)
         val info = MediaCodec.BufferInfo()
-        val encodedAudioQueue = ArrayList<Pair<ByteArray, MediaCodec.BufferInfo>>()
+        // Interleave the original H.264 packets with AAC as it arrives, without buffering the song.
+        val videoBuffer = ByteBuffer.allocate(max(512 * 1024, videoFormat.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 0)))
+        val videoInfo = MediaCodec.BufferInfo()
+        fun writeVideoThrough(timeUs: Long) {
+            while (extractor.sampleTime in 0L..timeUs) {
+                videoBuffer.clear()
+                val size = extractor.readSampleData(videoBuffer, 0)
+                if (size < 0) break
+                val key = (extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0
+                videoInfo.set(0, size, extractor.sampleTime, if (key) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0)
+                muxer.writeSampleData(muxerVideoTrack, videoBuffer, videoInfo)
+                extractor.advance()
+            }
+        }
+        var lastPercent = -1
         var frameCursor = 0
         var inputDone = false
         var outputDone = false
 
         try {
-            // 1. Encode full mixed stereo PCM to AAC
+            // Feed PCM and drain all available packets before waiting for another input slot.
             while (!outputDone) {
                 if (!inputDone) {
-                    val inIdx = audioEncoder.dequeueInputBuffer(10_000)
+                    val inIdx = audioEncoder.dequeueInputBuffer(1_000)
                     if (inIdx >= 0) {
                         val inBuf = audioEncoder.getInputBuffer(inIdx)!!
                         inBuf.clear()
@@ -443,7 +461,7 @@ object AudioStemMixer {
                         } else {
                             val ptsUs = (frameCursor * 1_000_000L) / OUT_SAMPLE_RATE
                             for (i in 0 until maxFrames) {
-                                val f = frameCursor + i
+                                val f = frameCursor + i - audioFrames
                                 val vIdx = f - syncFrames
                                 val vSample = if (vocal != null && vIdx >= 0) vocal.sampleAt(vIdx, 0) else 0f
                                 proc.processSample(vSample, settings.vocalPolish, settings.roomMode, vOut)
@@ -456,61 +474,40 @@ object AudioStemMixer {
                             }
                             audioEncoder.queueInputBuffer(inIdx, 0, maxFrames * 4, ptsUs, 0)
                             frameCursor += maxFrames
+                            val percent = (frameCursor * 100L / totalFrames).toInt()
+                            if (lastPercent != percent) {
+                                lastPercent = percent
+                                onProgress(percent / 100f)
+                            }
                         }
                     }
                 }
 
-                val outIdx = audioEncoder.dequeueOutputBuffer(info, 10_000)
-                when {
-                    outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                        if (!muxerStarted) {
+                while (!outputDone) {
+                    val outIdx = audioEncoder.dequeueOutputBuffer(info, if (inputDone) 10_000 else 0)
+                    when {
+                        outIdx == MediaCodec.INFO_TRY_AGAIN_LATER -> break
+                        outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                             muxerVideoTrack = muxer.addTrack(videoFormat)
                             muxerAudioTrack = muxer.addTrack(audioEncoder.outputFormat)
                             muxer.start()
                             muxerStarted = true
                         }
-                    }
-                    outIdx >= 0 -> {
-                        val outBuf = audioEncoder.getOutputBuffer(outIdx)!!
-                        if ((info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0 && info.size > 0) {
-                            outBuf.position(info.offset)
-                            outBuf.limit(info.offset + info.size)
-                            val copy = ByteArray(info.size)
-                            outBuf.get(copy)
-                            val copyInfo = MediaCodec.BufferInfo().apply {
-                                set(0, info.size, info.presentationTimeUs, info.flags)
+                        outIdx >= 0 -> {
+                            if ((info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0 && info.size > 0) {
+                                writeVideoThrough(info.presentationTimeUs)
+                                muxer.writeSampleData(muxerAudioTrack, audioEncoder.getOutputBuffer(outIdx)!!, info)
                             }
-                            encodedAudioQueue.add(copy to copyInfo)
-                        }
-                        audioEncoder.releaseOutputBuffer(outIdx, false)
-                        if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
-                            outputDone = true
+                            audioEncoder.releaseOutputBuffer(outIdx, false)
+                            outputDone = (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
                         }
                     }
                 }
             }
-
-            if (muxerStarted) {
-                // 2. Write pre-encoded H.264 video packets verbatim (zero re-encoding!)
-                val vBuf = ByteBuffer.allocate(512 * 1024)
-                val vInfo = MediaCodec.BufferInfo()
-                while (true) {
-                    val sampleSize = extractor.readSampleData(vBuf, 0)
-                    if (sampleSize < 0) break
-                    vInfo.offset = 0
-                    vInfo.size = sampleSize
-                    vInfo.presentationTimeUs = extractor.sampleTime
-                    vInfo.flags = if ((extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) {
-                        MediaCodec.BUFFER_FLAG_KEY_FRAME
-                    } else 0
-                    muxer.writeSampleData(muxerVideoTrack, vBuf, vInfo)
-                    extractor.advance()
-                }
-                // 3. Write encoded AAC audio packets
-                for ((bytes, aInfo) in encodedAudioQueue) {
-                    muxer.writeSampleData(muxerAudioTrack, ByteBuffer.wrap(bytes), aInfo)
-                }
-            }
+            check(muxerStarted)
+            writeVideoThrough(Long.MAX_VALUE)
+            muxerStarted = false
+            muxer.stop()
         } finally {
             vocal?.close()
             backing?.close()

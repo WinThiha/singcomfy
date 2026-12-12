@@ -749,28 +749,46 @@ async function createStudio(): Promise<void> {
   handle('recorder:stopBrowserTap', () => {
     browser.setRecordTap(false)
   })
-  handle('recorder:save', async (data, suggestedName, extension) => {
-    if (!(data instanceof Uint8Array) || data.byteLength === 0) {
-      return { canceled: false, error: 'Recording data is empty.' }
-    }
-    const ext = extension === 'webm' ? 'webm' : 'mp4'
+  handle('recorder:setRecording', (active) => {
+    win.webContents.setBackgroundThrottling(active !== true)
+  })
+  // Only the native picker can authorize a path. The renderer receives a single-use job ID.
+  const destinations = new Map<number, string>()
+  const writing = new Set<string>()
+  let nextSaveId = 1
+  handle('recorder:chooseDestination', async (suggestedName) => {
     const safeName = (typeof suggestedName === 'string' && suggestedName.trim() ? suggestedName.trim() : 'singcomfy-cover')
       .replace(/[<>:"/\\|?*\x00-\x1f]/g, '_')
       .slice(0, 80)
-    const defaultPath = join(app.getPath('videos'), `${safeName}.${ext}`)
+    const defaultPath = join(app.getPath('videos'), `${safeName}.mp4`)
     const result = await dialog.showSaveDialog(win, {
       title: 'Save SingComfy Recording',
       defaultPath,
-      filters: ext === 'mp4'
-        ? [{ name: 'MP4 Video', extensions: ['mp4'] }]
-        : [{ name: 'WebM Video', extensions: ['webm'] }],
+      filters: [{ name: 'MP4 Video', extensions: ['mp4'] }],
     })
     if (result.canceled || !result.filePath) return { canceled: true }
+    if (writing.has(result.filePath) || [...destinations.values()].includes(result.filePath)) {
+      return { canceled: false, error: 'Another recording is being saved here. Choose a different name.' }
+    }
+    const saveId = nextSaveId++
+    destinations.set(saveId, result.filePath)
+    return { canceled: false, saveId }
+  })
+  handle('recorder:finishSave', async (saveId, data) => {
+    if (typeof saveId !== 'number') throw new Error('Invalid save ID.')
+    const filePath = destinations.get(saveId)
+    if (!filePath) throw new Error('Unknown recording destination.')
+    destinations.delete(saveId)
+    writing.add(filePath)
     try {
-      await writeFile(result.filePath, Buffer.from(data.buffer, data.byteOffset, data.byteLength))
-      return { canceled: false, filePath: result.filePath }
+      if (data === null) return { canceled: true }
+      if (!(data instanceof Uint8Array) || !data.byteLength) throw new Error('Recording data is empty.')
+      await writeFile(filePath, Buffer.from(data.buffer, data.byteOffset, data.byteLength))
+      return { canceled: false, filePath }
     } catch (error) {
       return { canceled: false, error: error instanceof Error ? error.message : 'Could not save file.' }
+    } finally {
+      writing.delete(filePath)
     }
   })
   handle('recorder:reveal', (filePath) => {

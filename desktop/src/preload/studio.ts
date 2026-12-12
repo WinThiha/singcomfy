@@ -129,7 +129,9 @@ const api: SingComfyApi = {
       ipcRenderer.on('singcomfy:recorder:browser-rect', listener)
       return () => { ipcRenderer.removeListener('singcomfy:recorder:browser-rect', listener) }
     },
-    saveRecording: (data, suggestedName, extension) => invoke('recorder:save', data, suggestedName, extension),
+    setRecording: (active) => invoke('recorder:setRecording', active),
+    chooseDestination: (name) => invoke('recorder:chooseDestination', name),
+    finishSave: (id, data) => invoke('recorder:finishSave', id, data),
     revealFile: (filePath) => invoke('recorder:reveal', filePath),
   },
 }

@@ -391,6 +391,10 @@ fun RecorderOverlay(
         RecorderReviewScreen(
             take = currentTake,
             brandIcon = brandIcon,
+            onQueued = {
+                recordedTake = null
+                onClose()
+            },
             onRetake = {
                 currentTake.cleanupTempFiles()
                 recordedTake = null
@@ -522,7 +526,7 @@ fun RecorderOverlay(
                             tick / 30f,
                         )
                     }
-                    Surface(
+                    if (!isRecording) Surface(
                         shape = RoundedCornerShape(99.dp),
                         color = Color(0xAA100E1B),
                         modifier = Modifier.align(Alignment.TopCenter).padding(top = 14.dp),
@@ -534,6 +538,30 @@ fun RecorderOverlay(
                             fontWeight = FontWeight.Medium,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
                         )
+                    }
+                }
+                // Keep the timer below the WebView region copied from the window.
+                if (isRecording) {
+                    Surface(
+                        shape = RoundedCornerShape(99.dp),
+                        color = Color(0xE6DC2626),
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 12.dp),
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Box(Modifier.size(8.dp).clip(CircleShape).background(Color.White))
+                            Text(
+                                formatElapsed(elapsedMs),
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        }
                     }
                 }
             }
@@ -553,31 +581,6 @@ fun RecorderOverlay(
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(Icons.Default.Close, "Close Recorder", tint = Color.White, modifier = Modifier.size(20.dp))
-                }
-            }
-        }
-
-        // Top-center Recording timer pill
-        if (isRecording) {
-            Surface(
-                shape = RoundedCornerShape(99.dp),
-                color = Color(0xE6DC2626),
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 14.dp),
-            ) {
-                Row(
-                    Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Box(Modifier.size(8.dp).clip(CircleShape).background(Color.White))
-                    Text(
-                        formatElapsed(elapsedMs),
-                        color = Color.White,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                    )
                 }
             }
         }
@@ -925,6 +928,7 @@ private fun CameraPreviewBox(
 private fun RecorderReviewScreen(
     take: RecordedTake,
     brandIcon: Bitmap?,
+    onQueued: () -> Unit,
     onRetake: () -> Unit,
     onDone: () -> Unit,
 ) {
@@ -934,7 +938,9 @@ private fun RecorderReviewScreen(
     var outputLayout by remember(take) { mutableStateOf(take.defaultOutputLayout) }
     var mix by remember(take) {
         mutableStateOf(
-            if (take.listeningMode == ListeningMode.SPEAKERS) MixSettings.DEFAULT_SPEAKERS else MixSettings.DEFAULT_HEADPHONES,
+            if (take.listeningMode == ListeningMode.SPEAKERS && take.vocalPcmFile != null) {
+                MixSettings.DEFAULT_SPEAKERS
+            } else MixSettings.DEFAULT_HEADPHONES,
         )
     }
     var audioConfig by remember(take) {
@@ -954,7 +960,6 @@ private fun RecorderReviewScreen(
     var exporting by remember { mutableStateOf(false) }
     var exportProgress by remember { mutableFloatStateOf(0f) }
     var exportedFile by remember { mutableStateOf<File?>(null) }
-    var savedGalleryUri by remember { mutableStateOf<Uri?>(null) }
     var vizTick by remember { mutableIntStateOf(0) }
 
     val videoViewRef = remember { AtomicReference<VideoView?>(null) }
@@ -1040,18 +1045,12 @@ private fun RecorderReviewScreen(
         }
     }
 
-    fun updateMix(next: MixSettings, restartAudio: Boolean = false) {
+    fun updateMix(next: MixSettings) {
+        if (exporting) return
         mix = next
         exportedFile = null
+        // The audio thread reads both offsets for each chunk without restarting AudioTrack.
         stemPlayer.settings = next
-        if (playing && restartAudio) {
-            val pos = if (outputLayout == RecorderLayout.VISUALIZER) {
-                stemPlayer.currentPositionMs
-            } else {
-                videoViewRef.get()?.currentPosition?.toLong() ?: 0L
-            }
-            stemPlayer.start(pos, next)
-        }
     }
 
     fun switchOutputLayout(next: RecorderLayout) {
@@ -1061,11 +1060,33 @@ private fun RecorderReviewScreen(
         exportedFile = null
     }
 
+    fun queueSave() {
+        if (exporting) return
+        stopPreview()
+        try {
+            RecordingExportService.enqueue(ctx, RecordingExport(take, outputLayout, mix, audioConfig, brandIcon, exportedFile))
+        } catch (error: Exception) {
+            Toast.makeText(ctx, "Could not start export. Try saving again.", Toast.LENGTH_LONG).show()
+            return
+        }
+        exporting = true
+        Toast.makeText(ctx, "Saving in background. You can record again.", Toast.LENGTH_SHORT).show()
+        onQueued()
+    }
+
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        queueSave()
+    }
+
+    BackHandler(enabled = exporting) { /* Keep the source files until Share finishes. */ }
+
     fun ensureExported(andThen: (File) -> Unit) {
         if (exporting) return
         exporting = true
         exportProgress = 0.05f
         stopPreview()
+        val settings = mix
+        val config = audioConfig
         scope.launch(Dispatchers.IO) {
             val outDir = File(ctx.cacheDir, "recordings").apply { mkdirs() }
             val outFile = File(outDir, "export_${System.currentTimeMillis()}.mp4")
@@ -1074,8 +1095,8 @@ private fun RecorderReviewScreen(
                     context = ctx,
                     take = take,
                     layout = outputLayout,
-                    mix = mix,
-                    audioConfig = audioConfig,
+                    mix = settings,
+                    audioConfig = config,
                     brandIcon = brandIcon,
                     outputMp4 = outFile,
                     onProgress = { p -> exportProgress = p },
@@ -1086,7 +1107,7 @@ private fun RecorderReviewScreen(
                 exporting = false
                 exportProgress = 0f
                 if (ok && outFile.exists()) {
-                    exportedFile = outFile
+                    if (mix == settings && audioConfig == config) exportedFile = outFile
                     andThen(outFile)
                 } else {
                     Toast.makeText(ctx, "Could not export MP4.", Toast.LENGTH_SHORT).show()
@@ -1119,7 +1140,7 @@ private fun RecorderReviewScreen(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            IconButton(onClick = onDone) {
+            IconButton(onClick = onDone, enabled = !exporting) {
                 Icon(Icons.Default.Close, "Close")
             }
         }
@@ -1162,7 +1183,7 @@ private fun RecorderReviewScreen(
                 .clip(RoundedCornerShape(14.dp))
                 .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(14.dp))
                 .background(Color(0xFF0C0A12))
-                .clickable { togglePreview() },
+                .clickable(enabled = !exporting) { togglePreview() },
             contentAlignment = Alignment.Center,
         ) {
             if (outputLayout == RecorderLayout.VISUALIZER) {
@@ -1189,6 +1210,7 @@ private fun RecorderReviewScreen(
                 val tick = vizTick
                 val bmp = previewImageBmp
                 val cfg = audioConfig
+                val titlePaint = remember { OutputVideoExporter.titlePaint() }
                 Canvas(Modifier.fillMaxSize()) {
                     val c = drawContext.canvas.nativeCanvas
                     val w = size.width
@@ -1201,6 +1223,7 @@ private fun RecorderReviewScreen(
                         c.drawColor(android.graphics.Color.argb(104, 10, 8, 16))
                     }
                     RecorderVisualizers.draw(c, cfg.visualizerStyle, stemPlayer.visualizerBins, w, h, tick / 30f)
+                    OutputVideoExporter.drawTitle(c, cfg, w, h, titlePaint)
                     if (cfg.showWatermark) {
                         VideoRecorderEngine.drawWatermark(c, w, brandIcon)
                     }
@@ -1351,46 +1374,42 @@ private fun RecorderReviewScreen(
         // Mix sliders
         Surface(shape = RoundedCornerShape(14.dp), color = Surface1) {
             Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                MixSliderRow("Voice Volume", "${(mix.vocalVolume * 100).roundToInt()}%", mix.vocalVolume, 0f..2f) {
+                OutlinedButton(onClick = { togglePreview() }, enabled = !exporting, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (playing) "Pause mix" else "Play mix")
+                }
+                if (take.vocalPcmFile == null) Text("No microphone audio was captured.", color = Pink)
+                if (take.backingPcmFile == null) Text("No separate music track was captured.", color = Pink)
+                if (take.listeningMode == ListeningMode.SPEAKERS && take.vocalPcmFile != null) {
+                    Text("Room audio includes sound picked up by the mic. Music controls only the separate track.", style = MaterialTheme.typography.bodySmall)
+                }
+                if (take.vocalPcmFile != null) MixSliderRow("Voice Volume", "${(mix.vocalVolume * 100).roundToInt()}%", mix.vocalVolume, 0f..2f) {
                     updateMix(mix.copy(vocalVolume = it))
                 }
-                MixSliderRow("Music Volume", "${(mix.musicVolume * 100).roundToInt()}%", mix.musicVolume, 0f..2f) {
+                if (take.backingPcmFile != null) MixSliderRow("Music Volume", "${(mix.musicVolume * 100).roundToInt()}%", mix.musicVolume, 0f..2f) {
                     updateMix(mix.copy(musicVolume = it))
                 }
-                MixSliderRow(
-                    "Vocal Sync",
-                    "${if (mix.syncOffsetMs > 0) "+" else ""}${mix.syncOffsetMs} ms",
-                    mix.syncOffsetMs.toFloat(),
-                    -500f..500f,
-                ) {
-                    updateMix(mix.copy(syncOffsetMs = (it / 5f).roundToInt() * 5), restartAudio = true)
+                if (take.vocalPcmFile != null && take.backingPcmFile != null) {
+                    SyncRow("Vocal Sync", mix.syncOffsetMs, 500) { updateMix(mix.copy(syncOffsetMs = it)) }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { updateMix(mix.copy(syncOffsetMs = (mix.syncOffsetMs - 20).coerceAtLeast(-500)), true) }) {
-                        Text("−20 ms", fontSize = 12.sp)
+                SyncRow("Audio/Video Sync", mix.audioOffsetMs, 1000) { updateMix(mix.copy(audioOffsetMs = it)) }
+                Text("Positive values delay audio. Negative values play it earlier.", style = MaterialTheme.typography.bodySmall)
+                if (take.vocalPcmFile != null) {
+                    MixSliderRow(
+                        if (mix.roomMode) "Room Polish (Clarity)" else "Vocal Polish (Reverb & Clarity)",
+                        "${(mix.vocalPolish * 100).roundToInt()}%",
+                        mix.vocalPolish,
+                        0f..1f,
+                    ) {
+                        updateMix(mix.copy(vocalPolish = it))
                     }
-                    OutlinedButton(onClick = { updateMix(mix.copy(syncOffsetMs = 0), true) }) {
-                        Text("0 ms", fontSize = 12.sp)
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Speaker / Room Mode (no extra reverb)", style = MaterialTheme.typography.bodySmall)
+                        Switch(checked = mix.roomMode, onCheckedChange = { updateMix(mix.copy(roomMode = it)) })
                     }
-                    OutlinedButton(onClick = { updateMix(mix.copy(syncOffsetMs = (mix.syncOffsetMs + 20).coerceAtMost(500)), true) }) {
-                        Text("+20 ms", fontSize = 12.sp)
-                    }
-                }
-                MixSliderRow(
-                    if (mix.roomMode) "Room Polish (Clarity)" else "Vocal Polish (Reverb & Clarity)",
-                    "${(mix.vocalPolish * 100).roundToInt()}%",
-                    mix.vocalPolish,
-                    0f..1f,
-                ) {
-                    updateMix(mix.copy(vocalPolish = it))
-                }
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text("Speaker / Room Mode (no extra reverb)", style = MaterialTheme.typography.bodySmall)
-                    Switch(checked = mix.roomMode, onCheckedChange = { updateMix(mix.copy(roomMode = it)) })
                 }
             }
         }
@@ -1414,17 +1433,6 @@ private fun RecorderReviewScreen(
             }
         }
 
-        if (savedGalleryUri != null) {
-            Surface(shape = RoundedCornerShape(10.dp), color = Surface2) {
-                Text(
-                    "Saved to Movies/SingComfy in your Gallery!",
-                    color = Color(0xFF4ADE80),
-                    fontSize = 13.sp,
-                    modifier = Modifier.fillMaxWidth().padding(12.dp),
-                )
-            }
-        }
-
         Row(
             Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1438,19 +1446,11 @@ private fun RecorderReviewScreen(
             }
             Button(
                 onClick = {
-                    ensureExported { file ->
-                        scope.launch(Dispatchers.IO) {
-                            val uri = VideoRecorderEngine.saveMp4ToGallery(ctx, file, "${take.songTitle} - SingComfy")
-                            withContext(Dispatchers.Main) {
-                                savedGalleryUri = uri
-                                Toast.makeText(
-                                    ctx,
-                                    if (uri != null) "Saved to Gallery!" else "Could not save to Gallery.",
-                                    Toast.LENGTH_SHORT,
-                                ).show()
-                            }
-                        }
-                    }
+                    if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                        ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else queueSave()
                 },
                 enabled = !exporting,
                 colors = ButtonDefaults.buttonColors(containerColor = Pink),
@@ -1481,6 +1481,20 @@ private fun RecorderReviewScreen(
                 enabled = !exporting,
             ) {
                 Icon(Icons.Default.Share, "Share", modifier = Modifier.size(18.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SyncRow(label: String, offset: Int, limit: Int, onChange: (Int) -> Unit) {
+    MixSliderRow(label, "${if (offset > 0) "+" else ""}$offset ms", offset.toFloat(), -limit.toFloat()..limit.toFloat()) {
+        onChange((it / 5f).roundToInt() * 5)
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (step in listOf(-20, 0, 20)) {
+            OutlinedButton(onClick = { onChange(if (step == 0) 0 else (offset + step).coerceIn(-limit, limit)) }) {
+                Text(if (step == 0) "Reset" else "${if (step > 0) "+" else ""}$step ms", fontSize = 12.sp)
             }
         }
     }

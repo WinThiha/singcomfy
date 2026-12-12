@@ -83,6 +83,7 @@ export function App(): React.ReactElement {
   const [statusToast, setStatusToast] = useState<{
     message: string
     tone?: 'info' | 'warning' | 'error'
+    savedPath?: string
   } | null>(null)
 
   const mediaElRef = useRef<HTMLVideoElement | null>(null)
@@ -103,11 +104,11 @@ export function App(): React.ReactElement {
   localPlayingRef.current = localPlaying
 
   const showInlineToast = useCallback(
-    (message: string, tone: 'info' | 'warning' | 'error' = 'info'): void => {
+    (message: string, tone: 'info' | 'warning' | 'error' = 'info', savedPath?: string): void => {
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current)
       }
-      setStatusToast({ message, tone })
+      setStatusToast({ message, tone, savedPath })
       toastTimerRef.current = window.setTimeout(() => {
         setStatusToast(null)
         toastTimerRef.current = null
@@ -833,6 +834,11 @@ export function App(): React.ReactElement {
               fontWeight: 500,
             }}
           >
+            {statusToast.savedPath && (
+              <button type="button" className="mini-chip" onClick={() => void window.singcomfy.recorder.revealFile(statusToast.savedPath!)}>
+                Show in Folder
+              </button>
+            )}
             {statusToast.message}
           </span>
         ) : (

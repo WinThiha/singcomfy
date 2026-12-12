@@ -31,6 +31,21 @@ import kotlin.math.min
  * - Audio Mode: fast offline hardware H.264 render with visualizer + optional uploaded image or looping video.
  */
 object OutputVideoExporter {
+    internal fun titlePaint() = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = Color.argb(240, 255, 255, 255)
+        textAlign = Paint.Align.CENTER
+        isFakeBoldText = true
+    }
+
+    internal fun drawTitle(canvas: android.graphics.Canvas, config: AudioOutputConfig, w: Float, h: Float, paint: Paint) {
+        if (!config.showTitle) return
+        val title = config.songTitle.trim()
+        if (title.isEmpty()) return
+        paint.textSize = w * 0.037f
+        val text = if (title.length > 36) "${title.take(34)}…" else title
+        canvas.drawText(text, w * 0.5f, h * 0.84f, paint)
+    }
+
     private const val WIDTH = VideoRecorderEngine.WIDTH
     private const val HEIGHT = VideoRecorderEngine.HEIGHT
     private const val FPS = VideoRecorderEngine.FPS
@@ -50,15 +65,13 @@ object OutputVideoExporter {
             RecorderLayout.SPLIT -> {
                 val src = take.splitVideoFile
                 require(src != null && src.exists()) { "Split video stream unavailable" }
-                onProgress(0.25f)
-                AudioStemMixer.exportMixedMp4(src, take, mix, outputMp4)
+                AudioStemMixer.exportMixedMp4(src, take, mix, outputMp4, onProgress)
                 onProgress(1f)
             }
             RecorderLayout.CAMERA -> {
                 val src = take.cameraVideoFile
                 require(src != null && src.exists()) { "Selfie video stream unavailable" }
-                onProgress(0.25f)
-                AudioStemMixer.exportMixedMp4(src, take, mix, outputMp4)
+                AudioStemMixer.exportMixedMp4(src, take, mix, outputMp4, onProgress)
                 onProgress(1f)
             }
             RecorderLayout.VISUALIZER -> {
@@ -68,7 +81,7 @@ object OutputVideoExporter {
                     renderAudioModeVideo(context, take, mix, audioConfig, brandIcon, tempVideo) { p ->
                         onProgress(p * 0.85f)
                     }
-                    AudioStemMixer.exportMixedMp4(tempVideo, take, mix, outputMp4)
+                    AudioStemMixer.exportMixedMp4(tempVideo, take, mix, outputMp4) { onProgress(0.85f + 0.15f * it) }
                     onProgress(1f)
                 } finally {
                     runCatching { tempVideo.delete() }
@@ -124,14 +137,20 @@ object OutputVideoExporter {
 
             val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
             val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-            val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                color = Color.argb(240, 255, 255, 255)
-                textAlign = Paint.Align.CENTER
-                isFakeBoldText = true
-            }
+            val textPaint = titlePaint()
+            val baseGradient = LinearGradient(
+                0f, 0f, 0f, HEIGHT.toFloat(),
+                intArrayOf(0xFF130D1E.toInt(), 0xFF0C0A12.toInt(), 0xFF160D24.toInt()),
+                null, Shader.TileMode.CLAMP,
+            )
+            val glow = RadialGradient(
+                WIDTH * 0.5f, HEIGHT * 0.46f, WIDTH * 0.52f,
+                intArrayOf(Color.argb(72, 255, 61, 139), Color.argb(36, 139, 92, 246), Color.TRANSPARENT),
+                floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP,
+            )
 
             fun drain(endOfStream: Boolean) {
-                if (endOfStream) runCatching { encoder.signalEndOfInputStream() }
+                if (endOfStream) encoder.signalEndOfInputStream()
                 while (true) {
                     val outIdx = encoder.dequeueOutputBuffer(info, if (endOfStream) 10_000 else 0)
                     when {
@@ -165,10 +184,6 @@ object OutputVideoExporter {
             }
 
             try {
-                val rawTitle = config.songTitle.trim()
-                val isGeneric = Regex("^(youtube|sing browser|local track)$", RegexOption.IGNORE_CASE).matches(rawTitle)
-                val displayTitle = if (config.showTitle && !isGeneric) rawTitle else ""
-
                 for (frameIdx in 0 until totalFrames) {
                     val timeSec = frameIdx.toFloat() / FPS
                     val timeUs = (frameIdx * 1_000_000L) / FPS
@@ -180,12 +195,8 @@ object OutputVideoExporter {
                         val w = canvas.width.toFloat()
                         val h = canvas.height.toFloat()
 
-                        bgPaint.shader = LinearGradient(
-                            0f, 0f, 0f, h,
-                            intArrayOf(Color.parseColor("#130D1E"), Color.parseColor("#0C0A12"), Color.parseColor("#160D24")),
-                            null,
-                            Shader.TileMode.CLAMP,
-                        )
+                        bgPaint.alpha = 255
+                        bgPaint.shader = baseGradient
                         canvas.drawRect(0f, 0f, w, h, bgPaint)
                         bgPaint.shader = null
 
@@ -194,23 +205,14 @@ object OutputVideoExporter {
                             bgPaint.color = Color.argb(104, 10, 8, 16)
                             canvas.drawRect(0f, 0f, w, h, bgPaint)
                         } else {
-                            bgPaint.shader = RadialGradient(
-                                w * 0.5f, h * 0.46f, w * 0.52f,
-                                intArrayOf(Color.argb(72, 255, 61, 139), Color.argb(36, 139, 92, 246), Color.TRANSPARENT),
-                                floatArrayOf(0f, 0.55f, 1f),
-                                Shader.TileMode.CLAMP,
-                            )
+                            bgPaint.shader = glow
                             canvas.drawRect(0f, 0f, w, h, bgPaint)
                             bgPaint.shader = null
                         }
 
                         RecorderVisualizers.draw(canvas, config.visualizerStyle, frameBins[frameIdx], w, h, timeSec)
 
-                        if (displayTitle.isNotBlank()) {
-                            textPaint.textSize = w * 0.037f
-                            val title = if (displayTitle.length > 36) "${displayTitle.take(34)}…" else displayTitle
-                            canvas.drawText(title, w * 0.5f, h * 0.84f, textPaint)
-                        }
+                        drawTitle(canvas, config, w, h, textPaint)
 
                         if (config.showWatermark) {
                             VideoRecorderEngine.drawWatermark(canvas, w, brandIcon)
@@ -225,6 +227,9 @@ object OutputVideoExporter {
                     }
                 }
                 drain(true)
+                check(muxerStarted && writtenFrames > 0)
+                muxerStarted = false
+                muxer.stop()
             } finally {
                 runCatching { encoder.stop() }
                 runCatching { encoder.release() }

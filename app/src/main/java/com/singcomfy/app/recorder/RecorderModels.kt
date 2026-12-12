@@ -38,6 +38,7 @@ data class MixSettings(
     val vocalVolume: Float = 1.0f,
     val musicVolume: Float = 0.85f,
     val syncOffsetMs: Int = 0,
+    val audioOffsetMs: Int = 0,
     val vocalPolish: Float = 0.35f,
     val roomMode: Boolean = false,
 ) {

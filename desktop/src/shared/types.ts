@@ -20,6 +20,7 @@ export interface RecorderAudioChunk {
 
 export interface RecorderSaveResult {
   canceled: boolean
+  saveId?: number
   filePath?: string
   error?: string
 }
@@ -280,7 +281,9 @@ export interface SingComfyApi {
     stopBrowserTap(): Promise<void>
     onBrowserAudioChunk(cb: (chunk: RecorderAudioChunk) => void): () => void
     onBrowserVideoRect(cb: (rect: RecorderVideoRect | null) => void): () => void
-    saveRecording(data: Uint8Array, suggestedName: string, extension: 'mp4' | 'webm'): Promise<RecorderSaveResult>
+    setRecording(active: boolean): Promise<void>
+    chooseDestination(suggestedName: string): Promise<RecorderSaveResult>
+    finishSave(saveId: number, data: Uint8Array | null): Promise<RecorderSaveResult>
     revealFile(filePath: string): Promise<void>
   }
 }

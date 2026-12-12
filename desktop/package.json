@@ -2,7 +2,7 @@
   "name": "singcomfy-desktop",
   "productName": "SingComfy",
   "desktopName": "singcomfy.desktop",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Every song, in your key — desktop karaoke studio with real-time pitch shift, vocal removal, and 10-band EQ.",
   "homepage": "https://winthiha.github.io/singcomfy/",
   "author": "WinThiha <winstonwinn2000@gmail.com>",

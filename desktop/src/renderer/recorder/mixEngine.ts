@@ -13,6 +13,7 @@ export interface MixSettings {
   musicVolume: number
   /** -500 to +500 ms. Positive delays vocal relative to music; negative advances vocal. */
   syncOffsetMs: number
+  audioOffsetMs: number
   /** 0 to 1. Blends high-pass, gentle presence + compression, and (in headphone mode) subtle room reverb. */
   vocalPolish: number
   /** True for Speaker/Room recordings: disables extra reverb and uses room-mastering EQ/compression. */
@@ -23,6 +24,7 @@ export const DEFAULT_MIX_SETTINGS: MixSettings = {
   vocalVolume: 1.0,
   musicVolume: 0.85,
   syncOffsetMs: 0,
+  audioOffsetMs: 0,
   vocalPolish: 0.35,
   roomMode: false,
 }
@@ -31,6 +33,7 @@ export const DEFAULT_SPEAKERS_MIX: MixSettings = {
   vocalVolume: 1.15,
   musicVolume: 0,
   syncOffsetMs: 0,
+  audioOffsetMs: 0,
   vocalPolish: 0.45,
   roomMode: true,
 }
@@ -166,34 +169,17 @@ export function startMixPlayback(
   const syncSec = Math.max(-0.5, Math.min(0.5, settings.syncOffsetMs / 1000))
   const sources: AudioBufferSourceNode[] = []
 
-  if (backingBuffer && playbackOffsetSec < backingBuffer.duration) {
+  const mixPosition = playbackOffsetSec - settings.audioOffsetMs / 1000
+  function schedule(buffer: AudioBuffer | null, destination: AudioNode, position: number): void {
+    if (!buffer || position >= buffer.duration) return
     const src = ctx.createBufferSource()
-    src.buffer = backingBuffer
-    src.connect(musicGain)
-    src.start(now, Math.max(0, playbackOffsetSec))
+    src.buffer = buffer
+    src.connect(destination)
+    src.start(now + Math.max(0, -position), Math.max(0, position))
     sources.push(src)
   }
-
-  if (vocalBuffer) {
-    // Positive syncSec delays vocal; negative advances vocal.
-    const vocalSeek = playbackOffsetSec - syncSec
-    if (vocalSeek >= 0) {
-      if (vocalSeek < vocalBuffer.duration) {
-        const src = ctx.createBufferSource()
-        src.buffer = vocalBuffer
-        src.connect(highpass)
-        src.start(now, vocalSeek)
-        sources.push(src)
-      }
-    } else {
-      const delay = -vocalSeek
-      const src = ctx.createBufferSource()
-      src.buffer = vocalBuffer
-      src.connect(highpass)
-      src.start(now + delay, 0)
-      sources.push(src)
-    }
-  }
+  schedule(backingBuffer, musicGain, mixPosition)
+  schedule(vocalBuffer, highpass, mixPosition - syncSec)
 
   return {
     update(next: MixSettings) {

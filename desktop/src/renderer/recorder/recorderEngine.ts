@@ -598,29 +598,29 @@ export class RecorderSession {
     this.startPerfMs = performance.now()
     this.capturing = true
 
-    // 4. Drive compositor with real wall-clock timestamps (zero video/audio drift!)
+    // Preserve elapsed time across missed frames.
     const tick = (): void => {
       if (this.stopped) return
+      // Avoid spending a full compositor pass on frames the encoder cannot accept.
+      if (!this.encoder || this.encoder.state !== 'configured' || this.encoder.encodeQueueSize >= 4) return
       renderCompositorFrame(this.ctx, this.getFrameState())
       if (this.previewCanvas) {
         const pctx = this.previewCanvas.getContext('2d')
         if (pctx) pctx.drawImage(this.canvas, 0, 0, this.previewCanvas.width, this.previewCanvas.height)
       }
-      if (this.encoder && this.encoder.state === 'configured' && this.encoder.encodeQueueSize < 4) {
-        const rawUs = Math.round((performance.now() - this.startPerfMs) * 1000)
-        const timestampUs = this.lastVideoTimestampUs < 0
-          ? 0
-          : Math.max(this.lastVideoTimestampUs + 1000, rawUs)
-        const durationUs = Math.round(1_000_000 / RECORD_FPS)
-        this.lastVideoTimestampUs = timestampUs
-        const frame = new VideoFrame(this.canvas, { timestamp: timestampUs, duration: durationUs })
-        const keyFrame = this.encodedFrames % (RECORD_FPS * 2) === 0
-        this.encodedFrames++
-        try {
-          this.encoder.encode(frame, { keyFrame })
-        } finally {
-          frame.close()
-        }
+      const rawUs = Math.round((performance.now() - this.startPerfMs) * 1000)
+      const timestampUs = this.lastVideoTimestampUs < 0
+        ? 0
+        : Math.max(this.lastVideoTimestampUs + 1000, rawUs)
+      const durationUs = Math.round(1_000_000 / RECORD_FPS)
+      this.lastVideoTimestampUs = timestampUs
+      const frame = new VideoFrame(this.canvas, { timestamp: timestampUs, duration: durationUs })
+      const keyFrame = this.encodedFrames % (RECORD_FPS * 2) === 0
+      this.encodedFrames++
+      try {
+        this.encoder.encode(frame, { keyFrame })
+      } finally {
+        frame.close()
       }
     }
     tick()
@@ -669,6 +669,7 @@ export class RecorderSession {
   async stop(): Promise<RecordedTake> {
     if (this.stopped) throw new Error('Session already stopped')
     this.stopped = true
+    const durationSec = Math.max(0.2, (performance.now() - this.startPerfMs) / 1000)
     this.capturing = false
 
     if (this.frameTimer !== null) {
@@ -695,8 +696,6 @@ export class RecorderSession {
       this.micCtx = null
     }
 
-    const durationSec = Math.max(0.2, (performance.now() - this.startPerfMs) / 1000)
-
     let previewVideoUrl = ''
     let fallbackWebmBlob: Blob | undefined
 
@@ -713,6 +712,8 @@ export class RecorderSession {
         const delta = this.videoPackets[i + 1].timestamp - this.videoPackets[i].timestamp
         if (delta > 0) this.videoPackets[i].duration = delta
       }
+      const last = this.videoPackets.at(-1)
+      if (last) last.duration = Math.max(1000, Math.round(durationSec * 1_000_000) - last.timestamp)
       const previewBlob = buildPreviewMp4Blob(this.videoPackets, this.videoDecoderConfig)
       previewVideoUrl = URL.createObjectURL(previewBlob)
     } else if (this.mediaRecorder) {
@@ -744,37 +745,10 @@ export class RecorderSession {
   }
 }
 
-async function pickSupportedAudioConfig(sampleRate: number): Promise<{ codec: 'aac' | 'opus'; config: AudioEncoderConfig } | null> {
-  if (typeof AudioEncoder === 'undefined') return null
-  const aac: AudioEncoderConfig = {
-    codec: 'mp4a.40.2',
-    sampleRate,
-    numberOfChannels: 2,
-    bitrate: 192_000,
-  }
-  try {
-    const res = await AudioEncoder.isConfigSupported(aac)
-    if (res.supported) return { codec: 'aac', config: res.config ?? aac }
-  } catch { /* fall through */ }
-
-  const opus: AudioEncoderConfig = {
-    codec: 'opus',
-    sampleRate: 48000,
-    numberOfChannels: 2,
-    bitrate: 160_000,
-  }
-  try {
-    const res = await AudioEncoder.isConfigSupported(opus)
-    if (res.supported) return { codec: 'opus', config: res.config ?? opus }
-  } catch { /* unsupported */ }
-
-  return null
-}
-
 export async function exportRecordedTake(
   take: RecordedTake,
   mix: MixSettings,
-): Promise<{ data: Uint8Array; extension: 'mp4' | 'webm' }> {
+): Promise<Uint8Array> {
   if (take.videoPackets.length === 0) {
     throw new Error('No H.264 video packets were captured; cannot export mixed MP4.')
   }
@@ -787,85 +761,19 @@ export async function exportRecordedTake(
     mix,
     targetSampleRate,
   )
-  const audioSpec = await pickSupportedAudioConfig(targetSampleRate)
-  if (!audioSpec) {
-    throw new Error('Audio encoding (AAC/Opus) is not supported on this system; cannot export mixed MP4.')
-  }
-
-  const target = new ArrayBufferTarget()
-  const muxer = new Muxer({
-    target,
-    video: {
-      codec: 'avc',
-      width: RECORD_WIDTH,
-      height: RECORD_HEIGHT,
-    },
-    audio: {
-      codec: audioSpec.codec,
-      sampleRate: targetSampleRate,
-      numberOfChannels: 2,
-    },
-    fastStart: 'in-memory',
-  })
-
-  // 1. Add pre-encoded H.264 video packets (zero re-encoding!)
-  let firstVideo = true
-  for (const pkt of take.videoPackets) {
-    const chunk = new EncodedVideoChunk({
-      type: pkt.type,
-      timestamp: pkt.timestamp,
-      duration: pkt.duration,
-      data: pkt.data,
+  const worker = new Worker(new URL('./exportWorker.ts', import.meta.url), { type: 'module' })
+  try {
+    return await new Promise<Uint8Array>((resolve, reject) => {
+      worker.onerror = (event) => reject(new Error(event.message || 'Export worker failed.'))
+      worker.onmessage = ({ data }) => data.error ? reject(new Error(data.error)) : resolve(data.result)
+      const left = mixedBuffer.getChannelData(0).slice()
+      const right = mixedBuffer.getChannelData(1).slice()
+      worker.postMessage({
+        width: RECORD_WIDTH, height: RECORD_HEIGHT, targetSampleRate, left, right,
+        videoPackets: take.videoPackets, videoDecoderConfig: take.videoDecoderConfig,
+      }, [left.buffer, right.buffer, ...take.videoPackets.map((pkt) => pkt.data.buffer)])
     })
-    if (firstVideo && take.videoDecoderConfig) {
-      muxer.addVideoChunk(chunk, { decoderConfig: take.videoDecoderConfig })
-      firstVideo = false
-    } else {
-      muxer.addVideoChunk(chunk)
-    }
+  } finally {
+    worker.terminate()
   }
-
-  // 2. Encode and add mixed stereo audio
-  if (audioSpec) {
-    let audioError: unknown = null
-    const audioEncoder = new AudioEncoder({
-      output: (chunk, meta) => {
-        muxer.addAudioChunk(chunk, meta)
-      },
-      error: (err) => {
-        audioError = err
-      },
-    })
-    audioEncoder.configure(audioSpec.config)
-
-    const left = mixedBuffer.getChannelData(0)
-    const right = mixedBuffer.getChannelData(1)
-    const totalFrames = mixedBuffer.length
-    const chunkFrames = 1024
-
-    for (let offset = 0; offset < totalFrames; offset += chunkFrames) {
-      const frames = Math.min(chunkFrames, totalFrames - offset)
-      const planar = new Float32Array(frames * 2)
-      planar.set(left.subarray(offset, offset + frames), 0)
-      planar.set(right.subarray(offset, offset + frames), frames)
-      const timestamp = Math.round((offset * 1_000_000) / targetSampleRate)
-      const audioData = new AudioData({
-        format: 'f32-planar',
-        sampleRate: targetSampleRate,
-        numberOfFrames: frames,
-        numberOfChannels: 2,
-        timestamp,
-        data: planar,
-      })
-      audioEncoder.encode(audioData)
-      audioData.close()
-    }
-
-    await audioEncoder.flush()
-    audioEncoder.close()
-    if (audioError) throw audioError
-  }
-
-  muxer.finalize()
-  return { data: new Uint8Array(target.buffer), extension: 'mp4' }
 }

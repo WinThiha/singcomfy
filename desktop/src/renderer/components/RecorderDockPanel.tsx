@@ -108,6 +108,12 @@ export function RecorderDockPanel({
     brandImgRef.current = img
   }, [])
 
+  useEffect(() => {
+    if (!isRecording) return
+    void window.singcomfy.recorder.setRecording(true)
+    return () => { void window.singcomfy.recorder.setRecording(false) }
+  }, [isRecording])
+
   const needsDevices = visible || isRecording || countdown !== null
   const needsCamera = needsDevices && layout !== 'visualizer'
   const needsBrowserVideo = needsDevices && activeTargetKind === 'web' && layout === 'split'
@@ -243,7 +249,8 @@ export function RecorderDockPanel({
     const setupBrowserCapture = async (): Promise<void> => {
       try {
         const stream = await navigator.mediaDevices.getDisplayMedia({
-          video: { frameRate: { ideal: 30, max: 30 } },
+          // Bound the captured surface even when the browser fills a high-DPI monitor.
+          video: { width: { max: 1920 }, height: { max: 1080 }, frameRate: { ideal: 30, max: 30 } },
           audio: false,
         })
         if (cancelled) {
@@ -299,9 +306,8 @@ export function RecorderDockPanel({
     const karaokeVideo = isWeb ? browserVideoRef.current : localVideoRef.current
     const karaokeCrop = isWeb ? browserRectRef.current : null
     const rawTitle = customTitleRef.current.trim() || songTitleRef.current.trim()
-    const isGenericSiteTitle = /^(youtube|sing browser|local track)$/i.test(rawTitle)
     const displayTitle = layoutRef.current === 'visualizer'
-      ? (showTitleRef.current && !isGenericSiteTitle ? rawTitle : '')
+      ? (showTitleRef.current ? rawTitle : '')
       : rawTitle
     return {
       layout: layoutRef.current,

@@ -61,12 +61,12 @@ class VideoRecorderEngine(private val context: Context) {
             val resolver = context.contentResolver
             val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) ?: return null
             return try {
-                resolver.openOutputStream(uri)?.use { out ->
+                checkNotNull(resolver.openOutputStream(uri)).use { out ->
                     FileInputStream(mp4File).use { input -> input.copyTo(out) }
                 }
                 values.clear()
                 values.put(MediaStore.Video.Media.IS_PENDING, 0)
-                resolver.update(uri, values, null, null)
+                check(resolver.update(uri, values, null, null) > 0)
                 uri
             } catch (_: Throwable) {
                 resolver.delete(uri, null, null)
@@ -249,6 +249,8 @@ class VideoRecorderEngine(private val context: Context) {
 
     @Volatile private var startNs: Long = 0L
     @Volatile private var firstVocalWritten = false
+    @Volatile private var hasVocalSignal = false
+    private var hasBackingSignal = false
     private var writtenBackingFrames: Long = 0L
     @Volatile private var backingSampleRate = 48000
     @Volatile private var backingChannels = 2
@@ -316,6 +318,7 @@ class VideoRecorderEngine(private val context: Context) {
                     if (recording.get()) {
                         val out = vocalOut
                         if (out != null) {
+                            if (sumSq > 0f) hasVocalSignal = true
                             if (!firstVocalWritten) {
                                 firstVocalWritten = true
                                 val elapsedSec = (System.nanoTime() - startNs) / 1_000_000_000.0
@@ -377,6 +380,7 @@ class VideoRecorderEngine(private val context: Context) {
                 samples.put(pcm[index])
                 samples.put(pcm[index + min(1, channels - 1)])
             }
+            if (!hasBackingSignal) hasBackingSignal = bytes.any { it.toInt() != 0 }
             runCatching { out.write(bytes) }
             writtenBackingFrames = endFrame
         }
@@ -403,6 +407,8 @@ class VideoRecorderEngine(private val context: Context) {
             }
             val bytes = ByteArray(sampleCount * 2)
             ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().put(pcm, 0, sampleCount)
+            // The web tap can deliver valid PCM buffers containing only silence.
+            if (!hasBackingSignal) hasBackingSignal = bytes.any { it.toInt() != 0 }
             runCatching { out.write(bytes) }
             writtenBackingFrames += frames
         }
@@ -439,7 +445,9 @@ class VideoRecorderEngine(private val context: Context) {
         activeSongTitle = songTitle
         activeShowWatermark = showWatermark
         firstVocalWritten = false
+        hasVocalSignal = false
         synchronized(backingLock) {
+            hasBackingSignal = false
             writtenBackingFrames = 0L
         }
 
@@ -523,8 +531,10 @@ class VideoRecorderEngine(private val context: Context) {
 
         val split = splitVideoFile?.takeIf { it.exists() && it.length() > 0L }
         val cam = cameraVideoFile?.takeIf { it.exists() && it.length() > 0L }
-        val voc = vocalFile?.takeIf { it.exists() && it.length() > 0L }
-        val bak = backingFile?.takeIf { it.exists() && it.length() > 0L }
+        val voc = vocalFile?.takeIf { hasVocalSignal && it.length() > 0L }
+        val bak = backingFile?.takeIf { hasBackingSignal && it.length() > 0L }
+        if (voc == null) vocalFile?.delete()
+        if (bak == null) backingFile?.delete()
 
         if (split == null && cam == null && voc == null && bak == null) return null
 
