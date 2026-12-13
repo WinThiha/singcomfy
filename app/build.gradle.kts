@@ -22,8 +22,8 @@ android {
         applicationId = "com.singcomfy.app"
         minSdk = 29
         targetSdk = 36
-        versionCode = 9
-        versionName = "1.5.0"
+        versionCode = 10
+        versionName = "1.6.0"
         buildConfigField("String", "GITHUB_REPO", "\"WinThiha/singcomfy\"")
     }
 
@@ -102,6 +102,7 @@ dependencies {
     implementation("androidx.camera:camera-camera2:$camerax")
     implementation("androidx.camera:camera-lifecycle:$camerax")
     implementation("androidx.camera:camera-view:$camerax")
+    implementation("com.google.mediapipe:tasks-vision:0.10.35")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.4")
 }
 

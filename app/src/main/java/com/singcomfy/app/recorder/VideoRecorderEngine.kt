@@ -12,14 +12,20 @@ import android.graphics.Paint
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
+import android.media.AudioAttributes
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
+import android.media.AudioTrack
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import android.media.MediaRecorder
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.view.Surface
@@ -47,6 +53,23 @@ class VideoRecorderEngine(private val context: Context) {
         const val FPS = 30
         const val BITRATE = 3_600_000
         const val MIC_SAMPLE_RATE = 48000
+
+        /** True only when a wired, USB, Bluetooth, or hearing-aid headphone output route is active. */
+        fun hasHeadphoneOutputRoute(context: Context): Boolean {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
+            val outputs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            return outputs.any { dev ->
+                when (dev.type) {
+                    AudioDeviceInfo.TYPE_WIRED_HEADSET,
+                    AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+                    AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+                    AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> true
+                    else -> (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && dev.type == AudioDeviceInfo.TYPE_USB_HEADSET) ||
+                        (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && dev.type == AudioDeviceInfo.TYPE_HEARING_AID) ||
+                        (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && dev.type == AudioDeviceInfo.TYPE_BLE_HEADSET)
+                }
+            }
+        }
 
         fun saveMp4ToGallery(context: Context, mp4File: File, displayName: String): Uri? {
             val safe = displayName.trim().ifEmpty { "SingComfy_Cover" }
@@ -237,6 +260,13 @@ class VideoRecorderEngine(private val context: Context) {
 
     @Volatile var micLevel: Float = 0f
         private set
+    @Volatile var micPeakLevel: Float = 0f
+        private set
+    @Volatile var monitorEnabled: Boolean = false
+    @Volatile var monitorStyle: VocalStyle = VocalStyle.Natural
+    @Volatile var monitorGain: Float = 1f
+    @Volatile var onMonitorAutoDisabled: (() -> Unit)? = null
+    @Volatile private var headphoneRouteConnected: Boolean = false
     val visualizerBins = FloatArray(28)
 
     private var vocalOut: BufferedOutputStream? = null
@@ -257,6 +287,8 @@ class VideoRecorderEngine(private val context: Context) {
     @Volatile private var activeListeningMode = ListeningMode.HEADPHONES
     @Volatile private var activeSongTitle = ""
     @Volatile private var activeShowWatermark = true
+    @Volatile private var activeStyle = VocalStyle.Natural
+    @Volatile private var activeCheckedGain: Float? = null
 
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -287,8 +319,37 @@ class VideoRecorderEngine(private val context: Context) {
                 micMonitorRunning.set(false)
                 return@Thread
             }
-            val readBuf = ShortArray(1024)
+            val readBuf = ShortArray(512)
             val byteBuf = ByteArray(readBuf.size * 2)
+            val monBuf = ShortArray(readBuf.size * 2)
+            val monOut = FloatArray(2)
+            val monProc = AudioStemMixer.StudioMixProcessor(MIC_SAMPLE_RATE)
+            var monTrack: AudioTrack? = null
+            fun releaseMonitor() {
+                runCatching { monTrack?.stop() }
+                runCatching { monTrack?.release() }
+                monTrack = null
+                monProc.reset()
+            }
+            val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            headphoneRouteConnected = hasHeadphoneOutputRoute(context)
+            if (monitorEnabled && !headphoneRouteConnected) {
+                monitorEnabled = false
+                onMonitorAutoDisabled?.invoke()
+            }
+            val deviceCallback = object : AudioDeviceCallback() {
+                private fun refreshRoute() {
+                    val connected = hasHeadphoneOutputRoute(context)
+                    headphoneRouteConnected = connected
+                    if (!connected && monitorEnabled) {
+                        monitorEnabled = false
+                        onMonitorAutoDisabled?.invoke()
+                    }
+                }
+                override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) = refreshRoute()
+                override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) = refreshRoute()
+            }
+            runCatching { audioManager?.registerAudioDeviceCallback(deviceCallback, null) }
             try {
                 recorder.startRecording()
                 while (micMonitorRunning.get()) {
@@ -296,13 +357,17 @@ class VideoRecorderEngine(private val context: Context) {
                     if (count <= 0) continue
 
                     var sumSq = 0.0
+                    var blockPeak = 0f
                     val binSpan = max(1, count / visualizerBins.size)
                     for (i in 0 until count) {
                         val v = readBuf[i] / 32768f
+                        val av = abs(v)
+                        if (av > blockPeak) blockPeak = av
                         sumSq += v * v
                     }
                     val rms = sqrt(sumSq / count).toFloat()
                     micLevel = (rms * 3.4f).coerceIn(0f, 1f)
+                    micPeakLevel = blockPeak
                     for (b in visualizerBins.indices) {
                         var peak = 0f
                         val start = b * binSpan
@@ -313,6 +378,56 @@ class VideoRecorderEngine(private val context: Context) {
                         }
                         val target = (peak * 2.4f).coerceIn(0f, 1f)
                         visualizerBins[b] = visualizerBins[b] * 0.68f + target * 0.32f
+                    }
+
+                    // Optional low-latency headphone voice monitoring (never allowed on speaker route)
+                    if (monitorEnabled && !headphoneRouteConnected) {
+                        monitorEnabled = false
+                        onMonitorAutoDisabled?.invoke()
+                    }
+                    if (monitorEnabled && headphoneRouteConnected) {
+                        if (monTrack == null) {
+                            val monMin = AudioTrack.getMinBufferSize(
+                                MIC_SAMPLE_RATE,
+                                AudioFormat.CHANNEL_OUT_STEREO,
+                                AudioFormat.ENCODING_PCM_16BIT,
+                            ).coerceAtLeast(2048)
+                            monTrack = runCatching {
+                                val builder = AudioTrack.Builder()
+                                    .setAudioAttributes(
+                                        AudioAttributes.Builder()
+                                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                                            .build(),
+                                    )
+                                    .setAudioFormat(
+                                        AudioFormat.Builder()
+                                            .setSampleRate(MIC_SAMPLE_RATE)
+                                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                            .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
+                                            .build(),
+                                    )
+                                    .setBufferSizeInBytes(monMin)
+                                    .setTransferMode(AudioTrack.MODE_STREAM)
+                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                    builder.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
+                                }
+                                builder.build().apply { play() }
+                            }.getOrNull()
+                        }
+                        val track = monTrack
+                        if (track != null) {
+                            val monSettings = monitorStyle.preset(ListeningMode.HEADPHONES)
+                                .copy(vocalVolume = monitorGain * 0.6f)
+                            for (i in 0 until count) {
+                                monProc.processVocalOnly(readBuf[i] / 32768f, monSettings, monOut)
+                                monBuf[i * 2] = (monOut[0] * 32767f).toInt().coerceIn(-32768, 32767).toShort()
+                                monBuf[i * 2 + 1] = (monOut[1] * 32767f).toInt().coerceIn(-32768, 32767).toShort()
+                            }
+                            runCatching { track.write(monBuf, 0, count * 2, AudioTrack.WRITE_NON_BLOCKING) }
+                        }
+                    } else if (monTrack != null) {
+                        releaseMonitor()
                     }
 
                     if (recording.get()) {
@@ -332,9 +447,12 @@ class VideoRecorderEngine(private val context: Context) {
                     }
                 }
             } finally {
+                runCatching { audioManager?.unregisterAudioDeviceCallback(deviceCallback) }
+                releaseMonitor()
                 runCatching { recorder.stop() }
                 runCatching { recorder.release() }
                 micLevel = 0f
+                micPeakLevel = 0f
             }
         }, "SingComfyMicCapture").apply {
             priority = Thread.MAX_PRIORITY
@@ -429,6 +547,8 @@ class VideoRecorderEngine(private val context: Context) {
         listeningMode: ListeningMode,
         songTitle: String,
         showWatermark: Boolean,
+        style: VocalStyle = VocalStyle.Natural,
+        checkedGain: Float? = null,
         snapshotProvider: () -> FrameSnapshot,
     ) {
         if (recording.get()) return
@@ -444,6 +564,8 @@ class VideoRecorderEngine(private val context: Context) {
         activeListeningMode = listeningMode
         activeSongTitle = songTitle
         activeShowWatermark = showWatermark
+        activeStyle = style
+        activeCheckedGain = checkedGain
         firstVocalWritten = false
         hasVocalSignal = false
         synchronized(backingLock) {
@@ -539,6 +661,8 @@ class VideoRecorderEngine(private val context: Context) {
         if (split == null && cam == null && voc == null && bak == null) return null
 
         return RecordedTake(
+            style = activeStyle,
+            checkedGain = activeCheckedGain,
             splitVideoFile = split,
             cameraVideoFile = cam,
             vocalPcmFile = voc,

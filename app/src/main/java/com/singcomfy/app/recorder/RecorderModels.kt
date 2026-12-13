@@ -39,18 +39,43 @@ data class MixSettings(
     val musicVolume: Float = 0.85f,
     val syncOffsetMs: Int = 0,
     val audioOffsetMs: Int = 0,
-    val vocalPolish: Float = 0.35f,
     val roomMode: Boolean = false,
-) {
-    companion object {
-        val DEFAULT_HEADPHONES = MixSettings()
-        val DEFAULT_SPEAKERS = MixSettings(
-            vocalVolume = 1.15f,
-            musicVolume = 0f,
-            syncOffsetMs = 0,
-            vocalPolish = 0.45f,
-            roomMode = true,
-        )
+    val warmth: Float = 10f,
+    val clarity: Float = 18f,
+    val highpass: Float = 75f,
+    val hum: Float = 0f,
+    val compression: Float = 20f,
+    val leveling: Float = 0f,
+    val reverb: Float = 9f,
+    val delay: Float = 0f,
+    val ducking: Float = 0f,
+    val bass: Float = 0f,
+    val output: Float = 1f,
+    val curves: MixCurves? = null,
+)
+
+data class MixCurves(val voice: FloatArray, val duck: FloatArray) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is MixCurves) return false
+        return voice.contentEquals(other.voice) && duck.contentEquals(other.duck)
+    }
+
+    override fun hashCode(): Int = 31 * voice.contentHashCode() + duck.contentHashCode()
+}
+
+enum class VocalStyle { Natural, Warm, Pop, Concert, Raw;
+    fun preset(mode: ListeningMode): MixSettings {
+        val room = mode == ListeningMode.SPEAKERS
+        val base = MixSettings(roomMode = room, musicVolume = if (room) 0f else if (this == Raw) 1f else .82f)
+        val result = when (this) {
+            Natural -> base
+            Warm -> base.copy(warmth = 45f, clarity = 12f, reverb = 15f, compression = 26f)
+            Pop -> base.copy(warmth = 12f, clarity = 29f, reverb = 13f, delay = 3f, compression = 30f)
+            Concert -> base.copy(warmth = 18f, clarity = 23f, reverb = 26f, delay = 7f, compression = 25f)
+            Raw -> base.copy(warmth = 0f, clarity = 0f, reverb = 0f, compression = 0f, highpass = 0f)
+        }
+        return if (room) result.copy(reverb = 0f, delay = 0f) else result
     }
 }
 
@@ -64,6 +89,8 @@ data class AudioOutputConfig(
 )
 
 data class RecordedTake(
+    val style: VocalStyle = VocalStyle.Natural,
+    val checkedGain: Float? = null,
     val splitVideoFile: File?,
     val cameraVideoFile: File?,
     val vocalPcmFile: File?,

@@ -13,13 +13,17 @@ import java.io.File
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
+import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.math.tanh
 
 /**
@@ -35,8 +39,13 @@ object AudioStemMixer {
 
         fun reset() { z1 = 0f; z2 = 0f }
 
+        fun setBypass() {
+            b0 = 1f; b1 = 0f; b2 = 0f; a1 = 0f; a2 = 0f
+        }
+
         fun setHighPass(sr: Int, freq: Float, q: Float = 0.7071f) {
-            val w0 = (2.0 * PI * freq / sr).toFloat()
+            if (freq <= 1f) { setBypass(); return }
+            val w0 = (2.0 * PI * freq.coerceIn(5f, sr * 0.45f) / sr).toFloat()
             val cw = cos(w0)
             val alpha = sin(w0) / (2f * q)
             val a0 = 1f + alpha
@@ -48,8 +57,9 @@ object AudioStemMixer {
         }
 
         fun setPeaking(sr: Int, freq: Float, gainDb: Float, q: Float = 1.0f) {
+            if (abs(gainDb) < 0.01f) { setBypass(); return }
             val a = 10.0.pow(gainDb / 40.0).toFloat()
-            val w0 = (2.0 * PI * freq / sr).toFloat()
+            val w0 = (2.0 * PI * freq.coerceIn(5f, sr * 0.45f) / sr).toFloat()
             val cw = cos(w0)
             val alpha = sin(w0) / (2f * q)
             val a0 = 1f + alpha / a
@@ -58,6 +68,22 @@ object AudioStemMixer {
             b2 = (1f - alpha * a) / a0
             a1 = (-2f * cw) / a0
             a2 = (1f - alpha / a) / a0
+        }
+
+        fun setLowShelf(sr: Int, freq: Float, gainDb: Float, q: Float = 0.7071f) {
+            if (abs(gainDb) < 0.01f) { setBypass(); return }
+            val a = 10.0.pow(gainDb / 40.0).toFloat()
+            val w0 = (2.0 * PI * freq.coerceIn(5f, sr * 0.45f) / sr).toFloat()
+            val cw = cos(w0)
+            val sw = sin(w0)
+            val alpha = sw / (2f * q)
+            val twoSqrtAAlpha = 2f * sqrt(a) * alpha
+            val a0 = (a + 1f) + (a - 1f) * cw + twoSqrtAAlpha
+            b0 = (a * ((a + 1f) - (a - 1f) * cw + twoSqrtAAlpha)) / a0
+            b1 = (2f * a * ((a - 1f) - (a + 1f) * cw)) / a0
+            b2 = (a * ((a + 1f) - (a - 1f) * cw - twoSqrtAAlpha)) / a0
+            a1 = (-2f * ((a - 1f) + (a + 1f) * cw)) / a0
+            a2 = ((a + 1f) + (a - 1f) * cw - twoSqrtAAlpha) / a0
         }
 
         fun process(x: Float): Float {
@@ -81,6 +107,14 @@ object AudioStemMixer {
         private val apR = intArrayOf(579, 464).map { FloatArray((it * scale).toInt().coerceAtLeast(16)) }
         private val apIdxL = IntArray(2)
         private val apIdxR = IntArray(2)
+
+        fun reset() {
+            combL.forEach { it.fill(0f) }; combR.forEach { it.fill(0f) }
+            combIdxL.fill(0); combIdxR.fill(0)
+            combLpL.fill(0f); combLpR.fill(0f)
+            apL.forEach { it.fill(0f) }; apR.forEach { it.fill(0f) }
+            apIdxL.fill(0); apIdxR.fill(0)
+        }
 
         fun process(x: Float, outLR: FloatArray) {
             val fb = 0.78f
@@ -126,43 +160,216 @@ object AudioStemMixer {
         }
     }
 
-    class VocalProcessor(private val sr: Int = OUT_SAMPLE_RATE) {
-        private val hp = Biquad()
-        private val presence = Biquad()
-        private val reverb = StereoReverb(sr)
+    /** Soft-knee dynamics compressor / limiter shared by vocal chain and master bus. */
+    private class DynamicsComp(
+        sr: Int,
+        attackSec: Float,
+        releaseSec: Float,
+        private val kneeDb: Float,
+    ) {
+        private val attackCoeff = exp(-1.0 / (sr * attackSec)).toFloat()
+        private val releaseCoeff = exp(-1.0 / (sr * releaseSec)).toFloat()
         private var env = 0f
-        private val revOut = FloatArray(2)
-        private var lastPolish = -1f
-        private var lastRoom = false
 
-        fun processSample(x: Float, polish: Float, roomMode: Boolean, outLR: FloatArray) {
-            val p = polish.coerceIn(0f, 1f)
-            if (abs(p - lastPolish) > 0.005f || roomMode != lastRoom) {
-                lastPolish = p
-                lastRoom = roomMode
-                hp.setHighPass(sr, if (p > 0.01f) (if (roomMode) 75f else 85f) else 20f)
-                presence.setPeaking(sr, 3400f, p * (if (roomMode) 2.2f else 2.5f))
-            }
-            var v = presence.process(hp.process(x))
-            // Smooth RMS-style envelope compressor
-            val a = abs(v)
-            env = if (a > env) env * 0.992f + a * 0.008f else env * 0.9992f + a * 0.0008f
-            val thresh = if (roomMode) (0.28f - p * 0.14f) else (0.35f - p * 0.18f)
-            val gain = if (env > thresh && p > 0.01f) {
-                val over = env / max(0.01f, thresh)
-                1f / over.pow(p * 0.55f)
-            } else 1f
-            v *= gain * (1f + p * 0.22f)
+        fun reset() { env = 0f }
 
-            if (!roomMode && p > 0.01f) {
-                reverb.process(v, revOut)
-                val wet = p * 0.30f
-                outLR[0] = v + revOut[0] * wet
-                outLR[1] = v + revOut[1] * wet
+        fun gainFor(level: Float, thresholdDb: Float, ratio: Float): Float {
+            if (ratio <= 1.01f) return 1f
+            env = if (level > env) {
+                attackCoeff * env + (1f - attackCoeff) * level
             } else {
-                outLR[0] = v
-                outLR[1] = v
+                releaseCoeff * env + (1f - releaseCoeff) * level
             }
+            val envDb = 20f * log10(max(1e-6f, env))
+            val over = envDb - thresholdDb
+            val halfKnee = kneeDb * 0.5f
+            val gainReductionDb = when {
+                over <= -halfKnee -> 0f
+                over >= halfKnee -> over * (1f - 1f / ratio)
+                else -> {
+                    val t = (over + halfKnee) / max(0.01f, kneeDb)
+                    t * t * halfKnee * (1f - 1f / ratio)
+                }
+            }
+            return if (gainReductionDb <= 0f) 1f else 10f.pow(-gainReductionDb / 20f)
+        }
+    }
+
+    /**
+     * Full studio DSP processor shared identically by live preview, offline export, and live headphone monitoring.
+     * Mirrors desktop mixEngine.ts: leveling -> highpass -> hum notch -> warmth -> clarity -> vocal comp
+     * -> reverb & 240ms delay -> vocalGain; music -> bass -> space EQ -> ducking -> output -> master limiter.
+     */
+    class StudioMixProcessor(private val sr: Int = OUT_SAMPLE_RATE) {
+        private val hp = Biquad()
+        private val hum = Biquad()
+        private val warmth = Biquad()
+        private val clarity = Biquad()
+        private val vocalComp = DynamicsComp(sr, 0.008f, 0.16f, 10f)
+        private val reverb = StereoReverb(sr)
+        private val delayBuf = FloatArray((sr * 0.24f).toInt().coerceAtLeast(1))
+        private var delayIdx = 0
+        private val revOut = FloatArray(2)
+
+        private val musicBassL = Biquad()
+        private val musicBassR = Biquad()
+        private val musicSpaceL = Biquad()
+        private val musicSpaceR = Biquad()
+        private val masterLimiter = DynamicsComp(sr, 0.001f, 0.12f, 2f)
+
+        private var lastHp = -1f
+        private var lastHum = -1f
+        private var lastWarmth = Float.NaN
+        private var lastClarity = Float.NaN
+        private var lastBass = Float.NaN
+        private var lastSpaceDb = Float.NaN
+
+        fun reset() {
+            hp.reset(); hum.reset(); warmth.reset(); clarity.reset()
+            vocalComp.reset(); reverb.reset(); delayBuf.fill(0f); delayIdx = 0
+            musicBassL.reset(); musicBassR.reset(); musicSpaceL.reset(); musicSpaceR.reset()
+            masterLimiter.reset()
+        }
+
+        private fun updateStaticFilters(s: MixSettings) {
+            if (abs(s.highpass - lastHp) > 0.5f) {
+                lastHp = s.highpass
+                hp.setHighPass(sr, s.highpass)
+            }
+            if (abs(s.hum - lastHum) > 0.5f) {
+                lastHum = s.hum
+                if (s.hum > 1f) hum.setPeaking(sr, s.hum, -24f, 12f) else hum.setBypass()
+            }
+            if (abs(s.warmth - lastWarmth) > 0.1f || lastWarmth.isNaN()) {
+                lastWarmth = s.warmth
+                warmth.setLowShelf(sr, 250f, s.warmth * 0.06f)
+            }
+            if (abs(s.clarity - lastClarity) > 0.1f || lastClarity.isNaN()) {
+                lastClarity = s.clarity
+                clarity.setPeaking(sr, 3400f, s.clarity * 0.055f, 1.0f)
+            }
+            if (abs(s.bass - lastBass) > 0.1f || lastBass.isNaN()) {
+                lastBass = s.bass
+                musicBassL.setLowShelf(sr, 140f, s.bass * 0.08f)
+                musicBassR.setLowShelf(sr, 140f, s.bass * 0.08f)
+            }
+        }
+
+        private fun interpolateCurve(points: FloatArray, vocalTimeSec: Float, stepSec: Float): Float {
+            if (points.isEmpty()) return 0f
+            val pos = vocalTimeSec / stepSec - 0.5f
+            val idx = kotlin.math.floor(pos).toInt()
+            val frac = pos - idx
+            val p0 = points[idx.coerceIn(0, points.lastIndex)]
+            val p1 = points[(idx + 1).coerceIn(0, points.lastIndex)]
+            return p0 + (p1 - p0) * frac
+        }
+
+        /** Processes a single vocal sample for live headphone monitoring (no backing, no curves). */
+        fun processVocalOnly(x: Float, s: MixSettings, outLR: FloatArray) {
+            updateStaticFilters(s)
+            var v = clarity.process(warmth.process(hum.process(hp.process(x))))
+            val thresh = -10f - s.compression * 0.15f
+            val ratio = 1f + s.compression * 0.03f
+            v *= vocalComp.gainFor(abs(v), thresh, ratio)
+
+            var vL = v
+            var vR = v
+            if (s.reverb > 0.1f) {
+                reverb.process(v, revOut)
+                val wet = s.reverb * 0.004f
+                vL += revOut[0] * wet
+                vR += revOut[1] * wet
+            }
+            if (s.delay > 0.1f) {
+                val delayed = delayBuf[delayIdx]
+                delayBuf[delayIdx] = v
+                delayIdx = (delayIdx + 1) % delayBuf.size
+                val dGain = s.delay * 0.004f
+                vL += delayed * dGain
+                vR += delayed * dGain
+            } else {
+                delayBuf[delayIdx] = 0f
+                delayIdx = (delayIdx + 1) % delayBuf.size
+            }
+            outLR[0] = tanh((vL * s.vocalVolume).toDouble()).toFloat()
+            outLR[1] = tanh((vR * s.vocalVolume).toDouble()).toFloat()
+        }
+
+        /** Processes one stereo frame of vocal + backing with full adaptive leveling, ducking, EQ, and limiter. */
+        fun processFrame(
+            vocalSample: Float,
+            backingL: Float,
+            backingR: Float,
+            vocalFrameIdx: Int,
+            s: MixSettings,
+            outLR: FloatArray,
+        ) {
+            updateStaticFilters(s)
+            val vocalTimeSec = vocalFrameIdx.toFloat() / sr
+            val curves = s.curves
+
+            // 1. Adaptive vocal leveling
+            val riderGain = if (curves != null && curves.voice.isNotEmpty() && s.leveling > 0.1f && vocalFrameIdx >= 0) {
+                val dbDelta = interpolateCurve(curves.voice, vocalTimeSec, 0.5f) * (s.leveling / 100f)
+                10f.pow(dbDelta / 20f)
+            } else 1f
+
+            var v = vocalSample * riderGain
+            v = clarity.process(warmth.process(hum.process(hp.process(v))))
+            val thresh = -10f - s.compression * 0.15f
+            val ratio = 1f + s.compression * 0.03f
+            v *= vocalComp.gainFor(abs(v), thresh, ratio)
+
+            var vL = v
+            var vR = v
+            if (s.reverb > 0.1f) {
+                reverb.process(v, revOut)
+                val wet = s.reverb * 0.004f
+                vL += revOut[0] * wet
+                vR += revOut[1] * wet
+            }
+            val delayed = delayBuf[delayIdx]
+            delayBuf[delayIdx] = if (s.delay > 0.1f) v else 0f
+            delayIdx = (delayIdx + 1) % delayBuf.size
+            if (s.delay > 0.1f) {
+                val dGain = s.delay * 0.004f
+                vL += delayed * dGain
+                vR += delayed * dGain
+            }
+            vL *= s.vocalVolume
+            vR *= s.vocalVolume
+
+            // 2. Music chain: volume -> bass -> space EQ -> ducking
+            var mL = musicBassL.process(backingL * s.musicVolume)
+            var mR = musicBassR.process(backingR * s.musicVolume)
+            val duckDepth = if (s.vocalVolume > 0.0001f) s.ducking else 0f
+            val duckPoint = if (curves != null && curves.duck.isNotEmpty() && duckDepth > 0.1f && vocalFrameIdx >= 0) {
+                interpolateCurve(curves.duck, vocalTimeSec, 0.2f)
+            } else 0f
+            val spaceDb = duckPoint * (-3f * duckDepth / 100f)
+            if (abs(spaceDb - lastSpaceDb) > 0.15f || lastSpaceDb.isNaN()) {
+                lastSpaceDb = spaceDb
+                musicSpaceL.setPeaking(sr, 2500f, spaceDb, 0.8f)
+                musicSpaceR.setPeaking(sr, 2500f, spaceDb, 0.8f)
+            }
+            mL = musicSpaceL.process(mL)
+            mR = musicSpaceR.process(mR)
+            if (duckPoint > 0.001f && duckDepth > 0.1f) {
+                val duckGain = 10f.pow(duckPoint * (-5f * duckDepth / 100f) / 20f)
+                mL *= duckGain
+                mR *= duckGain
+            }
+
+            // 3. Master bus: sum -> output trim -> master limiter -> soft safety ceiling
+            var outL = (vL + mL) * s.output
+            var outR = (vR + mR) * s.output
+            val peak = max(abs(outL), abs(outR))
+            val limGain = masterLimiter.gainFor(peak, -4f, 18f)
+            outL = tanh((outL * limGain).toDouble()).toFloat()
+            outR = tanh((outR * limGain).toDouble()).toFloat()
+            outLR[0] = outL
+            outLR[1] = outR
         }
     }
 
@@ -232,17 +439,29 @@ object AudioStemMixer {
         private val totalFrames = ((take.durationMs / 1000.0) * OUT_SAMPLE_RATE).toInt().coerceAtLeast(1)
 
         @Volatile var settings = MixSettings()
+        @Volatile var loop = false
         @Volatile var currentPositionMs: Long = 0L
             private set
         @Volatile var onComplete: (() -> Unit)? = null
         val visualizerBins = FloatArray(28)
 
         @Volatile private var running = false
+        private val pendingSeekFrame = AtomicInteger(-1)
         private var thread: Thread? = null
+
+        fun seekTo(offsetMs: Long) {
+            val clampedMs = offsetMs.coerceIn(0L, take.durationMs)
+            val targetFrame = ((clampedMs / 1000.0) * OUT_SAMPLE_RATE).toInt().coerceIn(0, totalFrames - 1)
+            currentPositionMs = clampedMs
+            if (running) {
+                pendingSeekFrame.set(targetFrame)
+            }
+        }
 
         fun start(offsetMs: Long, initialSettings: MixSettings) {
             stop()
             settings = initialSettings
+            pendingSeekFrame.set(-1)
             running = true
             val startFrame = ((offsetMs / 1000.0) * OUT_SAMPLE_RATE).toInt().coerceIn(0, totalFrames - 1)
             currentPositionMs = offsetMs.coerceIn(0L, take.durationMs)
@@ -271,15 +490,37 @@ object AudioStemMixer {
                     .setBufferSizeInBytes(minBuf * 2)
                     .setTransferMode(AudioTrack.MODE_STREAM)
                     .build()
-                val proc = VocalProcessor(OUT_SAMPLE_RATE)
-                val vOut = FloatArray(2)
+                val proc = StudioMixProcessor(OUT_SAMPLE_RATE)
+                val mixOut = FloatArray(2)
                 val chunkFrames = 1024
                 val outBuf = ShortArray(chunkFrames * 2)
                 var frame = startFrame
                 var completedNaturally = false
                 try {
                     track.play()
-                    while (running && frame < totalFrames) {
+                    while (running) {
+                        val seekTarget = pendingSeekFrame.getAndSet(-1)
+                        if (seekTarget >= 0) {
+                            frame = seekTarget.coerceIn(0, totalFrames - 1)
+                            currentPositionMs = (frame * 1000L) / OUT_SAMPLE_RATE
+                            proc.reset()
+                            runCatching {
+                                track.pause()
+                                track.flush()
+                                track.play()
+                            }
+                        }
+                        if (frame >= totalFrames) {
+                            if (loop) {
+                                frame = 0
+                                currentPositionMs = 0L
+                                proc.reset()
+                            } else {
+                                completedNaturally = true
+                                currentPositionMs = 0L
+                                break
+                            }
+                        }
                         val s = settings
                         val syncFrames = ((s.syncOffsetMs / 1000.0) * OUT_SAMPLE_RATE).toInt()
                         val audioFrames = s.audioOffsetMs * OUT_SAMPLE_RATE / 1000
@@ -288,13 +529,11 @@ object AudioStemMixer {
                             val f = frame + i - audioFrames
                             val vIdx = f - syncFrames
                             val vSample = if (vocal != null && vIdx >= 0) vocal.sampleAt(vIdx, 0) else 0f
-                            proc.processSample(vSample, s.vocalPolish, s.roomMode, vOut)
                             val bL = backing?.sampleAt(f, 0) ?: 0f
                             val bR = backing?.sampleAt(f, 1) ?: 0f
-                            val l = tanh((vOut[0] * s.vocalVolume + bL * s.musicVolume).toDouble()).toFloat()
-                            val r = tanh((vOut[1] * s.vocalVolume + bR * s.musicVolume).toDouble()).toFloat()
-                            outBuf[i * 2] = (l * 32767f).toInt().coerceIn(-32768, 32767).toShort()
-                            outBuf[i * 2 + 1] = (r * 32767f).toInt().coerceIn(-32768, 32767).toShort()
+                            proc.processFrame(vSample, bL, bR, vIdx, s, mixOut)
+                            outBuf[i * 2] = (mixOut[0] * 32767f).toInt().coerceIn(-32768, 32767).toShort()
+                            outBuf[i * 2 + 1] = (mixOut[1] * 32767f).toInt().coerceIn(-32768, 32767).toShort()
                         }
                         // Update live visualizer bins from mixed chunk
                         val binSpan = max(1, n / visualizerBins.size)
@@ -312,10 +551,6 @@ object AudioStemMixer {
                         track.write(outBuf, 0, n * 2)
                         frame += n
                         currentPositionMs = (frame * 1000L) / OUT_SAMPLE_RATE
-                    }
-                    if (running && frame >= totalFrames) {
-                        completedNaturally = true
-                        currentPositionMs = 0L
                     }
                 } finally {
                     runCatching { track.stop() }
@@ -419,8 +654,9 @@ object AudioStemMixer {
         var muxerAudioTrack = -1
         var muxerStarted = false
 
-        val proc = VocalProcessor(OUT_SAMPLE_RATE)
-        val vOut = FloatArray(2)
+        val proc = StudioMixProcessor(OUT_SAMPLE_RATE)
+        val mixOut = FloatArray(2)
+        val fadeFrames = min(totalFrames, (OUT_SAMPLE_RATE * 0.006f).toInt())
         val info = MediaCodec.BufferInfo()
         // Interleave the original H.264 packets with AAC as it arrives, without buffering the song.
         val videoBuffer = ByteBuffer.allocate(max(512 * 1024, videoFormat.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 0)))
@@ -461,14 +697,18 @@ object AudioStemMixer {
                         } else {
                             val ptsUs = (frameCursor * 1_000_000L) / OUT_SAMPLE_RATE
                             for (i in 0 until maxFrames) {
-                                val f = frameCursor + i - audioFrames
+                                val outIdxFrame = frameCursor + i
+                                val f = outIdxFrame - audioFrames
                                 val vIdx = f - syncFrames
                                 val vSample = if (vocal != null && vIdx >= 0) vocal.sampleAt(vIdx, 0) else 0f
-                                proc.processSample(vSample, settings.vocalPolish, settings.roomMode, vOut)
                                 val bL = backing?.sampleAt(f, 0) ?: 0f
                                 val bR = backing?.sampleAt(f, 1) ?: 0f
-                                val l = tanh((vOut[0] * settings.vocalVolume + bL * settings.musicVolume).toDouble()).toFloat()
-                                val r = tanh((vOut[1] * settings.vocalVolume + bR * settings.musicVolume).toDouble()).toFloat()
+                                proc.processFrame(vSample, bL, bR, vIdx, settings, mixOut)
+                                val rem = totalFrames - 1 - outIdxFrame
+                                val fadeGain = if (fadeFrames > 0 && rem < fadeFrames) rem.toFloat() / fadeFrames else 1f
+                                // Leave slight headroom (0.92) for AAC transient overshoot
+                                val l = mixOut[0] * fadeGain * 0.92f
+                                val r = mixOut[1] * fadeGain * 0.92f
                                 inBuf.putShort((l * 32767f).toInt().coerceIn(-32768, 32767).toShort())
                                 inBuf.putShort((r * 32767f).toInt().coerceIn(-32768, 32767).toShort())
                             }
