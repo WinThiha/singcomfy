@@ -2,14 +2,15 @@
 
 The website is plain HTML in the `docs/` folder. GitHub Pages publishes it automatically 1–2 minutes after you push.
 
-- Site: https://singcomfy.winthiha.com/
+- Site: https://singcomfy.winthiha.com/ (old `https://winthiha.github.io/singcomfy/` auto-redirects 301)
 - Privacy policy: https://singcomfy.winthiha.com/privacy.html
-- Pages settings: https://github.com/WinThiha/singcomfy/settings/pages (source: branch `main`, folder `/docs`)
+- Pages settings: https://github.com/WinThiha/singcomfy/settings/pages (source: GitHub Actions via `.github/workflows/deploy-pages.yml`, custom domain `singcomfy.winthiha.com`, **Enforce HTTPS** enabled)
 
 ## Files in `docs/`
 
 | File | What it is |
 |---|---|
+| `CNAME` | Custom domain (`singcomfy.winthiha.com`) for GitHub Pages |
 | `index.html` | The home page, including the hidden search-engine info at the top |
 | `privacy.html` | Privacy policy. Update it if the app starts using new permissions or internet services |
 | `screenshots/home.png`, `live.png`, `panel.png` | Phone screenshots shown on the site (540×1200) |
@@ -64,7 +65,11 @@ Or make a 1200×630 image in Canva and save it as `docs/og.png`.
 
 ## Google Search Console
 
-https://search.google.com/search-console, signed in with your Google account. Property: `https://singcomfy.winthiha.com/`.
+https://search.google.com/search-console, signed in with your Google account.
+- **Active property:** Domain property `winthiha.com` (verified via Cloudflare DNS TXT; covers `singcomfy.winthiha.com` and future subdomains).
+  - To see SingComfy-only stats in **Performance**, add filter **Page → URL containing `singcomfy.winthiha.com`**.
+  - Sitemap submitted: `https://singcomfy.winthiha.com/sitemap.xml`.
+- **Legacy property:** Keep `https://winthiha.github.io/singcomfy/` (do not delete) to preserve historical pre-migration data.
 
 | Task | Where |
 |---|---|
@@ -96,6 +101,15 @@ Google ranks pages higher when other sites link to them. What helps most:
 
 Repeating keywords on your own page doesn't help much. Links and real users do.
 
-## A custom domain (optional)
+## Custom domain, Cloudflare DNS & Web Analytics
 
-A domain like `singcomfy.app` looks more trustworthy and survives a repo rename. Buy one (Cloudflare, Namecheap, about $10–15/year), then on GitHub: **Settings → Pages → Custom domain**. Follow GitHub's DNS instructions, then add the new address as a new property in Search Console.
+### Cloudflare DNS (`winthiha.com`)
+- **Record:** `CNAME` `singcomfy` → `winthiha.github.io`
+- **Proxy status:** Keep **DNS only (grey cloud)**.
+  - GitHub Pages already runs behind Fastly CDN, and DNS-only keeps Let's Encrypt certificate auto-renewals clean and avoids a second cache layer delaying release/QR updates.
+  - Only switch to **Proxied (orange cloud)** if you specifically need Cloudflare WAF/Workers/Access on this subdomain—and if you do, verify Cloudflare **SSL/TLS → Overview** is set to **Full (strict)** first (never **Flexible**, which causes redirect loops with GitHub's **Enforce HTTPS**).
+
+### Cloudflare Web Analytics
+- `singcomfy.winthiha.com` uses the manual JS snippet (`beacon.min.js`) at the bottom of `docs/index.html` and `docs/privacy.html` (hostname configured as `singcomfy.winthiha.com` in Cloudflare **Analytics & Logs → Web Analytics**).
+- Because `singcomfy` is DNS-only (grey cloud), Cloudflare's **Automatic setup** on `winthiha.com` does not inject into it—no double-counting.
+- If you ever flip `singcomfy` to **Proxied (orange cloud)**, remove the manual `<script>` tags from `docs/index.html` and `docs/privacy.html` (or add an exclusion rule under `winthiha.com` Web Analytics) so visits aren't counted twice.
