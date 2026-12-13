@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import brandIconUrl from '../../../build/icons/64x64.png'
 import type { RecorderLayout, RecorderVideoRect } from '@shared/types'
 import type { LocalAudioEngine } from '../audio/localAudioEngine'
-import type { ListeningMode } from '../recorder/mixEngine'
+import { formatVoiceGain, preset, startMixPlayback, styles, type ListeningMode, type StudioStyle } from '../recorder/mixEngine'
+import { cameraFilter, CameraBackground, defaultCamera, looks, type CameraEffects } from '../recorder/cameraEffects'
+import { RangeSlider } from './RangeSlider'
 import {
   renderCompositorFrame,
   RecorderSession,
@@ -46,6 +48,18 @@ export function RecorderDockPanel({
 }: RecorderDockPanelProps): React.ReactElement {
   const [layout, setLayout] = useState<RecorderLayout>('split')
   const [listeningMode, setListeningMode] = useState<ListeningMode>('headphones')
+  const [style, setStyle] = useState<StudioStyle>('Natural')
+  const [effects, setEffects] = useState(defaultCamera)
+  const [personStatus, setPersonStatus] = useState('')
+  const [faceStatus, setFaceStatus] = useState('')
+  const [monitor, setMonitor] = useState(false)
+  const [checking, setChecking] = useState(false)
+  const [level, setLevel] = useState<number>()
+  const [feedback, setFeedback] = useState('')
+  const [background] = useState(() => new CameraBackground())
+  const thumbnailStrip = useRef<HTMLDivElement>(null)
+  const effectsRef = useRef(effects)
+  effectsRef.current = effects
   const [visualizerStyle, setVisualizerStyle] = useState<VisualizerStyle>('bars')
   const [showTitle, setShowTitle] = useState(false)
   const [customTitle, setCustomTitle] = useState('')
@@ -55,6 +69,8 @@ export function RecorderDockPanel({
   const [mics, setMics] = useState<MediaDeviceInfo[]>([])
   const [selectedCameraId, setSelectedCameraId] = useState('')
   const [selectedMicId, setSelectedMicId] = useState('')
+  const [musicLevel, setMusicLevel] = useState(0)
+  const [peaking, setPeaking] = useState(false)
   const [micLevel, setMicLevel] = useState(0)
   const [countdown, setCountdown] = useState<number | null>(null)
   const [isRecording, setIsRecording] = useState(false)
@@ -186,9 +202,78 @@ export function RecorderDockPanel({
         micStreamRef.current.getTracks().forEach((t) => t.stop())
         micStreamRef.current = null
       }
+      setPeaking(false)
       setMicLevel(0)
     }
   }, [needsDevices, selectedMicId, refreshDevices])
+
+  useEffect(() => {
+    setMonitor(false)
+    setLevel(undefined)
+    setFeedback('')
+    setChecking(false)
+  }, [selectedMicId, listeningMode, visible])
+
+  useEffect(() => {
+    if (!monitor || listeningMode !== 'headphones' || !visible) return
+    const ctx = meterCtxRef.current
+    const mic = analyserRef.current
+    if (!ctx || !mic) {
+      setMonitor(false)
+      setFeedback('Wait for a microphone signal before monitoring.')
+      return
+    }
+    const settings = preset(style, listeningMode)
+    settings.vocalVolume = (level ?? 1) * 0.6
+    const handle = startMixPlayback(ctx, null, null, settings, ctx.destination, 0, undefined, mic)
+    return () => handle.stop()
+  }, [monitor, listeningMode, visible, style, level, selectedMicId])
+
+  useEffect(() => {
+    if (!checking || !visible) return
+    const analyser = analyserRef.current
+    if (!analyser) {
+      setChecking(false)
+      setFeedback('Select an available microphone first.')
+      return
+    }
+    const samples = new Float32Array(analyser.fftSize)
+    const start = performance.now()
+    let peak = 0
+    const timer = window.setInterval(() => {
+      analyser.getFloatTimeDomainData(samples)
+      for (const v of samples) peak = Math.max(peak, Math.abs(v))
+      const remaining = 5 - Math.floor((performance.now() - start) / 1000)
+      if (remaining > 0) {
+        setFeedback('Sing your loudest line · ' + remaining + 's')
+        return
+      }
+      window.clearInterval(timer)
+      setChecking(false)
+      if (peak < 0.025 || peak > 0.96) {
+        setLevel(undefined)
+        setFeedback(peak < 0.025 ? 'Very quiet. Move closer and retry.' : 'Peaking. Lower the mic input and retry.')
+        return
+      }
+      const gain = Math.round(Math.min(1.8, 0.65 / peak) * 100)
+      setLevel(gain / 100)
+      setFeedback('Starting voice gain ' + formatVoiceGain(gain / 100) + '. Your original stays unchanged.')
+    }, 40)
+    return () => window.clearInterval(timer)
+  }, [checking, visible, selectedMicId, listeningMode])
+
+  useEffect(() => {
+    thumbnailStrip.current?.querySelectorAll('canvas').forEach(c => c.getContext('2d')?.clearRect(0, 0, c.width, c.height))
+  }, [selectedCameraId, needsCamera])
+
+  const trackPerson = needsCamera && effects.background !== 'None'
+  const trackFace = needsCamera && effects.beautify > 0
+  useEffect(() => {
+    if (trackPerson) return background.track('person', setPersonStatus)
+  }, [background, trackPerson, selectedCameraId])
+  useEffect(() => {
+    if (trackFace) return background.track('face', setFaceStatus)
+  }, [background, trackFace, selectedCameraId])
 
   // Acquire webcam when needed
   useEffect(() => {
@@ -284,8 +369,8 @@ export function RecorderDockPanel({
   useEffect(() => {
     if (!needsDevices) return
     if (activeTargetKind === 'local') {
-      localEngine?.setAudioTap((sampleRate, left, right) => {
-        sessionRef.current?.pushBackingChunk(sampleRate, left, right)
+      localEngine?.setAudioTap((sampleRate, left, right, sourceTime, capturedAt) => {
+        sessionRef.current?.pushBackingChunk(sampleRate, left, right, sourceTime, capturedAt)
       })
       return () => {
         localEngine?.setAudioTap(null)
@@ -313,16 +398,18 @@ export function RecorderDockPanel({
       layout: layoutRef.current,
       showWatermark: watermarkRef.current,
       songTitle: displayTitle,
+      effects: effectsRef.current,
+      background,
       cameraVideo: layoutRef.current === 'visualizer' ? null : cameraVideoRef.current,
       karaokeVideo: layoutRef.current === 'split' ? karaokeVideo : null,
       karaokeCrop,
-      backdropMedia: layoutRef.current === 'visualizer' ? backdropMediaRef.current : null,
+      backdropMedia: backdropMediaRef.current,
       visualizerStyle: visualizerStyleRef.current,
       visualizerBins: visualizerBinsRef.current,
       timeSec: performance.now() / 1000,
       brandIcon: brandImgRef.current,
     }
-  }, [])
+  }, [background])
 
   const clearBackdrop = useCallback(() => {
     if (backdropMediaRef.current instanceof HTMLVideoElement) {
@@ -368,6 +455,7 @@ export function RecorderDockPanel({
     const freqData = new Uint8Array(128)
     const timeData = new Uint8Array(128)
     let lastMeterUpdate = 0
+    let lastThumbnail = 0
 
     const renderLoop = (now: number): void => {
       const analyser = analyserRef.current
@@ -389,12 +477,23 @@ export function RecorderDockPanel({
             sumSq += v * v
           }
           const rms = Math.sqrt(sumSq / timeData.length)
+          setPeaking(timeData.some(v => v < 3 || v > 252))
           setMicLevel(Math.min(1, rms * 3.4))
         }
       } else {
         for (let i = 0; i < bins.length; i++) bins[i] *= 0.85
       }
 
+      const camera = cameraVideoRef.current
+      const strip = thumbnailStrip.current
+      if (!sessionRef.current && strip?.offsetWidth && camera && camera.readyState >= 2 && now - lastThumbnail > 350) {
+        lastThumbnail = now
+        const side = Math.min(camera.videoWidth, camera.videoHeight)
+        const x = (camera.videoWidth - side) / 2, y = (camera.videoHeight - side) / 2
+        for (const preview of strip.querySelectorAll('canvas')) {
+          preview.getContext('2d')?.drawImage(camera, x, y, side, side, 0, 0, preview.width, preview.height)
+        }
+      }
       const canvas = previewCanvasRef.current
       // While recording, RecorderSession blits its already-rendered frame directly to previewCanvas.
       if (canvas && visible && !sessionRef.current) {
@@ -424,6 +523,7 @@ export function RecorderDockPanel({
       await session.start()
       if (sessionRef.current !== session) return
       recordStartMsRef.current = performance.now()
+      setMusicLevel(0)
       setElapsedSec(0)
       setIsRecording(true)
       onRecordingStateChange(true)
@@ -431,6 +531,7 @@ export function RecorderDockPanel({
         onStartPlayback()
       }
       elapsedTimerRef.current = window.setInterval(() => {
+        setMusicLevel(sessionRef.current?.readBackingLevel() ?? 0)
         setElapsedSec((performance.now() - recordStartMsRef.current) / 1000)
       }, 250)
     } catch (err) {
@@ -481,7 +582,7 @@ export function RecorderDockPanel({
       const take = await session.stop()
       setIsRecording(false)
       onRecordingStateChange(false)
-      onTakeCompleted(take)
+      onTakeCompleted({ ...take, style, checkedLevel: style === 'Raw' ? undefined : level })
     } catch (err) {
       setIsRecording(false)
       onRecordingStateChange(false)
@@ -489,7 +590,7 @@ export function RecorderDockPanel({
     } finally {
       setIsFinishing(false)
     }
-  }, [isFinishing, onPausePlayback, onRecordingStateChange, onTakeCompleted, onToast])
+  }, [isFinishing, onPausePlayback, onRecordingStateChange, onTakeCompleted, onToast, style, level])
 
   useEffect(() => {
     return () => {
@@ -565,14 +666,25 @@ export function RecorderDockPanel({
         </div>
       </div>
 
+      {isRecording && listeningMode === 'headphones' && (
+        <div className="rec-meter-row studio-music-meter" aria-label="Backing track level">
+          <span aria-hidden="true">♫</span>
+          <div className="rec-meter-track">
+            <div className="rec-meter-fill" style={{ width: Math.min(100, musicLevel * 100) + '%' }} />
+          </div>
+        </div>
+      )}
       {deviceError ? <div className="rec-warn">{deviceError}</div> : null}
+      {personStatus && <small role="status">{personStatus}</small>}
+      {faceStatus && <small role="status">{faceStatus}</small>}
 
+      {isRecording && monitor && <button className="btn-soft" onClick={() => setMonitor(false)}>Mute voice monitor</button>}
       <div className="rec-action-row">
         {!isRecording ? (
           <button
             type="button"
             className="btn primary rec-start-btn"
-            disabled={isFinishing}
+            disabled={isFinishing || checking || (countdown === null && !!(personStatus || faceStatus))}
             onClick={handleStartClick}
           >
             <Icon name="record" />
@@ -591,7 +703,23 @@ export function RecorderDockPanel({
         )}
       </div>
 
-      <div className="rec-controls-card">
+      {isRecording && peaking && <div className="rec-warn">High input · move back from the mic</div>}
+      <div className="rec-controls-card" hidden={isRecording}>
+        <label className="rec-field">
+          <span>Vocal style · editable after recording</span>
+          <select className="rec-select" value={style} disabled={checking} onChange={e => setStyle(e.target.value as StudioStyle)}>
+            {styles.map(name => <option key={name}>{name}</option>)}
+          </select>
+        </label>
+        {style !== 'Raw' && <button className="btn-soft" disabled={countdown !== null}
+          onClick={() => { setFeedback(''); setChecking(!checking) }}>
+          {checking ? 'Cancel check' : '✦ Smart Sound Check · 5s'}
+        </button>}
+        {feedback && style !== 'Raw' && <small role="status">{feedback}</small>}
+        {listeningMode === 'headphones' && <label className="studio-monitor">
+          <input type="checkbox" checked={monitor} onChange={e => setMonitor(e.target.checked)} />
+          Hear my voice · headphones only
+        </label>}
         <div className="rec-field">
           <span>Listening on</span>
           <div className="seg seg-two" role="group" aria-label="Listening output mode">
@@ -633,6 +761,46 @@ export function RecorderDockPanel({
           </label>
         ) : null}
 
+        {layout !== 'visualizer' && <details className="studio-camera">
+          <summary>Camera effects · {effects.look}</summary>
+          <div className="studio-looks" ref={thumbnailStrip}>
+            {looks.map(look => <button type="button" key={look} aria-pressed={effects.look === look}
+              onClick={() => setEffects({ ...effects, look })}>
+              <canvas width={72} height={72} aria-hidden="true" style={{ filter: cameraFilter({ ...defaultCamera, look }) }} />
+              {look}
+            </button>)}
+          </div>
+          {(['strength', 'beautify', 'light'] as const).map(key => {
+            const label = { strength: 'Filter strength', beautify: 'Beautify', light: 'Fill light' }[key]
+            if (key === 'strength' && effects.look === 'Original') return null
+            return <div className="rec-field" key={key}>
+              <span>{label} · {effects[key]}%</span>
+              <RangeSlider ariaLabel={label} min={0} max={100} value={effects[key]}
+                onChange={value => setEffects({ ...effects, [key]: value })} />
+            </div>
+          })}
+          {effects.beautify > 0 && <details>
+            <summary>Fine-tune Beautify</summary>
+            {(['smoothing', 'tone', 'lighting', 'eyes', 'glow'] as const).map(key => {
+              const label = { smoothing: 'Skin smoothing', tone: 'Skin tone', lighting: 'Face lighting', eyes: 'Eye detail', glow: 'Soft glow' }[key]
+              return <div className="rec-field" key={key}>
+                <span>{label} · {effects[key]}%</span>
+                <RangeSlider ariaLabel={label} min={0} max={100} value={effects[key]}
+                  onChange={value => setEffects({ ...effects, [key]: value })} />
+              </div>
+            })}
+          </details>}
+          <label className="rec-field">Background
+            <select className="rec-select" aria-label="Background" value={effects.background}
+              onChange={e => setEffects({ ...effects, background: e.target.value as CameraEffects['background'] })}>
+              <option>None</option><option>Blur</option><option>Replace</option>
+            </select>
+          </label>
+          {effects.background === 'Replace' && !backdropName &&
+            <small>Using blur until you choose an image or video below.</small>}
+          <small>Camera effects are recorded into the video.</small>
+        </details>}
+
         {layout === 'visualizer' ? (
           <>
             <label className="rec-field">
@@ -650,7 +818,10 @@ export function RecorderDockPanel({
                 ))}
               </select>
             </label>
-
+          </>
+        ) : null}
+        {(layout === 'visualizer' || effects.background === 'Replace') ? (
+          <>
             <div className="rec-field">
               <span>Background (optional)</span>
               <input

@@ -2,13 +2,13 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import {
   createAudioBufferFromStem,
   createReverbImpulse,
-  DEFAULT_MIX_SETTINGS,
-  DEFAULT_SPEAKERS_MIX,
+  preset,
   startMixPlayback,
   type LiveMixHandle,
   type MixSettings,
 } from '../recorder/mixEngine'
 import { exportRecordedTake, type RecordedTake } from '../recorder/recorderEngine'
+import { StudioMixer, StemTimeline, useLevels } from './StudioMixer'
 import { Icon } from './Icons'
 import { RangeSlider } from './RangeSlider'
 import { fmtSec } from './SoundStudioDock'
@@ -27,9 +27,14 @@ export function RecorderReviewModal({
   onClose,
   onToast,
 }: RecorderReviewModalProps): React.ReactElement {
-  const [mix, setMix] = useState<MixSettings>(() =>
-    take.listeningMode === 'speakers' ? { ...DEFAULT_SPEAKERS_MIX } : { ...DEFAULT_MIX_SETTINGS },
-  )
+  const levels = useLevels(take)
+  const [mix, setMix] = useState<MixSettings>(() => {
+    const initial = preset(take.style ?? 'Natural', take.listeningMode)
+    if (take.checkedLevel !== undefined) initial.vocalVolume = take.checkedLevel
+    return initial
+  })
+  const [original, setOriginal] = useState(false)
+  const [loop, setLoop] = useState(false)
   const [playing, setPlaying] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
   const [exporting, setExporting] = useState(false)
@@ -40,8 +45,15 @@ export function RecorderReviewModal({
   const backingBufRef = useRef<AudioBuffer | null>(null)
   const reverbBufRef = useRef<AudioBuffer | null>(null)
   const mixHandleRef = useRef<LiveMixHandle | null>(null)
+  const audioStartRef = useRef(0)
   const mixRef = useRef(mix)
-  mixRef.current = mix
+  const audition = useRef(mix)
+  const compare = () => {
+    audition.current = original ? mix : preset('Raw', take.listeningMode)
+    setOriginal(!original)
+    stopAudio()
+    syncAudio()
+  }
 
   // Prepare Web Audio context and decoded stem buffers once for this take
   useEffect(() => {
@@ -64,64 +76,81 @@ export function RecorderReviewModal({
     mixHandleRef.current = null
   }, [])
 
-  const startAudioAt = useCallback(async (offsetSec: number) => {
+  const syncAudio = useCallback(() => {
     const ctx = audioCtxRef.current
-    if (!ctx) return
+    const video = videoRef.current
+    if (!ctx || ctx.state !== 'running' || !video || video.paused || video.ended ||
+        video.seeking || video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) return
+    // Seek completion and playback can both fire for the same frame.
+    const offsetSec = video.currentTime
+    const start = ctx.currentTime - offsetSec
+    if (mixHandleRef.current && Math.abs(start - audioStartRef.current) < 0.08) return
     stopAudio()
-    if (ctx.state !== 'running') await ctx.resume()
+    audioStartRef.current = start
     mixHandleRef.current = startMixPlayback(
       ctx,
       vocalBufRef.current,
       backingBufRef.current,
-      mixRef.current,
+      audition.current,
       ctx.destination,
       offsetSec,
       reverbBufRef.current ?? undefined,
+      undefined, levels.voice.curve,
     )
-  }, [stopAudio])
+  }, [stopAudio, levels.voice.curve])
 
   const togglePlay = useCallback(async () => {
     const video = videoRef.current
     if (!video) return
-    if (playing) {
+    if (!video.paused) {
       video.pause()
       stopAudio()
       setPlaying(false)
     } else {
-      const startAt = video.currentTime >= take.durationSec - 0.15 ? 0 : video.currentTime
-      video.currentTime = startAt
-      await startAudioAt(startAt)
-      await video.play().catch(() => {})
-      setPlaying(true)
+      if (video.ended || video.currentTime >= take.durationSec - 0.15) video.currentTime = 0
+      try {
+        await Promise.all([audioCtxRef.current?.resume(), video.play()])
+        syncAudio()
+      } catch (error) {
+        if (video !== videoRef.current || (error instanceof DOMException && error.name === 'AbortError')) return
+        video.pause()
+        stopAudio()
+        setPlaying(false)
+        onToast('Could not play the recording preview.', 'error')
+      }
     }
-  }, [playing, startAudioAt, stopAudio, take.durationSec])
+  }, [onToast, syncAudio, stopAudio, take.durationSec])
 
   const handleSeek = useCallback((nextSec: number) => {
     const video = videoRef.current
     if (!video) return
     const clamped = Math.max(0, Math.min(take.durationSec, nextSec))
+    if (video.currentTime === clamped) return
+    stopAudio()
     video.currentTime = clamped
     setCurrentTime(clamped)
-    if (playing) {
-      void startAudioAt(clamped)
-    }
-  }, [playing, startAudioAt, take.durationSec])
+  }, [stopAudio, take.durationSec])
 
   const updateMix = useCallback((partial: Partial<MixSettings>, restartForSync = false) => {
     const next = { ...mixRef.current, ...partial }
     mixRef.current = next
+    const comparing = audition.current !== mix
+    audition.current = next
+    setOriginal(false)
     setMix(next)
     if (playing) {
-      if (restartForSync && videoRef.current) void startAudioAt(videoRef.current.currentTime)
-      else mixHandleRef.current?.update(next)
+      if (restartForSync || comparing) {
+        stopAudio()
+        syncAudio()
+      } else mixHandleRef.current?.update(next)
     }
-  }, [playing, startAudioAt])
+  }, [mix, playing, stopAudio, syncAudio])
 
   const handleExport = useCallback(async () => {
     if (exporting) return
     setExporting(true)
     try {
-      if (playing && videoRef.current) {
+      if (videoRef.current) {
         videoRef.current.pause()
         stopAudio()
         setPlaying(false)
@@ -133,7 +162,7 @@ export function RecorderReviewModal({
       if (saveId === undefined) return
       const settings = mixRef.current
       exportQueue = exportQueue.then(async () => {
-        const data = await exportRecordedTake(take, settings).catch(async (err) => {
+        const data = await exportRecordedTake(take, settings, levels.voice.curve).catch(async (err) => {
           await recorder.finishSave(saveId, null)
           throw err
         })
@@ -150,7 +179,7 @@ export function RecorderReviewModal({
     } finally {
       setExporting(false)
     }
-  }, [exporting, onClose, onToast, playing, stopAudio, take])
+  }, [exporting, onClose, onToast, stopAudio, take, levels.voice.curve])
 
   return (
     <div className="rec-review-backdrop" role="dialog" aria-modal="true" aria-label="Review and mix recording">
@@ -174,10 +203,23 @@ export function RecorderReviewModal({
                 ref={videoRef}
                 src={take.previewVideoUrl}
                 muted
+                loop={loop}
                 playsInline
                 className="rec-review-video"
                 onClick={() => void togglePlay()}
-                onTimeUpdate={(e) => setCurrentTime(e.currentTarget.currentTime)}
+                onPlay={() => setPlaying(true)}
+                onPlaying={syncAudio}
+                onSeeking={stopAudio}
+                onSeeked={syncAudio}
+                onWaiting={stopAudio}
+                onPause={() => {
+                  stopAudio()
+                  setPlaying(false)
+                }}
+                onTimeUpdate={(e) => {
+                  setCurrentTime(e.currentTarget.currentTime)
+                  syncAudio()
+                }}
                 onEnded={() => {
                   stopAudio()
                   setPlaying(false)
@@ -185,6 +227,8 @@ export function RecorderReviewModal({
               />
             </div>
 
+            <StemTimeline levels={levels} progress={Math.min(1, currentTime / take.durationSec)}
+              seek={fraction => handleSeek(fraction * take.durationSec)} />
             <div className="rec-review-transport">
               <button
                 type="button"
@@ -205,89 +249,15 @@ export function RecorderReviewModal({
               />
               <span className="mono rec-time">{fmtSec(take.durationSec)}</span>
             </div>
+            <div className="rec-nudge-row">
+              <button className="mini-chip" onClick={() => handleSeek((videoRef.current?.currentTime ?? 0) - 5)}>−5s</button>
+              <button className="mini-chip" aria-pressed={loop} onClick={() => setLoop(!loop)}>Loop take</button>
+              <button className="mini-chip" onClick={() => handleSeek((videoRef.current?.currentTime ?? 0) + 5)}>+5s</button>
+            </div>
           </div>
 
           <div className="rec-review-mixer">
-            <div className="rec-mix-group">
-              <div className="rec-mix-head">
-                <span>Voice Volume</span>
-                <span className="mono">{Math.round(mix.vocalVolume * 100)}%</span>
-              </div>
-              <RangeSlider
-                min={0}
-                max={2}
-                step={0.02}
-                value={mix.vocalVolume}
-                ariaLabel="Voice volume"
-                onChange={(v) => updateMix({ vocalVolume: v })}
-              />
-            </div>
-
-            <div className="rec-mix-group">
-              <div className="rec-mix-head">
-                <span>Music Volume</span>
-                <span className="mono">{Math.round(mix.musicVolume * 100)}%</span>
-              </div>
-              <RangeSlider
-                min={0}
-                max={2}
-                step={0.02}
-                value={mix.musicVolume}
-                ariaLabel="Music volume"
-                onChange={(v) => updateMix({ musicVolume: v })}
-              />
-            </div>
-
-            {(['syncOffsetMs', 'audioOffsetMs'] as const).map((key) => {
-              const vocal = key === 'syncOffsetMs'
-              const label = vocal ? 'Vocal Sync' : 'Audio/Video Sync'
-              const limit = vocal ? 500 : 1000
-              const value = mix[key]
-              const change = (ms: number) => updateMix({ [key]: Math.max(-limit, Math.min(limit, ms)) }, true)
-              return (
-                <div className="rec-mix-group" key={key}>
-                  <div className="rec-mix-head">
-                    <span>{label}</span>
-                    <span className="mono">{value > 0 ? '+' : ''}{value} ms</span>
-                  </div>
-                  <RangeSlider min={-limit} max={limit} step={5} value={value}
-                    ariaLabel={label + ' offset in milliseconds'} onChange={change} />
-                  <div className="rec-nudge-row">
-                    <button type="button" className="mini-chip" onClick={() => change(value - 20)}>−20 ms</button>
-                    <button type="button" className="mini-chip" onClick={() => change(0)}>Reset</button>
-                    <button type="button" className="mini-chip" onClick={() => change(value + 20)}>+20 ms</button>
-                  </div>
-                </div>
-              )
-            })}
-            <small>Positive values delay audio. Negative values play it earlier.</small>
-
-            <div className="rec-mix-group">
-              <div className="rec-mix-head">
-                <span>{mix.roomMode ? 'Room Polish (Clarity & Leveling)' : 'Vocal Polish (Reverb & Clarity)'}</span>
-                <span className="mono">{Math.round(mix.vocalPolish * 100)}%</span>
-              </div>
-              <RangeSlider
-                min={0}
-                max={1}
-                step={0.05}
-                value={mix.vocalPolish}
-                ariaLabel="Vocal polish"
-                onChange={(v) => updateMix({ vocalPolish: v })}
-              />
-            </div>
-
-            <div className="switch-row">
-              <span>Speaker / Room Mode (no extra reverb)</span>
-              <button
-                type="button"
-                className="switch"
-                aria-label="Toggle speaker room mode"
-                aria-pressed={mix.roomMode}
-                onClick={() => updateMix({ roomMode: !mix.roomMode })}
-              />
-            </div>
-
+            <StudioMixer take={take} levels={levels} mix={mix} change={updateMix} original={original} compare={compare} />
             {!take.backingStem ? (
               <div className="rec-warn">
                 No backing track audio was captured (the song may have been paused or CORS-blocked). Your voice is still ready to export.

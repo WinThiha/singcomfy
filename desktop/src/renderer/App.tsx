@@ -715,7 +715,7 @@ export function App(): React.ReactElement {
             isRecording={isRecording}
             recorderPanel={
               <RecorderDockPanel
-                visible={dockTab === 'record'}
+                visible={dockTab === 'record' && !recordedTake}
                 activeTargetKind={appState.activeTarget.kind}
                 songTitle={
                   appState.activeTarget.kind === 'local'

@@ -1,3 +1,4 @@
+import { CAPTURE_MODULE_URL, createBackingTap, type BackingTap } from '../dsp/backingTap'
 import { ipcRenderer } from 'electron'
 // The query keeps this dependency bundled in the sandboxed preload.
 // @ts-expect-error Signalsmith 1.3.2 has no TypeScript declarations.
@@ -52,8 +53,8 @@ if (isMainFrame && location.protocol === 'https:') {
       }
     },
     postPlaybackStarted,
-    postAudioTap(sampleRate, left, right) {
-      ipcRenderer.send(BROWSER_RECORD_AUDIO_CHANNEL, { sampleRate, left, right })
+    postAudioTap(sampleRate, left, right, sourceTime, capturedAt) {
+      ipcRenderer.send(BROWSER_RECORD_AUDIO_CHANNEL, { sampleRate, left, right, sourceTime, capturedAt })
     },
     postVideoRect(rect) {
       ipcRenderer.send(BROWSER_RECORD_RECT_CHANNEL, rect)
@@ -69,7 +70,7 @@ if (isMainFrame && location.protocol === 'https:') {
   let output: BrowserOutputDevice = { deviceId: '', revision: -1 }
   let recordTapActive = false
   let tapCtx: AudioContext | null = null
-  let tapNode: ScriptProcessorNode | null = null
+  let tap: BackingTap | null = null
   const captures = new Map<HTMLMediaElement, {
     stream: MediaStream
     track?: MediaStreamTrack
@@ -116,19 +117,15 @@ if (isMainFrame && location.protocol === 'https:') {
       if (!tapCtx) {
         const context = new AudioContext()
         tapCtx = context
-        tapNode = context.createScriptProcessor(2048, 2, 2)
-        const silentOutput = context.createGain()
-        silentOutput.gain.value = 0
-        tapNode.onaudioprocess = (event) => {
+        tap = createBackingTap(context, CAPTURE_MODULE_URL, ({ left, right, time, capturedAt }) => {
           if (!recordTapActive || ![...captures.values()].some(({ track }) => track?.readyState === 'live' && !track.muted)) return
-          const left = new Float32Array(event.inputBuffer.getChannelData(0))
-          const right = new Float32Array(event.inputBuffer.getChannelData(1))
-          ipcRenderer.send(BROWSER_RECORD_AUDIO_CHANNEL, { sampleRate: context.sampleRate, left, right })
-        }
-        tapNode.connect(silentOutput).connect(context.destination)
+          ipcRenderer.send(BROWSER_RECORD_AUDIO_CHANNEL, {
+            sampleRate: context.sampleRate, left, right, sourceTime: time, capturedAt,
+          })
+        })
       }
       capture.source = tapCtx.createMediaStreamSource(new MediaStream([track]))
-      capture.source.connect(tapNode!)
+      capture.source.connect(tap!.input)
     }
     if (tapCtx?.state === 'suspended') void tapCtx.resume().catch(() => {})
   }
@@ -140,11 +137,8 @@ if (isMainFrame && location.protocol === 'https:') {
       for (const track of stream.getTracks()) track.stop()
     }
     captures.clear()
-    if (tapNode) {
-      tapNode.onaudioprocess = null
-      tapNode.disconnect()
-      tapNode = null
-    }
+    tap?.stop()
+    tap = null
     if (tapCtx) void tapCtx.close().catch(() => {})
     tapCtx = null
   }

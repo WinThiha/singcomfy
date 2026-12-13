@@ -1,3 +1,5 @@
+import { CAPTURE_MODULE_URL } from '../dsp/backingTap'
+import captureModule from '../dsp/capture.js?raw'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { ipcMain, session, webFrameMain, WebContentsView } from 'electron'
@@ -101,10 +103,11 @@ function configureSession(browserSession: Session): Set<number> {
     !!contents && webContentsIds.has(contents.id) && (details.isMainFrame || permission === 'speaker-selection') &&
     isHttpsUrl(origin) && playbackPermissions.has(permission))
   browserSession.protocol.handle('singcomfy-dsp', (request) => {
-    if (request.url !== STRETCH_MODULE_URL || (request.method !== 'GET' && request.method !== 'HEAD')) {
+    if ((request.url !== STRETCH_MODULE_URL && request.url !== CAPTURE_MODULE_URL) || (request.method !== 'GET' && request.method !== 'HEAD')) {
       return new Response(null, { status: 404 })
     }
-    return new Response(request.method === 'HEAD' ? null : moduleBytes, {
+    const source = request.url === CAPTURE_MODULE_URL ? captureModule : moduleBytes
+    return new Response(request.method === 'HEAD' ? null : source, {
       headers: {
         'Content-Type': 'application/javascript; charset=utf-8', 'Access-Control-Allow-Origin': '*',
         'Cross-Origin-Resource-Policy': 'cross-origin', 'Cache-Control': 'no-store',
@@ -443,7 +446,9 @@ export class SingBrowserController {
     if (!frame || !this.recordTapActive || !this.callbacks.onRecordAudio) return
     if (frame === this.view.webContents.mainFrame && !this.fromMainFrame(event)) return
     if (!payload || typeof payload !== 'object') return
-    const { sampleRate, left, right } = payload as { sampleRate?: unknown; left?: unknown; right?: unknown }
+    const { sampleRate, left, right, sourceTime, capturedAt } = payload as Partial<RecorderAudioChunk>
+    if (typeof sourceTime !== 'number' || !Number.isFinite(sourceTime) || sourceTime < 0 ||
+        typeof capturedAt !== 'number' || !Number.isFinite(capturedAt)) return
     if (typeof sampleRate !== 'number' || !Number.isInteger(sampleRate) || sampleRate < 8000 || sampleRate > 384000) return
     const toFloat32 = (v: unknown): Float32Array | null => {
       if (v instanceof Float32Array) return v
@@ -467,7 +472,7 @@ export class SingBrowserController {
       ++this.recordAudioStreamId
     }
     this.recordAudioAt = now
-    this.callbacks.onRecordAudio({ streamId: this.recordAudioStreamId, sampleRate, left: leftF32, right: rightF32 })
+    this.callbacks.onRecordAudio({ streamId: this.recordAudioStreamId, sampleRate, sourceTime, capturedAt, left: leftF32, right: rightF32 })
   }
 
   private onRecordRect = (event: IpcMainEvent, payload: unknown): void => {

@@ -17,5 +17,5 @@ export default defineConfig({
       },
     },
   },
-  renderer: { resolve: { alias }, plugins: [react()] },
+  renderer: { resolve: { alias }, plugins: [react()], worker: { format: 'es' } },
 })

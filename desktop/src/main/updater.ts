@@ -1,4 +1,6 @@
-import { createWriteStream, existsSync, lstatSync, readFileSync, readdirSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { createHash } from 'node:crypto'
+import { createReadStream, createWriteStream, existsSync, lstatSync, readFileSync, readdirSync, realpathSync, renameSync, writeFileSync } from 'node:fs'
 import { chmod, copyFile, mkdir, mkdtemp, rmdir, unlink } from 'node:fs/promises'
 import { dirname, isAbsolute, join, relative, sep } from 'node:path'
 import { Transform, type Readable } from 'node:stream'
@@ -18,6 +20,7 @@ interface UpdateMeta {
 
 interface ReleaseAsset {
   name: string
+  digest?: string | null
   browser_download_url: string
   size: number
 }
@@ -54,10 +57,14 @@ function runningAppImage(): { path: string; dev: number; ino: number } | undefin
   }
 }
 
+function installedOnWindows(): boolean {
+  return process.platform === 'win32' && existsSync(join(dirname(process.execPath), 'Uninstall SingComfy.exe'))
+}
+
 function assetCandidates(version: string): Array<[string, UpdateInstallKind]> {
   if (process.platform === 'win32') {
     const installer: [string, UpdateInstallKind] = [`SingComfy-Setup-${version}.exe`, 'installer']
-    return existsSync(join(dirname(process.execPath), 'Uninstall SingComfy.exe'))
+    return installedOnWindows()
       ? [installer]
       : [[`SingComfy-${version}-win.zip`, 'portable-zip'], installer]
   }
@@ -246,6 +253,8 @@ export class DesktopUpdater {
         const url = `${RELEASES}/download/${release.tag_name}/${name}`
         const asset = release.assets?.find((item) => item?.name === name && item.browser_download_url === url)
         if (asset) {
+          // Without a release digest, offer the release page instead of a silent install.
+          if (kind === 'installer' && installedOnWindows() && !/^sha256:[a-f0-9]{64}$/.test(asset.digest ?? '')) continue
           this.asset = { ...asset, size: Number.isSafeInteger(asset.size) && asset.size > 0 ? asset.size : 0 }
           installKind = kind
           break
@@ -363,6 +372,26 @@ export class DesktopUpdater {
             .catch((error) => console.warn('Could not clean AppImage staging files', error))
         }
         app.relaunch({ execPath: image.path })
+        app.quit()
+        return
+      }
+      if (installKind === 'installer' && installedOnWindows()) {
+        // Cached installers also need verification before unattended execution.
+        const hash = createHash('sha256')
+        for await (const chunk of createReadStream(file)) hash.update(chunk)
+        if (this.disposed) return
+        if (this.asset?.digest !== `sha256:${hash.digest('hex')}`) {
+          this.publish({ bytesDownloaded: 0 }) // Retry must download a fresh copy.
+          throw new Error('Could not verify the installer against the GitHub release.')
+        }
+        const child = spawn(file, ['/S', '--updated', '--force-run'], {
+          detached: true, stdio: 'ignore',
+        })
+        await new Promise<void>((resolve, reject) => {
+          child.once('spawn', resolve)
+          child.once('error', reject)
+        })
+        child.unref()
         app.quit()
         return
       }

@@ -79,14 +79,19 @@ async function encode(take: ExportInput): Promise<Uint8Array> {
   // 2. Encode and add mixed stereo audio
   if (audioSpec) {
     let audioError: unknown = null
+    let drain: (() => void) | undefined
     const audioEncoder = new AudioEncoder({
       output: (chunk, meta) => {
         muxer.addAudioChunk(chunk, meta)
       },
       error: (err) => {
         audioError = err
+        drain?.()
       },
     })
+    audioEncoder.ondequeue = () => {
+      if (audioEncoder.encodeQueueSize < 64) drain?.()
+    }
     audioEncoder.configure(audioSpec.config)
 
     const totalFrames = left.length
@@ -108,7 +113,13 @@ async function encode(take: ExportInput): Promise<Uint8Array> {
       })
       audioEncoder.encode(audioData)
       audioData.close()
-      if (audioEncoder.encodeQueueSize >= 128) await audioEncoder.flush()
+      // A mid-song flush can end an AAC sequence and insert padding at each
+      // queue boundary. Wait for space without interrupting the encoder.
+      if (audioEncoder.encodeQueueSize >= 128) {
+        await new Promise<void>(resolve => { drain = resolve })
+        drain = undefined
+        if (audioError) throw audioError
+      }
     }
 
     await audioEncoder.flush()

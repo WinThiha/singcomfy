@@ -1,20 +1,11 @@
 import { ArrayBufferTarget, Muxer } from 'mp4-muxer'
 import type { RecorderAudioChunk, RecorderLayout, RecorderVideoRect } from '@shared/types'
-import { concatStemChunks, renderMixedAudioBuffer, type AudioStem, type ListeningMode, type MixSettings } from './mixEngine'
+import { concatStemChunks, renderMixedAudioBuffer, type AudioStem, type ListeningMode, type MixSettings, type MixCurves } from './mixEngine'
 import { drawVisualizer, type VisualizerStyle } from './visualizers'
 
-const MIC_WORKLET_SOURCE = `
-class SingComfyMicCapture extends AudioWorkletProcessor {
-  process(inputs) {
-    const input = inputs[0]
-    if (input && input[0] && input[0].length > 0) {
-      this.port.postMessage(new Float32Array(input[0]))
-    }
-    return true
-  }
-}
-registerProcessor('singcomfy-mic-capture', SingComfyMicCapture)
-`
+import { cameraFilter, type CameraBackground, type CameraEffects } from './cameraEffects'
+import type { StudioStyle } from './mixEngine'
+import micModule from '../../dsp/capture.js?url&no-inline'
 
 export const RECORD_WIDTH = 1080
 export const RECORD_HEIGHT = 1920
@@ -29,6 +20,9 @@ export interface EncodedVideoPacket {
 
 export interface RecordedTake {
   durationSec: number
+  style?: StudioStyle
+  checkedLevel?: number
+  audioGaps: number
   layout: RecorderLayout
   listeningMode: ListeningMode
   songTitle: string
@@ -46,6 +40,8 @@ export interface CompositorFrameState {
   layout: RecorderLayout
   showWatermark: boolean
   songTitle: string
+  effects: CameraEffects
+  background: CameraBackground
   cameraVideo: HTMLVideoElement | null
   karaokeVideo: HTMLVideoElement | null
   /** Normalized crop rect (0..1) inside karaokeVideo (for Sing Browser capture). */
@@ -63,7 +59,7 @@ export interface CompositorFrameState {
 
 function drawCover(
   ctx: CanvasRenderingContext2D,
-  video: HTMLVideoElement,
+  video: HTMLVideoElement | HTMLCanvasElement | HTMLImageElement,
   dx: number,
   dy: number,
   dw: number,
@@ -71,8 +67,8 @@ function drawCover(
   mirror = false,
   crop: RecorderVideoRect | null = null,
 ): void {
-  const vw = video.videoWidth
-  const vh = video.videoHeight
+  const vw = video instanceof HTMLVideoElement ? video.videoWidth : video.width
+  const vh = video instanceof HTMLVideoElement ? video.videoHeight : video.height
   if (vw <= 0 || vh <= 0) return
 
   const sxBase = crop ? crop.x * vw : 0
@@ -217,6 +213,27 @@ function drawWatermark(ctx: CanvasRenderingContext2D, brandIcon: HTMLImageElemen
   ctx.restore()
 }
 
+function drawCamera(ctx: CanvasRenderingContext2D, state: CompositorFrameState, top: number): void {
+  const camera = state.cameraVideo!
+  const fx = state.effects
+  const w = RECORD_WIDTH, h = RECORD_HEIGHT - top
+  const foreground = state.background.compose(camera, fx)
+  ctx.save()
+  if (fx.background !== 'None') {
+    const media = state.backdropMedia
+    if (fx.background === 'Replace' && media &&
+        (media instanceof HTMLVideoElement ? media.readyState >= 2 : media.naturalWidth > 0)) {
+      drawCover(ctx, media, 0, top, w, h)
+    } else {
+      ctx.filter = 'blur(14px)'
+      drawCover(ctx, state.background.blurSource ?? camera, 0, top, w, h, true)
+    }
+  }
+  ctx.filter = cameraFilter(fx)
+  if (foreground) drawCover(ctx, foreground, 0, top, w, h, true)
+  ctx.restore()
+}
+
 export function renderCompositorFrame(
   ctx: CanvasRenderingContext2D,
   state: CompositorFrameState,
@@ -258,7 +275,7 @@ export function renderCompositorFrame(
     }
 
     if (hasCamera && state.cameraVideo) {
-      drawCover(ctx, state.cameraVideo, 0, splitY, w, h - splitY, true)
+      drawCamera(ctx, state, splitY)
     } else {
       ctx.save()
       ctx.fillStyle = 'rgba(255, 255, 255, 0.03)'
@@ -282,7 +299,7 @@ export function renderCompositorFrame(
     ctx.restore()
   } else if (state.layout === 'camera') {
     if (hasCamera && state.cameraVideo) {
-      drawCover(ctx, state.cameraVideo, 0, 0, w, h, true)
+      drawCamera(ctx, state, 0)
     } else {
       ctx.save()
       ctx.fillStyle = 'rgba(255, 255, 255, 0.5)'
@@ -421,6 +438,71 @@ function buildPreviewMp4Blob(
   return new Blob([target.buffer], { type: 'video/mp4' })
 }
 
+interface MicBlock {
+  frame: number
+  mono: Float32Array
+}
+
+interface MicClockPoint {
+  micFrame: number
+  videoFrame: number // elapsed video time in microphone sample units
+}
+
+// At a digital dropout, taper just the adjoining 2 ms instead of stepping
+// between silence and an arbitrary point in a waveform.
+function fadeGaps(data: Float32Array, sampleRate: number): void {
+  const fade = Math.round(sampleRate * 0.002)
+  let start = 0
+  for (let i = 0; i <= data.length; i++) {
+    if (i < data.length && data[i] === 0) continue
+    if (start === 0 || i === data.length || i - start >= sampleRate / 1000) {
+      for (let n = 0; n < fade; n++) {
+        if (start > n) data[start - 1 - n] *= n / fade
+        if (i + n < data.length) data[i + n] *= n / fade
+      }
+    }
+    start = i + 1
+  }
+}
+
+function buildVocalStem(blocks: MicBlock[], clock: MicClockPoint[], sampleRate: number): AudioStem | null {
+  if (!blocks.length) return null
+  const first = clock[0]
+  const last = clock[clock.length - 1]
+  if (!last.videoFrame || last.micFrame === first.micFrame) return null
+  // Place blocks by capture time. Missing blocks stay silent, and messages
+  // queued before the take began cannot push the rest of the track later.
+  const input = new Float32Array(last.micFrame - first.micFrame)
+  for (const { frame, mono } of blocks) {
+    const start = frame - first.micFrame
+    if (start >= input.length || start + mono.length <= 0) continue
+    input.set(mono.subarray(Math.max(0, -start), input.length - start), Math.max(0, start))
+  }
+
+  fadeGaps(input, sampleRate)
+
+  // Interpolate between paired clock readings, never between message arrival
+  // times. This corrects gradual drift without inserting clicks at each block.
+  const output = new Float32Array(last.videoFrame)
+  for (let i = 1; i < clock.length; i++) {
+    const a = clock[i - 1]
+    const b = clock[i]
+    const span = b.videoFrame - a.videoFrame
+    const samples = b.micFrame - a.micFrame
+    if (span <= 0 || samples <= 0) continue
+    // A stopped audio clock leaves a gap instead of stretching a few samples
+    // over the entire interruption.
+    const rate = samples < span * 0.95 || samples > span * 1.05 ? 1 : samples / span
+    for (let j = 0; j < span && j * rate < samples; j++) {
+      const pos = a.micFrame - first.micFrame + j * rate
+      const index = Math.floor(pos)
+      const next = input[index + 1] ?? input[index]
+      output[a.videoFrame + j] = input[index] + (next - input[index]) * (pos - index)
+    }
+  }
+  return { sampleRate, left: output, right: output }
+}
+
 export class RecorderSession {
   private readonly canvas: HTMLCanvasElement
   private readonly ctx: CanvasRenderingContext2D
@@ -429,15 +511,23 @@ export class RecorderSession {
   private fallbackChunks: Blob[] = []
   private videoPackets: EncodedVideoPacket[] = []
   private videoDecoderConfig?: VideoDecoderConfig
-  private vocalChunks: Array<{ left: Float32Array; right: Float32Array }> = []
+  private vocalChunks: MicBlock[] = []
   private vocalSampleRate = 48000
-  private firstVocalOffsetSec: number | null = null
+  private vocalClock: MicClockPoint[] = []
   private backingChunks: Array<{ left: Float32Array; right: Float32Array }> = []
   private readonly backingSampleRate = 48000
   private backingNextFrame = 0
+  private backingClock?: { stream: number; rate: number; origin: number; nextTime: number; fraction: number }
+  private audioGaps = 0
+  private lastBackingPeak = 0
+
+  readBackingLevel(): number {
+    const peak = this.lastBackingPeak
+    this.lastBackingPeak = 0
+    return peak
+  }
   private micCtx: AudioContext | null = null
   private micWorklet: AudioWorkletNode | null = null
-  private micProcessor: ScriptProcessorNode | null = null
   private micSink: GainNode | null = null
   private frameTimer: number | null = null
   private startPerfMs = 0
@@ -462,35 +552,69 @@ export class RecorderSession {
     this.ctx = ctx
   }
 
-  pushBackingChunk(sampleRate: number, left: Float32Array, right: Float32Array): void {
+  pushBackingChunk(sampleRate: number, left: Float32Array, right: Float32Array, sourceTime: number,
+    capturedAt: number, stream = 0): void {
     if (this.stopped || !this.capturing) return
-    const ratio = this.backingSampleRate / sampleRate
-    // The tap delivers complete blocks, so use the take clock at delivery as the block's end.
-    const end = (performance.now() - this.startPerfMs) * this.backingSampleRate / 1000
-    const start = end - left.length * ratio
-    const firstFrame = Math.max(this.backingNextFrame, Math.round(start))
-    const frameCount = Math.round(end) - firstFrame
-    if (frameCount <= 0) return
-    if (firstFrame > this.backingNextFrame) {
-      const silence = new Float32Array(firstFrame - this.backingNextFrame)
+    const rate = this.backingSampleRate
+    const duration = left.length / sampleRate
+    const elapsed = (performance.now() - this.startPerfMs) / 1000
+    const wall = Math.min(elapsed, (capturedAt - performance.timeOrigin - this.startPerfMs) / 1000) - duration
+    if (wall + duration <= 0 || elapsed - wall > 5) return
+
+    // Anchor once per stream. IPC jitter must never cut or pad each individual block.
+    let clock = this.backingClock
+    const boundary = !clock || clock.stream !== stream || clock.rate !== sampleRate ||
+      Math.abs(sourceTime - clock.nextTime) > duration * 0.65 ||
+      Math.abs(sourceTime - clock.origin - wall) > 0.12
+    if (!clock || boundary) {
+      if (clock) this.audioGaps++
+      clock = this.backingClock = { stream, rate: sampleRate, origin: sourceTime - wall, nextTime: sourceTime, fraction: 0 }
+    }
+    clock.nextTime = sourceTime + duration
+    const start = boundary ? Math.round(wall * rate) : this.backingNextFrame
+    // Nudge sustained clock skew gradually. Ignore sub-frame scheduling jitter.
+    const skew = wall * rate - start
+    const correction = Math.abs(skew) > rate * 0.02 ? Math.max(-1, Math.min(1, skew * 0.001)) : 0
+    const exact = duration * rate + clock.fraction + correction
+    const frames = Math.round(exact)
+    clock.fraction = exact - frames
+    const first = Math.max(start, this.backingNextFrame)
+    const count = start + frames - first
+    if (count <= 0 || first + count > (elapsed + 0.25) * rate) return
+    const previous = this.backingChunks.at(-1)
+    if (first > this.backingNextFrame) {
+      const silence = new Float32Array(first - this.backingNextFrame)
       this.backingChunks.push({ left: silence, right: silence })
     }
-    const outputLeft = new Float32Array(frameCount)
-    const outputRight = new Float32Array(frameCount)
-    for (let frame = 0; frame < frameCount; frame++) {
-      const position = Math.max(0, Math.min(left.length - 1, (firstFrame + frame - start) / ratio))
-      const index = Math.floor(position)
-      const next = Math.min(index + 1, left.length - 1)
-      const fraction = position - index
-      outputLeft[frame] = left[index] + (left[next] - left[index]) * fraction
-      outputRight[frame] = right[index] + (right[next] - right[index]) * fraction
+    const resample = (input: Float32Array): Float32Array => {
+      const output = new Float32Array(count)
+      for (let i = 0; i < count; i++) {
+        const pos = Math.min(input.length - 1, (first - start + i) * left.length / frames)
+        const index = Math.floor(pos)
+        const value = input[index] + ((input[index + 1] ?? input[index]) - input[index]) * (pos - index)
+        output[i] = Number.isFinite(value) ? value : 0
+      }
+      return output
     }
-    this.backingChunks.push({ left: outputLeft, right: outputRight })
-    this.backingNextFrame = firstFrame + frameCount
+    const block = { left: resample(left), right: resample(right) }
+    for (let i = 0; i < count; i++) {
+      this.lastBackingPeak = Math.max(this.lastBackingPeak, Math.abs(block.left[i]), Math.abs(block.right[i]))
+    }
+    if (boundary) {
+      for (const channel of ['left', 'right'] as const) {
+        const tail = previous?.[channel]
+        for (let i = 0; i < Math.min(96, count); i++) {
+          block[channel][i] *= i / 96
+          if (tail && tail.length > i) tail[tail.length - 1 - i] *= i / 96
+        }
+      }
+    }
+    this.backingChunks.push(block)
+    this.backingNextFrame = first + count
   }
 
-  pushBrowserBackingChunk({ sampleRate, left, right }: RecorderAudioChunk): void {
-    this.pushBackingChunk(sampleRate, left, right)
+  pushBrowserBackingChunk(chunk: RecorderAudioChunk): void {
+    this.pushBackingChunk(chunk.sampleRate, chunk.left, chunk.right, chunk.sourceTime, chunk.capturedAt, chunk.streamId)
   }
 
   async start(): Promise<void> {
@@ -502,14 +626,22 @@ export class RecorderSession {
     }
   }
 
+  private sampleMicClock(elapsedSec: number): void {
+    if (!this.micCtx) return
+    this.vocalClock.push({
+      micFrame: Math.round(this.micCtx.currentTime * this.vocalSampleRate),
+      videoFrame: Math.round(elapsedSec * this.vocalSampleRate),
+    })
+  }
+
   private async startCapture(): Promise<void> {
     if (this.stopped) return
     this.encodedFrames = 0
     this.lastVideoTimestampUs = -1
 
-    // 1. Prepare vocal PCM capture (AudioWorklet with ScriptProcessor fallback) BEFORE starting t=0 clock
+    // 1. Prepare vocal PCM capture BEFORE starting t=0 clock
     if (this.micStream) {
-      const micCtx = new AudioContext()
+      const micCtx = new AudioContext({ sampleRate: 48000 })
       this.micCtx = micCtx
       this.vocalSampleRate = micCtx.sampleRate
       if (micCtx.state !== 'running') await micCtx.resume()
@@ -519,51 +651,22 @@ export class RecorderSession {
       sink.gain.value = 0
       this.micSink = sink
 
-      const pushVocal = (mono: Float32Array): void => {
+      const pushVocal = (block: MicBlock): void => {
         if (this.stopped || !this.capturing) return
-        if (this.firstVocalOffsetSec === null) {
-          const chunkDurSec = mono.length / this.vocalSampleRate
-          const elapsedSec = (performance.now() - this.startPerfMs) / 1000
-          this.firstVocalOffsetSec = Math.max(0, elapsedSec - chunkDurSec)
-        }
-        this.vocalChunks.push({ left: mono, right: mono })
+        this.vocalChunks.push(block)
       }
 
-      let workletAttached = false
-      if (micCtx.audioWorklet) {
-        const blobUrl = URL.createObjectURL(new Blob([MIC_WORKLET_SOURCE], { type: 'application/javascript' }))
-        try {
-          await micCtx.audioWorklet.addModule(blobUrl)
-          if (this.stopped) return
-          const worklet = new AudioWorkletNode(micCtx, 'singcomfy-mic-capture', {
-            numberOfInputs: 1,
-            numberOfOutputs: 1,
-            channelCount: 1,
-          })
-          worklet.port.onmessage = (event: MessageEvent<Float32Array>) => pushVocal(event.data)
-          src.connect(worklet)
-          worklet.connect(sink)
-          sink.connect(micCtx.destination)
-          this.micWorklet = worklet
-          workletAttached = true
-        } catch {
-          // Fall back to ScriptProcessor below if CSP/environment blocks blob worklets
-        } finally {
-          URL.revokeObjectURL(blobUrl)
-        }
-      }
-
+      // Do not silently switch to a main-thread processor under video load.
+      await micCtx.audioWorklet.addModule(micModule)
       if (this.stopped) return
-      if (!workletAttached) {
-        const proc = micCtx.createScriptProcessor(2048, 1, 1)
-        proc.onaudioprocess = (event) => {
-          pushVocal(new Float32Array(event.inputBuffer.getChannelData(0)))
-        }
-        src.connect(proc)
-        proc.connect(sink)
-        sink.connect(micCtx.destination)
-        this.micProcessor = proc
-      }
+      const worklet = new AudioWorkletNode(micCtx, 'singcomfy-mic-capture', {
+        numberOfInputs: 1, numberOfOutputs: 1, channelCount: 1, channelCountMode: 'explicit',
+      })
+      worklet.port.onmessage = (event: MessageEvent<MicBlock>) => pushVocal(event.data)
+      src.connect(worklet)
+      worklet.connect(sink)
+      sink.connect(micCtx.destination)
+      this.micWorklet = worklet
     }
 
     // 2. Prepare video encoder BEFORE starting t=0 clock
@@ -596,11 +699,15 @@ export class RecorderSession {
 
     // 3. Latch shared t=0 wall-clock for video, vocal, and backing stems simultaneously
     this.startPerfMs = performance.now()
+    this.sampleMicClock(0)
     this.capturing = true
 
     // Preserve elapsed time across missed frames.
     const tick = (): void => {
       if (this.stopped) return
+      const elapsed = (performance.now() - this.startPerfMs) / 1000
+      const lastPoint = this.vocalClock.at(-1)
+      if (lastPoint && elapsed >= lastPoint.videoFrame / this.vocalSampleRate + 1) this.sampleMicClock(elapsed)
       // Avoid spending a full compositor pass on frames the encoder cannot accept.
       if (!this.encoder || this.encoder.state !== 'configured' || this.encoder.encodeQueueSize >= 4) return
       renderCompositorFrame(this.ctx, this.getFrameState())
@@ -642,11 +749,6 @@ export class RecorderSession {
       try { this.micWorklet.disconnect() } catch { /* ignore */ }
       this.micWorklet = null
     }
-    if (this.micProcessor) {
-      this.micProcessor.onaudioprocess = null
-      try { this.micProcessor.disconnect() } catch { /* ignore */ }
-      this.micProcessor = null
-    }
     if (this.micSink) {
       try { this.micSink.disconnect() } catch { /* ignore */ }
       this.micSink = null
@@ -669,7 +771,9 @@ export class RecorderSession {
   async stop(): Promise<RecordedTake> {
     if (this.stopped) throw new Error('Session already stopped')
     this.stopped = true
-    const durationSec = Math.max(0.2, (performance.now() - this.startPerfMs) / 1000)
+    const elapsed = (performance.now() - this.startPerfMs) / 1000
+    this.sampleMicClock(elapsed)
+    const durationSec = Math.max(0.2, elapsed)
     this.capturing = false
 
     if (this.frameTimer !== null) {
@@ -681,11 +785,6 @@ export class RecorderSession {
       this.micWorklet.port.onmessage = null
       try { this.micWorklet.disconnect() } catch { /* ignore */ }
       this.micWorklet = null
-    }
-    if (this.micProcessor) {
-      this.micProcessor.onaudioprocess = null
-      try { this.micProcessor.disconnect() } catch { /* ignore */ }
-      this.micProcessor = null
     }
     if (this.micSink) {
       try { this.micSink.disconnect() } catch { /* ignore */ }
@@ -728,16 +827,20 @@ export class RecorderSession {
       previewVideoUrl = URL.createObjectURL(fallbackWebmBlob)
     }
 
-    const vocalPad = (this.firstVocalOffsetSec ?? 0) * this.vocalSampleRate
-
+    const backingStem = concatStemChunks(this.backingChunks, this.backingSampleRate)
+    if (backingStem) {
+      fadeGaps(backingStem.left, backingStem.sampleRate)
+      fadeGaps(backingStem.right, backingStem.sampleRate)
+    }
     return {
       durationSec,
+      audioGaps: this.audioGaps,
       layout: this.layout,
       listeningMode: this.listeningMode,
       songTitle: this.songTitle,
       previewVideoUrl,
-      vocalStem: concatStemChunks(this.vocalChunks, this.vocalSampleRate, vocalPad),
-      backingStem: concatStemChunks(this.backingChunks, this.backingSampleRate),
+      vocalStem: buildVocalStem(this.vocalChunks, this.vocalClock, this.vocalSampleRate),
+      backingStem,
       videoPackets: this.videoPackets,
       videoDecoderConfig: this.videoDecoderConfig,
       fallbackWebmBlob,
@@ -748,6 +851,7 @@ export class RecorderSession {
 export async function exportRecordedTake(
   take: RecordedTake,
   mix: MixSettings,
+  curves: MixCurves,
 ): Promise<Uint8Array> {
   if (take.videoPackets.length === 0) {
     throw new Error('No H.264 video packets were captured; cannot export mixed MP4.')
@@ -760,6 +864,7 @@ export async function exportRecordedTake(
     take.durationSec,
     mix,
     targetSampleRate,
+    curves,
   )
   const worker = new Worker(new URL('./exportWorker.ts', import.meta.url), { type: 'module' })
   try {

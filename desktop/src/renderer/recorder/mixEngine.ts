@@ -1,41 +1,61 @@
 export type ListeningMode = 'headphones' | 'speakers'
 
+export function formatVoiceGain(gain: number): string {
+  if (gain === 0) return 'Muted'
+  const db = Math.round(200 * Math.log10(gain)) / 10
+  return (db > 0 ? '+' : '') + db.toFixed(1) + ' dB'
+}
+
 export interface AudioStem {
   sampleRate: number
   left: Float32Array
   right: Float32Array
 }
 
+export interface MixCurves { voice: Float32Array; duck: Float32Array }
+
 export interface MixSettings {
-  /** 0 to 2 (1 = 100%). */
+  /** 0 to 4 (1 = 100%). */
   vocalVolume: number
   /** 0 to 2 (1 = 100%). */
   musicVolume: number
   /** -500 to +500 ms. Positive delays vocal relative to music; negative advances vocal. */
   syncOffsetMs: number
   audioOffsetMs: number
-  /** 0 to 1. Blends high-pass, gentle presence + compression, and (in headphone mode) subtle room reverb. */
-  vocalPolish: number
-  /** True for Speaker/Room recordings: disables extra reverb and uses room-mastering EQ/compression. */
-  roomMode: boolean
+  warmth: number
+  clarity: number
+  ducking: number
+  leveling: number
+  compression: number
+  highpass: number
+  hum: number
+  reverb: number
+  delay: number
+  musicBass: number
+  output: number
 }
 
-export const DEFAULT_MIX_SETTINGS: MixSettings = {
-  vocalVolume: 1.0,
-  musicVolume: 0.85,
-  syncOffsetMs: 0,
-  audioOffsetMs: 0,
-  vocalPolish: 0.35,
-  roomMode: false,
+export const RAW_MIX: MixSettings = {
+  vocalVolume: 1, musicVolume: 1, syncOffsetMs: 0, audioOffsetMs: 0,
+  warmth: 0, clarity: 0, ducking: 0, leveling: 0, compression: 0, highpass: 0, hum: 0,
+  reverb: 0, delay: 0, musicBass: 0, output: 1,
 }
 
-export const DEFAULT_SPEAKERS_MIX: MixSettings = {
-  vocalVolume: 1.15,
-  musicVolume: 0,
-  syncOffsetMs: 0,
-  audioOffsetMs: 0,
-  vocalPolish: 0.45,
-  roomMode: true,
+export const styles = ['Natural', 'Warm', 'Pop', 'Concert', 'Raw'] as const
+export type StudioStyle = typeof styles[number]
+
+export function preset(style: StudioStyle, mode: ListeningMode): MixSettings {
+  const room = mode === 'speakers'
+  const raw = { ...RAW_MIX, musicVolume: room ? 0 : 1 }
+  if (style === 'Raw') return raw
+  const color = {
+    Natural: { warmth: 10, clarity: 18, reverb: 9, delay: 0, compression: 20 },
+    Warm: { warmth: 45, clarity: 12, reverb: 15, delay: 0, compression: 26 },
+    Pop: { warmth: 12, clarity: 29, reverb: 13, delay: 3, compression: 30 },
+    Concert: { warmth: 18, clarity: 23, reverb: 26, delay: 7, compression: 25 },
+  }[style]
+  return { ...raw, ...color, highpass: 75, musicVolume: room ? 0 : 0.82,
+    ...(room ? { reverb: 0, delay: 0 } : {}) }
 }
 
 export function concatStemChunks(
@@ -99,27 +119,6 @@ export interface LiveMixHandle {
   stop: () => void
 }
 
-function applyVocalPolishParams(
-  polish: number,
-  roomMode: boolean,
-  highpass: BiquadFilterNode,
-  presence: BiquadFilterNode,
-  comp: DynamicsCompressorNode,
-  dryGain: GainNode,
-  wetGain: GainNode,
-): void {
-  const p = Math.max(0, Math.min(1, polish))
-  highpass.frequency.value = p > 0.01 ? (roomMode ? 75 : 85) : 20
-  presence.gain.value = p * (roomMode ? 2.2 : 2.5)
-  comp.threshold.value = roomMode ? -14 - p * 10 : -10 - p * 12
-  comp.ratio.value = 1 + p * (roomMode ? 2.6 : 3.0)
-  comp.knee.value = 10
-  comp.attack.value = 0.008
-  comp.release.value = 0.16
-  dryGain.gain.value = 1
-  wetGain.gain.value = roomMode ? 0 : p * 0.32
-}
-
 export function startMixPlayback(
   ctx: BaseAudioContext,
   vocalBuffer: AudioBuffer | null,
@@ -128,48 +127,114 @@ export function startMixPlayback(
   destination: AudioNode,
   playbackOffsetSec = 0,
   reverbImpulse?: AudioBuffer,
+  monitor?: AudioNode,
+  curves?: MixCurves,
 ): LiveMixHandle {
   const masterLimiter = ctx.createDynamicsCompressor()
-  masterLimiter.threshold.value = -1.0
-  masterLimiter.knee.value = 3
-  masterLimiter.ratio.value = 16
-  masterLimiter.attack.value = 0.002
-  masterLimiter.release.value = 0.15
-  masterLimiter.connect(destination)
+  masterLimiter.threshold.value = -4
+  masterLimiter.knee.value = 2
+  masterLimiter.ratio.value = 18
+  masterLimiter.attack.value = 0.001
+  masterLimiter.release.value = 0.12
+  const output = ctx.createGain()
+  output.connect(masterLimiter).connect(destination)
 
+  function filter(type: BiquadFilterType, frequency: number, q = 0.7): BiquadFilterNode {
+    const node = ctx.createBiquadFilter()
+    node.type = type
+    node.frequency.value = frequency
+    node.Q.value = q
+    return node
+  }
+  const rider = ctx.createGain()
   const vocalGain = ctx.createGain()
   const musicGain = ctx.createGain()
-  const highpass = ctx.createBiquadFilter()
-  highpass.type = 'highpass'
-  const presence = ctx.createBiquadFilter()
-  presence.type = 'peaking'
-  presence.frequency.value = 3400
-  presence.Q.value = 1.0
+  const highpass = filter('highpass', 0)
+  const hum = filter('peaking', 50, 12)
+  const warmth = filter('lowshelf', 250)
+  const presence = filter('peaking', 3400, 1)
+  const musicRider = ctx.createGain()
+  const space = filter('peaking', 2500, 0.8)
+  const bass = filter('lowshelf', 140)
   const vocalComp = ctx.createDynamicsCompressor()
-  const dryGain = ctx.createGain()
+  vocalComp.knee.value = 10
+  vocalComp.attack.value = 0.008
+  vocalComp.release.value = 0.16
   const wetGain = ctx.createGain()
+  const echo = ctx.createDelay()
+  echo.delayTime.value = 0.24
+  const echoGain = ctx.createGain()
   const convolver = ctx.createConvolver()
   convolver.buffer = reverbImpulse ?? createReverbImpulse(ctx)
 
-  highpass.connect(presence)
-  presence.connect(vocalComp)
-  vocalComp.connect(dryGain)
-  vocalComp.connect(convolver)
-  convolver.connect(wetGain)
-  dryGain.connect(vocalGain)
-  wetGain.connect(vocalGain)
-  vocalGain.connect(masterLimiter)
-  musicGain.connect(masterLimiter)
-
-  vocalGain.gain.value = Math.max(0, Math.min(2, settings.vocalVolume))
-  musicGain.gain.value = Math.max(0, Math.min(2, settings.musicVolume))
-  applyVocalPolishParams(settings.vocalPolish, settings.roomMode, highpass, presence, vocalComp, dryGain, wetGain)
+  rider.connect(highpass).connect(hum).connect(warmth).connect(presence).connect(vocalComp)
+  vocalComp.connect(vocalGain)
+  vocalComp.connect(convolver).connect(wetGain).connect(vocalGain)
+  vocalComp.connect(echo).connect(echoGain).connect(vocalGain)
+  vocalGain.connect(output)
+  musicGain.connect(bass).connect(space).connect(musicRider).connect(output)
 
   const now = ctx.currentTime
   const syncSec = Math.max(-0.5, Math.min(0.5, settings.syncOffsetMs / 1000))
+  const mixPosition = playbackOffsetSec - settings.audioOffsetMs / 1000
+  const vocalPosition = mixPosition - syncSec
+  let leveling = 0, ducking = 0
+
+  // Anchor all automation to vocal time, including the user's sync offset.
+  // Interpolate the current point on seek or when editing the amount live.
+  function automate(param: AudioParam, points: Float32Array, step: number, amount: number, live: boolean, eq = false) {
+    const time = live ? ctx.currentTime : now
+    if (live) param.cancelAndHoldAtTime(time)
+    const start = time + (live ? 0.03 : 0)
+    const position = (vocalPosition + start - now) / step - 0.5
+    const index = Math.floor(position)
+    function value(i: number) {
+      const point = points[Math.max(0, Math.min(i, points.length - 1))]
+      return eq ? point * amount : 10 ** (point * amount / 20)
+    }
+    const initial = value(index) + (value(index + 1) - value(index)) * (position - index)
+    if (live) param.linearRampToValueAtTime(initial, start)
+    else param.setValueAtTime(initial, start)
+    if (!amount) return
+    for (let i = Math.max(0, index + 1); i < points.length; i++) {
+      if (i > index + 1 && points[i] === points[i - 1] && points[i] === points[i + 1]) continue
+      param.linearRampToValueAtTime(value(i), start + (i - position) * step)
+    }
+  }
+
+  function apply(s: MixSettings, live = false): void {
+    function set(param: AudioParam, value: number): void {
+      if (live) param.setTargetAtTime(value, ctx.currentTime, 0.012)
+      else param.value = value
+    }
+    if (curves?.voice.length && leveling !== s.leveling) {
+      leveling = s.leveling
+      automate(rider.gain, curves.voice, 0.5, leveling / 100, live)
+    }
+    const depth = s.vocalVolume ? s.ducking : 0
+    if (curves?.duck.length && backingBuffer && ducking !== depth) {
+      ducking = depth
+      automate(musicRider.gain, curves.duck, 0.2, -5 * depth / 100, live)
+      automate(space.gain, curves.duck, 0.2, -3 * depth / 100, live, true)
+    }
+    set(vocalGain.gain, s.vocalVolume)
+    set(musicGain.gain, s.musicVolume)
+    set(highpass.frequency, s.highpass)
+    set(hum.frequency, s.hum || 50)
+    set(hum.gain, s.hum ? -24 : 0)
+    set(warmth.gain, s.warmth * 0.06)
+    set(presence.gain, s.clarity * 0.055)
+    set(vocalComp.threshold, -10 - s.compression * 0.15)
+    set(vocalComp.ratio, 1 + s.compression * 0.03)
+    set(wetGain.gain, s.reverb * 0.004)
+    set(echoGain.gain, s.delay * 0.004)
+    set(bass.gain, s.musicBass * 0.08)
+    set(output.gain, s.output)
+  }
+  apply(settings)
+
   const sources: AudioBufferSourceNode[] = []
 
-  const mixPosition = playbackOffsetSec - settings.audioOffsetMs / 1000
   function schedule(buffer: AudioBuffer | null, destination: AudioNode, position: number): void {
     if (!buffer || position >= buffer.duration) return
     const src = ctx.createBufferSource()
@@ -179,20 +244,20 @@ export function startMixPlayback(
     sources.push(src)
   }
   schedule(backingBuffer, musicGain, mixPosition)
-  schedule(vocalBuffer, highpass, mixPosition - syncSec)
+  schedule(vocalBuffer, rider, vocalPosition)
+  monitor?.connect(highpass)
 
   return {
     update(next: MixSettings) {
-      vocalGain.gain.value = Math.max(0, Math.min(2, next.vocalVolume))
-      musicGain.gain.value = Math.max(0, Math.min(2, next.musicVolume))
-      applyVocalPolishParams(next.vocalPolish, next.roomMode, highpass, presence, vocalComp, dryGain, wetGain)
+      apply(next, true)
     },
     stop() {
+      monitor?.disconnect(highpass)
       for (const src of sources) {
         try { src.stop() } catch { /* already stopped */ }
         try { src.disconnect() } catch { /* ignore */ }
       }
-      for (const node of [highpass, presence, vocalComp, convolver, dryGain, wetGain, vocalGain, musicGain, masterLimiter]) {
+      for (const node of [rider, highpass, hum, warmth, presence, vocalComp, convolver, echo, echoGain, wetGain, vocalGain, musicGain, bass, space, musicRider, output, masterLimiter]) {
         try { node.disconnect() } catch { /* ignore */ }
       }
     },
@@ -205,12 +270,28 @@ export async function renderMixedAudioBuffer(
   durationSec: number,
   settings: MixSettings,
   targetSampleRate = 48000,
+  curves?: MixCurves,
 ): Promise<AudioBuffer> {
   const safeDuration = Math.max(0.1, durationSec)
   const totalFrames = Math.ceil(safeDuration * targetSampleRate)
   const offline = new OfflineAudioContext(2, totalFrames, targetSampleRate)
   const vocalBuffer = vocal ? createAudioBufferFromStem(offline, vocal) : null
   const backingBuffer = backing ? createAudioBufferFromStem(offline, backing) : null
-  startMixPlayback(offline, vocalBuffer, backingBuffer, settings, offline.destination, 0)
-  return offline.startRendering()
+  startMixPlayback(offline, vocalBuffer, backingBuffer, settings, offline.destination, 0, undefined, undefined, curves)
+  const rendered = await offline.startRendering()
+  // Leave headroom for AAC overshoot even on transients faster than the limiter.
+  const channels = [rendered.getChannelData(0), rendered.getChannelData(1)]
+  // Reverb and compressor lookahead can still be audible when the video ends.
+  const fade = Math.min(totalFrames, Math.round(targetSampleRate * 0.006))
+  let peak = 0
+  for (const channel of channels) {
+    for (let i = 0; i < fade; i++) channel[totalFrames - 1 - i] *= i / fade
+    for (let i = 0; i < channel.length; i++) peak = Math.max(peak, Math.abs(channel[i]))
+  }
+  if (peak > 0.8) {
+    for (const channel of channels) {
+      for (let i = 0; i < channel.length; i++) channel[i] *= 0.8 / peak
+    }
+  }
+  return rendered
 }

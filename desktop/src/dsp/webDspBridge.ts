@@ -1,5 +1,6 @@
 /// <reference lib="dom" />
 
+import { CAPTURE_MODULE_URL, createBackingTap, type BackingTap } from './backingTap'
 import type { AbLoop, FxParams, RecorderVideoRect, SingBrowserTelemetry } from '../shared/types'
 
 export const STRETCH_MODULE_URL = 'singcomfy-dsp://worklet/stretch.mjs'
@@ -97,7 +98,7 @@ interface BrowserBridge {
   postState(state: BrowserDspState): void
   postAction(action: BrowserDspAction): void
   postPlaybackStarted(): void
-  postAudioTap?(sampleRate: number, left: Float32Array, right: Float32Array): void
+  postAudioTap?(sampleRate: number, left: Float32Array, right: Float32Array, sourceTime: number, capturedAt: number): void
   postVideoRect?(rect: RecorderVideoRect | null): void
   onCommand(callback: (command: BrowserDspCommand) => void): void
 }
@@ -637,35 +638,26 @@ export function installBrowserDsp(
   const elements = new Map<HTMLMediaElement, MediaState>()
   const sources = new WeakMap<HTMLMediaElement, MediaElementAudioSourceNode>()
   let recordTapActive = false
-  let recordTapNode: ScriptProcessorNode | undefined
-  let recordTapSink: GainNode | undefined
+  let recordTap: BackingTap | undefined
   const recordTappedOutputs = new WeakSet<AudioNode>()
   let recordRectTimer = 0
   let lastRecordRectKey = ''
 
   function ensureRecordTapGraph(): void {
     if (!recordTapActive || !ctx || !bridge.postAudioTap) return
-    if (!recordTapNode) {
-      recordTapNode = ctx.createScriptProcessor(2048, 2, 2)
-      recordTapSink = ctx.createGain()
-      recordTapSink.gain.value = 0
-      recordTapNode.onaudioprocess = (event) => {
-        if (!recordTapActive || !bridge.postAudioTap || !ctx) return
+    if (!recordTap) {
+      const context = ctx
+      recordTap = createBackingTap(context, CAPTURE_MODULE_URL, ({ left, right, time, capturedAt }) => {
+        if (!recordTapActive || !bridge.postAudioTap) return
         if (![...elements].some(([el, state]) => state.graph && playing(el))) return
-        const left = new Float32Array(event.inputBuffer.getChannelData(0))
-        const right = event.inputBuffer.numberOfChannels > 1
-          ? new Float32Array(event.inputBuffer.getChannelData(1))
-          : new Float32Array(left)
-        bridge.postAudioTap(ctx.sampleRate, left, right)
-      }
-      recordTapNode.connect(recordTapSink)
-      recordTapSink.connect(ctx.destination)
+        bridge.postAudioTap(context.sampleRate, left, right, time, capturedAt)
+      })
     }
     for (const state of elements.values()) {
       const node = state.graph?.outputNode
       if (node && !recordTappedOutputs.has(node)) {
         try {
-          node.connect(recordTapNode)
+          node.connect(recordTap.input)
           recordTappedOutputs.add(node)
         } catch { /* ignore cross-context or disposed node */ }
       }
@@ -714,19 +706,14 @@ export function installBrowserDsp(
       clearInterval(recordRectTimer)
       recordRectTimer = 0
       lastRecordRectKey = ''
-      if (recordTapNode) {
-        recordTapNode.onaudioprocess = null
-        try { recordTapNode.disconnect() } catch { /* ignore */ }
-        recordTapNode = undefined
-      }
-      if (recordTapSink) {
-        try { recordTapSink.disconnect() } catch { /* ignore */ }
-        recordTapSink = undefined
-      }
       for (const state of elements.values()) {
         const node = state.graph?.outputNode
-        if (node) recordTappedOutputs.delete(node)
+        if (node && recordTap && recordTappedOutputs.delete(node)) {
+          try { node.disconnect(recordTap.input) } catch { /* graph already detached */ }
+        }
       }
+      recordTap?.stop()
+      recordTap = undefined
       bridge.postVideoRect?.(null)
     }
   }

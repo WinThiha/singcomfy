@@ -1,5 +1,6 @@
 appId: com.singcomfy.desktop
 productName: SingComfy
+compression: maximum
 directories:
   output: dist
   buildResources: build
@@ -15,6 +16,8 @@ win:
     - target: zip
       arch: x64
 nsis:
+  # The custom updater downloads the full installer. Allow solid compression.
+  differentialPackage: false
   artifactName: SingComfy-Setup-${version}.${ext}
   oneClick: false
   allowToChangeInstallationDirectory: true
