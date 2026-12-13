@@ -2,8 +2,8 @@
 
 The website is plain HTML in the `docs/` folder. GitHub Pages publishes it automatically 1–2 minutes after you push.
 
-- Site: https://winthiha.github.io/singcomfy/
-- Privacy policy: https://winthiha.github.io/singcomfy/privacy.html
+- Site: https://singcomfy.winthiha.com/
+- Privacy policy: https://singcomfy.winthiha.com/privacy.html
 - Pages settings: https://github.com/WinThiha/singcomfy/settings/pages (source: branch `main`, folder `/docs`)
 
 ## Files in `docs/`
@@ -64,7 +64,7 @@ Or make a 1200×630 image in Canva and save it as `docs/og.png`.
 
 ## Google Search Console
 
-https://search.google.com/search-console, signed in with your Google account. Property: `https://winthiha.github.io/singcomfy/`.
+https://search.google.com/search-console, signed in with your Google account. Property: `https://singcomfy.winthiha.com/`.
 
 | Task | Where |
 |---|---|
@@ -81,7 +81,7 @@ Data appears 2–3 days after a page gets indexed.
 They all use IndexNow. After a site change, run this in Git Bash:
 
 ```bash
-curl -X POST https://api.indexnow.org/indexnow -H "Content-Type: application/json; charset=utf-8" -d '{"host":"winthiha.github.io","key":"7b0b0c673d25cf75004393bf4da46783","keyLocation":"https://winthiha.github.io/singcomfy/7b0b0c673d25cf75004393bf4da46783.txt","urlList":["https://winthiha.github.io/singcomfy/","https://winthiha.github.io/singcomfy/privacy.html"]}'
+curl -X POST https://api.indexnow.org/indexnow -H "Content-Type: application/json; charset=utf-8" -d '{"host":"singcomfy.winthiha.com","key":"7b0b0c673d25cf75004393bf4da46783","keyLocation":"https://singcomfy.winthiha.com/7b0b0c673d25cf75004393bf4da46783.txt","urlList":["https://singcomfy.winthiha.com/","https://singcomfy.winthiha.com/privacy.html"]}'
 ```
 
 `202` or `200` means accepted. Bing Webmaster Tools (https://www.bing.com/webmasters) can also import the site from Google Search Console in one click.

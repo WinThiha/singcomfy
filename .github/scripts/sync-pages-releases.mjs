@@ -71,7 +71,7 @@ function updateAndroidVersion(html, version) {
 
 function updateSitemap(xml, releaseDates) {
   return xml.replace(/<url>[\s\S]*?<\/url>/g, (entry) => {
-    if (!/<loc>\s*https:\/\/winthiha\.github\.io\/singcomfy\/\s*<\/loc>/.test(entry)) return entry;
+    if (!/<loc>\s*https:\/\/singcomfy\.winthiha\.com\/\s*<\/loc>/.test(entry)) return entry;
 
     return entry.replace(/(<lastmod>\s*)(\d{4}-\d{2}-\d{2})(\s*<\/lastmod>)/,
       (_element, openingTag, date, closingTag) => {

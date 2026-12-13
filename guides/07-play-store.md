@@ -43,7 +43,7 @@ SingComfy now separates the **Play Store (`play`)** and **GitHub (`github`)** bu
   >
   > **Private & open source:** No accounts, no ads, no tracking. All audio processing happens locally on your device.
 - [ ] Icon 512×512, feature graphic 1024×500, at least 2 phone screenshots (use `play` screenshots without the Live FX tab)
-- [ ] Privacy policy URL: `https://winthiha.github.io/singcomfy/privacy.html`
+- [ ] Privacy policy URL: `https://singcomfy.winthiha.com/privacy.html`
 - [ ] Data safety form: no data collected, no data shared (all settings, key memories, and bookmarks stay in private on-device storage with cloud backup disabled)
 - [ ] Content rating questionnaire
 - [ ] Foreground service declaration: declare `mediaPlayback` (`PlaybackService`) for local background music playback in **Library**

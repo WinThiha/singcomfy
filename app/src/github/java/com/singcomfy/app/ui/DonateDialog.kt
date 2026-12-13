@@ -66,8 +66,8 @@ import org.json.JSONObject
 import java.io.File
 import java.security.MessageDigest
 
-private const val DONATE_BASE_URL = "https://winthiha.github.io/singcomfy/donate/"
-private const val DONATE_WEB_URL = "https://winthiha.github.io/singcomfy/#donate"
+private const val DONATE_BASE_URL = "https://singcomfy.winthiha.com/donate/"
+private const val DONATE_WEB_URL = "https://singcomfy.winthiha.com/#donate"
 
 private data class DonateMethod(
     val id: String,

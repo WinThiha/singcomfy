@@ -26,7 +26,7 @@ The following are trademarks and/or copyrighted brand assets owned by **Win Thih
 You may use the **SingComfy** name and unmodified official icon without asking when:
 
 - **Referring truthfully to SingComfy** in articles, reviews, videos, tutorials, or compatibility statements (e.g., *"Compatible with SingComfy"* or *"Based on SingComfy"*).
-- **Linking** to the official repository (`https://github.com/WinThiha/singcomfy`) or website (`https://winthiha.github.io/singcomfy/`).
+- **Linking** to the official repository (`https://github.com/WinThiha/singcomfy`) or website (`https://singcomfy.winthiha.com/`).
 - **Redistributing unmodified official releases** or packaging verbatim upstream source code for a standard software repository/distribution (such as a Linux distro package or F-Droid), provided you do not add ads, telemetry, monetization, or functional modifications that change user-facing behavior.
 
 ---

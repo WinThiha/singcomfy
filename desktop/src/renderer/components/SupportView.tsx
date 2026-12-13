@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { Icon } from './Icons'
 
-const DONATE_BASE_URL = 'https://winthiha.github.io/singcomfy/donate/'
+const DONATE_BASE_URL = 'https://singcomfy.winthiha.com/donate/'
 const CACHE_KEY = 'singcomfy_donate_cache_v1'
 
 interface DonateMethod {

@@ -17,7 +17,7 @@ How to keep SingComfy running on your own: building, releasing, the website, Goo
 | What | Where |
 |---|---|
 | Code | This repo: `github.com/WinThiha/singcomfy` (local copy: `C:\Users\winst\projects\karaokeApp`) |
-| Website | The `docs/` folder. GitHub Pages publishes it at https://winthiha.github.io/singcomfy/ |
+| Website | The `docs/` folder. GitHub Pages publishes it at https://singcomfy.winthiha.com/ |
 | Downloads | GitHub Releases. The site's download button always gets the newest `SingComfy.apk` |
 | Signing key | `C:\Users\winst\.singfx\` (outside the repo, never on GitHub) |
 | App ID | `com.singcomfy.app` (old SingFX 1.0.0 was `com.singfx.app`) |

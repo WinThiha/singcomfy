@@ -6,7 +6,7 @@
 
 Too high? Too low? SingComfy is a free, open-source **karaoke player & key changer** for **Android, Windows, and Linux**. Sing from YouTube, music websites, or your own local library—shift pitch (`±12` semitones) and tempo independently, reduce lead vocals, loop sections (A–B), record 9:16 karaoke covers, save per-song keys in your Songbook, and tune with a 10-band EQ.
 
-**[⬇ Download for Android (APK)](https://github.com/WinThiha/singcomfy/releases/latest/download/SingComfy.apk)** · **[⬇ Download for Windows & Linux](https://winthiha.github.io/singcomfy/#desktop)** · [Website](https://winthiha.github.io/singcomfy/) · [Privacy policy](https://winthiha.github.io/singcomfy/privacy.html)
+**[⬇ Download for Android (APK)](https://github.com/WinThiha/singcomfy/releases/latest/download/SingComfy.apk)** · **[⬇ Download for Windows & Linux](https://singcomfy.winthiha.com/#desktop)** · [Website](https://singcomfy.winthiha.com/) · [Privacy policy](https://singcomfy.winthiha.com/privacy.html)
 
 <p>
   <img src="docs/screenshots/android-sing.png" width="210" alt="Android Sing Browser">

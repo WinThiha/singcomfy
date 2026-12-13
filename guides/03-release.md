@@ -51,7 +51,7 @@ Upload `app\build\outputs\bundle\playRelease\app-play-release.aab` in Play Conso
 
 ### Website & Donation QRs (`docs/`)
 
-Pushing any change in `docs/` (including `docs/donate/config.json` or QR images) to `main` automatically deploys to `https://winthiha.github.io/singcomfy/` via `.github/workflows/deploy-pages.yml`. Both Desktop and Android (`github`) pick up updated donation QRs without needing a new app release.
+Pushing any change in `docs/` (including `docs/donate/config.json` or QR images) to `main` automatically deploys to `https://singcomfy.winthiha.com/` via `.github/workflows/deploy-pages.yml`. Both Desktop and Android (`github`) pick up updated donation QRs without needing a new app release.
 
 ---
 
@@ -59,7 +59,7 @@ Pushing any change in `docs/` (including `docs/donate/config.json` or QR images)
 
 - Check workflow runs: `gh run list --limit 5`
 - Open https://github.com/WinThiha/singcomfy/releases/latest/download/SingComfy.apk — it should download the new Android version.
-- Open https://winthiha.github.io/singcomfy/ — verify the Desktop version badge and download links match the new release.
+- Open https://singcomfy.winthiha.com/ — verify the Desktop version badge and download links match the new release.
 - In Android SingComfy: **⋮ → About SingComfy → Check for updates** on an older install should offer the new version.
 
 ---

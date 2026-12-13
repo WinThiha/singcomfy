@@ -79,6 +79,6 @@ Confirm the exact tag name(s) with the user if not already approved, then push:
 2. Verify live releases and website links:
    ```powershell
    gh release list --limit 5
-   (Invoke-WebRequest -Uri "https://winthiha.github.io/singcomfy/?t=$(Get-Date -UFormat %s)" -Headers @{"Cache-Control"="no-cache"} -UseBasicParsing).Content -split "`n" | Where-Object { $_ -match "desktop-v|softwareVersion|SingComfy-Setup" } | Select-Object -First 8
+   (Invoke-WebRequest -Uri "https://singcomfy.winthiha.com/?t=$(Get-Date -UFormat %s)" -Headers @{"Cache-Control"="no-cache"} -UseBasicParsing).Content -split "`n" | Where-Object { $_ -match "desktop-v|softwareVersion|SingComfy-Setup" } | Select-Object -First 8
    ```
 3. Report the release URLs, workflow run IDs, and verified live website versions to the user.

@@ -1211,7 +1211,7 @@ fun WebScreen(
                     Spacer(Modifier.height(10.dp))
                     Row {
                         TextButton(onClick = {
-                            FlavorFeature.openExternalUrl(ctx, "https://winthiha.github.io/singcomfy/privacy.html")
+                            FlavorFeature.openExternalUrl(ctx, "https://singcomfy.winthiha.com/privacy.html")
                         }) { Text("Privacy policy") }
                         TextButton(onClick = {
                             FlavorFeature.openExternalUrl(ctx, "https://github.com/${BuildConfig.GITHUB_REPO}")
