@@ -5,21 +5,21 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark">
 <meta name="referrer" content="strict-origin-when-cross-origin">
-<title>SingComfy: Free Karaoke Player &amp; Key Changer (Android, PC)</title>
-<meta name="description" content="Free, open-source karaoke player &amp; key changer for Android, Windows &amp; Linux. Built-in karaoke browser, local media player, real-time pitch &amp; tempo, vocal remover, 10-band EQ, and 9:16 Recorder Mode.">
+<title>SingComfy (Beta): Free Karaoke Player &amp; Key Changer (Android, PC)</title>
+<meta name="description" content="Free, open-source beta karaoke player &amp; key changer for Android, Windows &amp; Linux. Built-in karaoke browser, local media player, real-time pitch &amp; tempo, vocal remover, 10-band EQ, and 9:16 Recorder Mode.">
 <link rel="canonical" href="https://singcomfy.winthiha.com/">
 <meta name="robots" content="index, follow">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="SingComfy">
-<meta property="og:title" content="SingComfy: Free Karaoke Player &amp; Key Changer (Android, PC)">
-<meta property="og:description" content="Free, open-source karaoke player &amp; key changer for Android, Windows &amp; Linux. Real-time pitch &amp; tempo, vocal remover, 10-band EQ, and 9:16 Recorder Mode.">
+<meta property="og:title" content="SingComfy (Beta): Free Karaoke Player &amp; Key Changer (Android, PC)">
+<meta property="og:description" content="Free, open-source beta karaoke player &amp; key changer for Android, Windows &amp; Linux. Real-time pitch &amp; tempo, vocal remover, 10-band EQ, and 9:16 Recorder Mode.">
 <meta property="og:url" content="https://singcomfy.winthiha.com/">
 <meta property="og:image" content="https://singcomfy.winthiha.com/og.png?v=2">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="SingComfy: Free Karaoke Player &amp; Key Changer (Android, PC)">
-<meta name="twitter:description" content="Free, open-source karaoke player &amp; key changer for Android, Windows &amp; Linux. Real-time pitch &amp; tempo, vocal remover, 10-band EQ, and 9:16 Recorder Mode.">
+<meta name="twitter:title" content="SingComfy (Beta): Free Karaoke Player &amp; Key Changer (Android, PC)">
+<meta name="twitter:description" content="Free, open-source beta karaoke player &amp; key changer for Android, Windows &amp; Linux. Real-time pitch &amp; tempo, vocal remover, 10-band EQ, and 9:16 Recorder Mode.">
 <meta name="twitter:image" content="https://singcomfy.winthiha.com/og.png?v=2">
 <script type="application/ld+json">
 {
@@ -36,7 +36,7 @@
  "@type": "SoftwareApplication",
  "name": "SingComfy",
  "alternateName": "SingComfy Karaoke Player & Key Changer",
- "description": "Free, open-source karaoke player & key changer for Android, Windows & Linux. Built-in karaoke browser, local media player, real-time pitch & tempo, vocal remover, 10-band EQ, and 9:16 Recorder Mode.",
+ "description": "Free, open-source beta karaoke player & key changer for Android, Windows & Linux. Built-in karaoke browser, local media player, real-time pitch & tempo, vocal remover, 10-band EQ, and 9:16 Recorder Mode.",
  "operatingSystem": "Android 10+, Windows 10/11, Linux",
  "applicationCategory": "MultimediaApplication",
  "applicationSubCategory": "Karaoke",
@@ -107,6 +107,14 @@
    "acceptedAnswer": {
     "@type": "Answer",
     "text": "Windows builds are open-source and unsigned, so if SmartScreen warns you, choose \"More info → Run anyway\". On Ubuntu 24.04+, pick the .deb package for out-of-the-box Chromium sandbox support. Both Android and Desktop can check GitHub Releases for updates automatically."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Why is SingComfy labeled Beta?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "SingComfy is still actively evolving, so features, layouts, and audio behavior may change between updates as Android and Desktop are refined. Both apps include built-in update checks, and you can report bugs or share feedback anytime on GitHub Issues."
    }
   },
   {
@@ -231,7 +239,19 @@
     border-radius: 10px;
     box-shadow: 0 0 18px rgba(255, 61, 139, 0.45);
   }
-  .brand span { color: var(--pink); }
+  .brand-name span { color: var(--pink); }
+  .brand .brand-beta {
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(255, 210, 63, 0.14);
+    border: 1px solid rgba(255, 210, 63, 0.42);
+    color: var(--gold);
+    font-size: 0.66rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    line-height: 1.2;
+  }
   .nav-links {
     display: flex;
     align-items: center;
@@ -561,6 +581,50 @@
   @keyframes dotBlink {
     0%, 100% { opacity: 1; transform: scale(1); }
     50% { opacity: 0.45; transform: scale(0.8); }
+  }
+
+  .beta-notice {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 10px;
+    max-width: 100%;
+    margin-bottom: 16px;
+    padding: 6px 14px 6px 8px;
+    border-radius: 999px;
+    background: rgba(255, 210, 63, 0.08);
+    border: 1px solid rgba(255, 210, 63, 0.28);
+    font-size: 0.84rem;
+    line-height: 1.35;
+    color: var(--muted);
+  }
+  .beta-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: rgba(255, 210, 63, 0.16);
+    border: 1px solid rgba(255, 210, 63, 0.45);
+    color: var(--gold);
+    font-family: var(--font-display);
+    font-size: 0.72rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .beta-pill i {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--gold);
+    box-shadow: 0 0 8px rgba(255, 210, 63, 0.8);
+    animation: dotBlink 2.2s ease-in-out infinite;
+  }
+  .beta-notice a {
+    color: var(--gold);
+    font-weight: 600;
+    white-space: nowrap;
   }
 
   .hero-title {
@@ -1943,6 +2007,13 @@
       align-items: center;
       text-align: center;
     }
+    .beta-notice {
+      justify-content: center;
+      border-radius: 16px;
+      padding: 8px 12px;
+      margin-bottom: 12px;
+      font-size: 0.8rem;
+    }
     .hero-title { margin-bottom: 10px; }
     .hero-splash {
       font-size: 1.02rem;
@@ -2060,7 +2131,8 @@
         <source type="image/webp" srcset="icon-68.webp">
         <img src="icon-48.png" width="34" height="34" decoding="async" alt="SingComfy icon">
       </picture>
-      Sing<span>Comfy</span>
+      <span class="brand-name">Sing<span>Comfy</span></span>
+      <span class="brand-beta">Beta</span>
     </a>
     <div class="nav-links">
       <a class="nav-pill" href="#android">Android</a>
@@ -2102,6 +2174,11 @@
   <header id="top" class="flow-band hero anim-scope in-view">
     <div class="wrap hero-grid">
       <div class="hero-copy">
+        <div class="beta-notice">
+          <span class="beta-pill"><i aria-hidden="true"></i>Beta</span>
+          <span>Actively evolving — features &amp; UI may change.</span>
+          <a href="https://github.com/WinThiha/singcomfy/issues">Feedback →</a>
+        </div>
         <h1 class="hero-title">
           Every song.
           <span class="neon-grad">In your key.</span>
@@ -2150,7 +2227,7 @@
         </div>
 
         <div class="hero-foot">
-          <span>GPL-3.0 · Free &amp; open source · No ads · No app tracking</span>
+          <span>Beta · GPL-3.0 · Free &amp; open source · No ads · No app tracking</span>
           <a href="#features">Explore features ↓</a>
         </div>
       </div>
@@ -2292,7 +2369,7 @@
             </a>
             <a class="btn btn-glass" href="https://github.com/WinThiha/singcomfy/releases">All Releases</a>
           </div>
-          <p class="apk-note">Direct APK from GitHub Releases · Android 10+ · Built-in auto-update check. <a href="#faq">Install or Play Protect prompt? See FAQ ↓</a></p>
+          <p class="apk-note">Beta APK from GitHub Releases · Android 10+ · Built-in auto-update check. <a href="#faq">Install or Play Protect prompt? See FAQ ↓</a></p>
         </div>
       </div>
     </div>
@@ -2490,6 +2567,11 @@
         <details class="faq-item">
           <summary>Windows SmartScreen or Ubuntu 24.04+ install issues—what should I pick?</summary>
           <p>Desktop builds are open-source and unsigned, so if Windows SmartScreen warns you, choose <strong>More info → Run anyway</strong>. On Ubuntu 24.04+, install the <code>.deb</code> package for out-of-the-box Chromium sandbox support. Both Android and Desktop check GitHub Releases for future updates automatically.</p>
+        </details>
+
+        <details class="faq-item">
+          <summary>Why is SingComfy labeled Beta?</summary>
+          <p>SingComfy is still actively evolving—features, layouts, and audio behavior may change between updates as Android and Desktop are refined. Both apps include built-in update checks, and you can report bugs or share feedback anytime on <a href="https://github.com/WinThiha/singcomfy/issues">GitHub Issues</a>.</p>
         </details>
 
         <details class="faq-item">
