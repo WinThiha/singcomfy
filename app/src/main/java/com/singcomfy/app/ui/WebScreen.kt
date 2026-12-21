@@ -121,6 +121,7 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.singcomfy.app.BuildConfig
 import com.singcomfy.app.FlavorFeature
+import com.singcomfy.app.dsp.FxOwner
 import com.singcomfy.app.dsp.FxParams
 import com.singcomfy.app.dsp.FxState
 import com.singcomfy.app.dsp.SongMemoryStore
@@ -158,7 +159,7 @@ object WebHolder {
     private var pending: String? = null
     private var observingFx = false
     private var activeVideoKey: String? = null
-    private var suppressNextMemorySave = false
+    private var lastSavedSeq = 0L
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val clearHintRunnable = Runnable { restoredHint.value = null }
@@ -223,10 +224,10 @@ object WebHolder {
         if (!observingFx) {
             observingFx = true
             scope.launch {
-                combine(FxState.params, FxState.liveRunning) { fx, live -> fx to live }.collect { (fx, live) ->
-                    if (suppressNextMemorySave) {
-                        suppressNextMemorySave = false
-                    } else {
+                combine(FxState.changes, FxState.liveRunning) { change, live -> change to live }.collect { (change, live) ->
+                    val fx = change.params
+                    if (!change.isRestore && change.seq != lastSavedSeq && change.owner == FxOwner.WEB) {
+                        lastSavedSeq = change.seq
                         activeVideoKey?.let { key ->
                             SongMemoryStore.saveMemory(appCtx, key, fx)
                         }
@@ -234,6 +235,13 @@ object WebHolder {
                     pushFxToWeb(fx, live)
                 }
             }
+        }
+    }
+
+    fun activateWebOwner() {
+        val prev = FxState.setActiveOwner(FxOwner.WEB)
+        if (prev != FxOwner.WEB) {
+            activeVideoKey?.let { applySavedMemory(it) }
         }
     }
 
@@ -262,33 +270,38 @@ object WebHolder {
 
     private fun isHttpsUrl(u: String): Boolean = u.toHttpUrlOrNull()?.isHttps == true
 
-    private fun handleUrlChanged(newUrl: String) {
+    private fun handleUrlChanged(newUrl: String, forceRestore: Boolean = false) {
         if (!isHttpsUrl(newUrl)) return
         val newKey = SongMemoryStore.extractVideoKey(newUrl)
-        if (newKey == activeVideoKey) return
+        val changed = newKey != activeVideoKey
+        if (!changed && !forceRestore) return
         activeVideoKey = newKey
         currentVideoKey.value = newKey
-        loopASec.value = null
-        loopBSec.value = null
-        pushLoopToWeb(null, null)
+        if (changed) {
+            loopASec.value = null
+            loopBSec.value = null
+            pushLoopToWeb(null, null)
+            mainHandler.removeCallbacks(clearHintRunnable)
+            restoredHint.value = null
+        }
+        if (newKey != null) applySavedMemory(newKey)
+    }
 
+    private fun applySavedMemory(key: String) {
+        if (FxState.activeOwner != FxOwner.WEB) return
         val ctx = appContext ?: return
-        val mem = newKey?.let { SongMemoryStore.getMemory(ctx, it) }
-        mainHandler.removeCallbacks(clearHintRunnable)
-        if (mem != null) {
-            val cur = FxState.current
-            if (abs(cur.pitchSemitones - mem.pitchSemitones) > 0.01f ||
-                abs(cur.tempo - mem.tempo) > 0.01f ||
-                abs(cur.vocalRemoval - mem.vocalRemoval) > 0.01f
-            ) {
-                suppressNextMemorySave = true
-                FxState.update {
-                    it.copy(
-                        pitchSemitones = mem.pitchSemitones,
-                        tempo = mem.tempo,
-                        vocalRemoval = mem.vocalRemoval,
-                    )
-                }
+        val mem = SongMemoryStore.getMemory(ctx, key) ?: return
+        val cur = FxState.current
+        if (abs(cur.pitchSemitones - mem.pitchSemitones) > 0.01f ||
+            abs(cur.tempo - mem.tempo) > 0.01f ||
+            abs(cur.vocalRemoval - mem.vocalRemoval) > 0.01f
+        ) {
+            FxState.restore {
+                it.copy(
+                    pitchSemitones = mem.pitchSemitones,
+                    tempo = mem.tempo,
+                    vocalRemoval = mem.vocalRemoval,
+                )
             }
             val desc = buildList {
                 if (abs(mem.pitchSemitones) >= 0.01f) add("key ${formatSemis(mem.pitchSemitones)}")
@@ -296,11 +309,10 @@ object WebHolder {
                 if (abs(mem.tempo - 1f) >= 0.02f) add("speed ${(mem.tempo * 100).roundToInt()}%")
             }.joinToString(" · ")
             if (desc.isNotEmpty()) {
+                mainHandler.removeCallbacks(clearHintRunnable)
                 restoredHint.value = "Restored $desc"
                 mainHandler.postDelayed(clearHintRunnable, 4000)
             }
-        } else {
-            restoredHint.value = null
         }
     }
 
@@ -459,7 +471,10 @@ object WebHolder {
                             }
                             "state" -> {
                             mainHandler.post {
-                                WebHolder.mediaPlaying.value = obj.optBoolean("playing", false)
+                                val wasPlaying = WebHolder.mediaPlaying.value
+                                val nowPlaying = obj.optBoolean("playing", false)
+                                WebHolder.mediaPlaying.value = nowPlaying
+                                if (!wasPlaying && nowPlaying) activateWebOwner()
                                 WebHolder.hasMedia.value = obj.optBoolean("hasMedia", false)
                                 WebHolder.currentTimeSec.value = obj.optDouble("currentTime", 0.0).coerceAtLeast(0.0)
                                 WebHolder.durationSec.value = obj.optDouble("duration", 0.0).coerceAtLeast(0.0)
@@ -619,10 +634,11 @@ object WebHolder {
             return
         }
         crashed.value = false
+        val switchedOwner = FxState.setActiveOwner(FxOwner.WEB) != FxOwner.WEB
         val w = web
         if (w == null) pending = u else w.loadUrl(u)
         url.value = u
-        handleUrlChanged(u)
+        handleUrlChanged(u, forceRestore = switchedOwner)
     }
 
     fun reloadAfterCrash(context: Context) {
@@ -862,16 +878,13 @@ fun WebScreen(
                         )
                     }
 
-                    IconButton(
+                    Spacer(Modifier.width(6.dp))
+                    RecordPillButton(
                         onClick = onOpenRecorder,
-                        modifier = Modifier.size(40.dp),
-                    ) {
-                        Icon(
-                            Icons.Default.FiberManualRecord,
-                            contentDescription = "Record video",
-                            tint = Pink,
-                        )
-                    }
+                        label = "Rec",
+                        compact = true,
+                    )
+                    Spacer(Modifier.width(2.dp))
 
                     IconButton(
                         onClick = {
@@ -922,7 +935,7 @@ fun WebScreen(
                             )
                             if (hasLiveFx) {
                                 DropdownMenuItem(
-                                    text = { Text("Live FX (other apps)") },
+                                    text = { Text(if (liveOn) "Live FX (other apps) · ON" else "Live FX (other apps)") },
                                     onClick = {
                                         showMenu = false
                                         onGoLive()

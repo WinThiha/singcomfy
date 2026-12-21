@@ -59,9 +59,11 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Timer
@@ -123,6 +125,7 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import com.singcomfy.app.R
 import com.singcomfy.app.dsp.FxState
@@ -133,6 +136,7 @@ import com.singcomfy.app.ui.Pink
 import com.singcomfy.app.ui.Surface1
 import com.singcomfy.app.ui.Surface2
 import com.singcomfy.app.ui.WebHolder
+import com.singcomfy.app.ui.rememberMediaThumbnail
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -215,8 +219,15 @@ fun RecorderOverlay(
     var elapsedMs by remember { mutableLongStateOf(0L) }
     var micLevel by remember { mutableFloatStateOf(0f) }
     var mediaPlaying by remember { mutableStateOf(false) }
+    var libraryHasVideo by remember { mutableStateOf(false) }
+    var libraryPosMs by remember { mutableLongStateOf(0L) }
+    var libraryDurMs by remember { mutableLongStateOf(0L) }
+    var libraryScrubMs by remember { mutableStateOf<Long?>(null) }
     var recordedTake by remember { mutableStateOf<RecordedTake?>(null) }
     var frameTick by remember { mutableIntStateOf(0) }
+
+    val currentLibraryUri by PlayerHolder.currentMediaUri.collectAsState()
+    val libraryArtBmp = if (source == RecorderSource.LIBRARY) rememberMediaThumbnail(currentLibraryUri, 512) else null
 
     val cameraPreviewRef = remember { AtomicReference<PreviewView?>(null) }
     val latestRawCameraBmp = remember { AtomicReference<Bitmap?>(null) }
@@ -392,17 +403,25 @@ fun RecorderOverlay(
                 micLevel = engine.micLevel
             }
             mediaPlaying = if (source == RecorderSource.LIBRARY) {
-                PlayerHolder.get(ctx).isPlaying
+                val p = PlayerHolder.get(ctx)
+                libraryHasVideo = p.currentTracks.containsType(C.TRACK_TYPE_VIDEO) || p.videoSize.width > 0
+                libraryPosMs = p.currentPosition.coerceAtLeast(0L)
+                libraryDurMs = p.duration.coerceAtLeast(0L)
+                p.isPlaying
             } else {
                 WebHolder.mediaPlaying.value
             }
-            if (!effectiveCameraOn) {
+            if (!effectiveCameraOn || (source == RecorderSource.LIBRARY && !libraryHasVideo)) {
                 frameTick++
             }
             if (isRecording && effectiveCameraOn) {
                 if (!cameraFx.active) (latestRawCameraBmp.get() ?: cameraPreviewRef.get()?.bitmap)?.let { latestCameraBmp.set(it) }
                 if (source == RecorderSource.LIBRARY) {
-                    libraryTextureRef.get()?.bitmap?.let { latestKaraokeBmp.set(it) }
+                    if (libraryHasVideo) {
+                        libraryTextureRef.get()?.bitmap?.let { latestKaraokeBmp.set(it) }
+                    } else {
+                        latestKaraokeBmp.set(null)
+                    }
                 } else if (activity != null) {
                     val wv = WebHolder.currentWebView()
                     if (wv != null && wv.width > 16 && wv.height > 16) {
@@ -470,6 +489,8 @@ fun RecorderOverlay(
 
     fun beginCapture() {
         val rawTitle = songTitle.trim()
+        val audioOnlyLibrary = source == RecorderSource.LIBRARY && !libraryHasVideo
+        if (audioOnlyLibrary) latestKaraokeBmp.set(null)
         engine.startRecording(
             cameraEnabled = effectiveCameraOn,
             listeningMode = listeningMode,
@@ -477,14 +498,17 @@ fun RecorderOverlay(
             showWatermark = showWatermark,
             style = vocalStyle,
             checkedGain = checkedGain,
+            preferCameraLayout = audioOnlyLibrary,
         ) {
             VideoRecorderEngine.FrameSnapshot(
                 showWatermark = showWatermark,
                 cameraBitmap = if (effectiveCameraOn) latestCameraBmp.get() else null,
                 // CameraX PreviewView already mirrors the front camera.
                 mirrorCamera = false,
-                karaokeBitmap = if (effectiveCameraOn) latestKaraokeBmp.get() else null,
+                karaokeBitmap = if (effectiveCameraOn && !audioOnlyLibrary) latestKaraokeBmp.get() else null,
                 brandIcon = brandIcon,
+                artworkBitmap = if (audioOnlyLibrary) libraryArtBmp else null,
+                songTitle = rawTitle,
             )
         }
         isRecording = true
@@ -581,6 +605,74 @@ fun RecorderOverlay(
                         },
                         modifier = Modifier.fillMaxSize(),
                     )
+                    if (!libraryHasVideo) {
+                        // Styled Audio-Only Stage instead of a dead black TextureView box
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(Color(0xFF1A1128), Color(0xFF0E0B16)),
+                                    ),
+                                ),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            val art = libraryArtBmp
+                            if (art != null && !art.isRecycled) {
+                                androidx.compose.foundation.Image(
+                                    bitmap = art.asImageBitmap(),
+                                    contentDescription = null,
+                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                    alpha = 0.22f,
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center,
+                                modifier = Modifier.padding(horizontal = 24.dp),
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(104.dp)
+                                        .clip(RoundedCornerShape(20.dp))
+                                        .background(Brush.linearGradient(listOf(Pink.copy(alpha = 0.7f), Color(0xFF8B5CF6))))
+                                        .border(1.5.dp, Pink.copy(alpha = 0.55f), RoundedCornerShape(20.dp)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (art != null && !art.isRecycled) {
+                                        androidx.compose.foundation.Image(
+                                            bitmap = art.asImageBitmap(),
+                                            contentDescription = null,
+                                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    } else {
+                                        Icon(
+                                            Icons.Default.MusicNote,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(44.dp),
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(10.dp))
+                                Text(
+                                    songTitle.ifBlank { "Local Track" },
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 15.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    if (isRecording) "Recording audio track" else "Audio track · Selfie & Audio ready",
+                                    color = Color.White.copy(alpha = 0.65f),
+                                    fontSize = 11.sp,
+                                )
+                            }
+                        }
+                    }
                 }
 
                 // 1-tap Fit / Fill Zoom pill at top-right of video pane (mirrors top-left X button)
@@ -812,7 +904,7 @@ fun RecorderOverlay(
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = 10.dp, bottom = 92.dp),
+                    .padding(end = 10.dp, bottom = if (source == RecorderSource.LIBRARY) 136.dp else 92.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -894,6 +986,50 @@ fun RecorderOverlay(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                if (source == RecorderSource.LIBRARY && !isRecording && countdown == null && libraryDurMs > 0L) {
+                    val displayPos = (libraryScrubMs ?: libraryPosMs).coerceIn(0L, libraryDurMs)
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Surface(
+                            shape = CircleShape,
+                            color = Color(0x33FFFFFF),
+                            modifier = Modifier
+                                .size(32.dp)
+                                .border(1.dp, Color.White.copy(alpha = 0.22f), CircleShape)
+                                .clickable {
+                                    PlayerHolder.get(ctx).seekTo(0L)
+                                    libraryPosMs = 0L
+                                },
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(Icons.Default.Replay, "Restart track", tint = Color.White, modifier = Modifier.size(17.dp))
+                            }
+                        }
+                        Text(formatElapsed(displayPos), color = Color.White.copy(alpha = 0.85f), fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                        Slider(
+                            value = displayPos.toFloat(),
+                            onValueChange = { libraryScrubMs = it.toLong() },
+                            onValueChangeFinished = {
+                                libraryScrubMs?.let { pos ->
+                                    PlayerHolder.get(ctx).seekTo(pos)
+                                    libraryPosMs = pos
+                                }
+                                libraryScrubMs = null
+                            },
+                            valueRange = 0f..libraryDurMs.toFloat(),
+                            colors = SliderDefaults.colors(
+                                thumbColor = Pink,
+                                activeTrackColor = Pink,
+                                inactiveTrackColor = Color.White.copy(alpha = 0.25f),
+                            ),
+                            modifier = Modifier.weight(1f).height(26.dp),
+                        )
+                        Text(formatElapsed(libraryDurMs), color = Color.White.copy(alpha = 0.65f), fontSize = 11.sp)
+                    }
+                }
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                     // Left: song play/pause button
                     Surface(

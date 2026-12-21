@@ -32,8 +32,10 @@ object FlavorFeature {
         }
     }
 
+    fun stopLiveFxIfRunning(context: Context): Boolean = false
+
     @Composable
-    fun LiveTabContent() {}
+    fun LiveTabContent(onClose: () -> Unit = {}) {}
 
     @Composable
     fun UpdateDialogHost(activity: Activity) {}

@@ -30,8 +30,13 @@ import androidx.media3.exoplayer.audio.DefaultAudioSink
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import com.singcomfy.app.dsp.FxOwner
 import com.singcomfy.app.dsp.FxState
+import com.singcomfy.app.dsp.SongMemoryStore
 import com.singcomfy.app.net.Http
+import com.singcomfy.app.ui.formatSemis
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -59,6 +64,10 @@ object PlayerHolder {
     val busy = MutableStateFlow<String?>(null)
     val openPlayerEvent = MutableStateFlow(0L)
     val errorEvent = MutableStateFlow<Pair<Long, String>?>(null)
+    val currentMediaId = MutableStateFlow<String?>(null)
+    val currentMediaUri = MutableStateFlow<Uri?>(null)
+    val restoredHint = MutableStateFlow<String?>(null)
+    val playerUiVisible = MutableStateFlow(false)
     @Volatile var activePendingLaunch: PendingLaunch? = null
         private set
 
@@ -67,8 +76,11 @@ object PlayerHolder {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val isPlayingFlow = MutableStateFlow(false)
     private var loadJob: Job? = null
+    private var hintJob: Job? = null
     private var launchSeq = 0L
     private var errorSeq = 0L
+    private var activeLocalKey: String? = null
+    private var lastSavedSeq = 0L
 
     @Volatile
     var recorderAudioTap: ((Int, Int, ShortArray, Int, Int, Long) -> Unit)? = null
@@ -129,10 +141,18 @@ object PlayerHolder {
             .build()
         player = p
         isPlayingFlow.value = p.isPlaying
+        SongMemoryStore.init(appContext)
 
         scope.launch {
-            combine(FxState.params, FxState.liveRunning) { fx, live -> fx to live }.collect { (fx, live) ->
+            combine(FxState.changes, FxState.liveRunning) { change, live -> change to live }.collect { (change, live) ->
+                val fx = change.params
                 p.playbackParameters = PlaybackParameters(fx.tempo, if (live) 1f else fx.pitchRatio)
+                if (!change.isRestore && change.seq != lastSavedSeq && change.owner == FxOwner.LOCAL) {
+                    lastSavedSeq = change.seq
+                    activeLocalKey?.let { key ->
+                        SongMemoryStore.saveMemory(appContext, key, fx)
+                    }
+                }
             }
         }
         // On-demand A-B loop watcher: runs only while playing with a valid A < B range.
@@ -149,13 +169,73 @@ object PlayerHolder {
         p.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 isPlayingFlow.value = isPlaying
+                if (isPlaying) activateLocalOwner()
             }
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 loopA.value = null; loopB.value = null
+                handleMediaItemChanged(mediaItem)
             }
         })
         return p
+    }
+
+    fun activateLocalOwner() {
+        val prev = FxState.setActiveOwner(FxOwner.LOCAL)
+        if (prev != FxOwner.LOCAL) {
+            activeLocalKey?.let { applySavedMemory(it) }
+        }
+    }
+
+    fun dismissRestoredHint() {
+        hintJob?.cancel()
+        hintJob = null
+        restoredHint.value = null
+    }
+
+    private fun handleMediaItemChanged(mediaItem: MediaItem?, forceRestore: Boolean = false) {
+        val id = mediaItem?.mediaId?.takeIf { it.isNotBlank() }
+        val uri = mediaItem?.localConfiguration?.uri
+        currentMediaId.value = id
+        currentMediaUri.value = uri
+        val newKey = id?.let { SongMemoryStore.localKey(it) }
+        val changed = newKey != activeLocalKey
+        if (!changed && !forceRestore) return
+        activeLocalKey = newKey
+        if (changed) dismissRestoredHint()
+        if (newKey == null) return
+        applySavedMemory(newKey)
+    }
+
+    private fun applySavedMemory(key: String) {
+        if (FxState.activeOwner != FxOwner.LOCAL || !::appContext.isInitialized) return
+        val mem = SongMemoryStore.getMemory(appContext, key) ?: return
+        val cur = FxState.current
+        if (abs(cur.pitchSemitones - mem.pitchSemitones) > 0.01f ||
+            abs(cur.tempo - mem.tempo) > 0.01f ||
+            abs(cur.vocalRemoval - mem.vocalRemoval) > 0.01f
+        ) {
+            FxState.restore {
+                it.copy(
+                    pitchSemitones = mem.pitchSemitones,
+                    tempo = mem.tempo,
+                    vocalRemoval = mem.vocalRemoval,
+                )
+            }
+            val desc = buildList {
+                if (abs(mem.pitchSemitones) >= 0.01f) add("key ${formatSemis(mem.pitchSemitones)}")
+                if (mem.vocalRemoval >= 0.05f) add("vocal ${(mem.vocalRemoval * 100).roundToInt()}%")
+                if (abs(mem.tempo - 1f) >= 0.02f) add("speed ${(mem.tempo * 100).roundToInt()}%")
+            }.joinToString(" · ")
+            if (desc.isNotEmpty()) {
+                dismissRestoredHint()
+                restoredHint.value = "Restored $desc"
+                hintJob = scope.launch {
+                    delay(4000)
+                    restoredHint.value = null
+                }
+            }
+        }
     }
 
     private fun httpFactory() = OkHttpDataSource.Factory(Http.client).setUserAgent(Http.USER_AGENT)
@@ -187,7 +267,9 @@ object PlayerHolder {
         val mediaItems = items.map {
             MediaItem.Builder().setUri(it.uri).setMediaId(it.uri.toString()).setMediaMetadata(meta(it.title, it.artist)).build()
         }
+        val switchedOwner = FxState.setActiveOwner(FxOwner.LOCAL) != FxOwner.LOCAL
         p.setMediaItems(mediaItems, start, 0)
+        handleMediaItemChanged(mediaItems.getOrNull(start), forceRestore = switchedOwner)
         p.prepare()
         p.play()
     }
@@ -201,7 +283,9 @@ object PlayerHolder {
         val p = get(context)
         val item = MediaItem.Builder().setUri(url).setMediaId(url)
             .setMediaMetadata(meta(title ?: Uri.parse(url).lastPathSegment ?: url, null)).build()
+        val switchedOwner = FxState.setActiveOwner(FxOwner.LOCAL) != FxOwner.LOCAL
         p.setMediaItem(item)
+        handleMediaItemChanged(item, forceRestore = switchedOwner)
         p.prepare()
         p.play()
     }

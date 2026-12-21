@@ -174,6 +174,8 @@ class VideoRecorderEngine(private val context: Context) {
         val mirrorCamera: Boolean,
         val karaokeBitmap: Bitmap?,
         val brandIcon: Bitmap?,
+        val artworkBitmap: Bitmap? = null,
+        val songTitle: String = "",
     )
 
     private class SurfaceEncoderSession(val file: File, width: Int, height: Int, bitrate: Int) {
@@ -287,6 +289,7 @@ class VideoRecorderEngine(private val context: Context) {
     @Volatile private var activeListeningMode = ListeningMode.HEADPHONES
     @Volatile private var activeSongTitle = ""
     @Volatile private var activeShowWatermark = true
+    @Volatile private var activePreferCameraLayout = false
     @Volatile private var activeStyle = VocalStyle.Natural
     @Volatile private var activeCheckedGain: Float? = null
 
@@ -549,6 +552,7 @@ class VideoRecorderEngine(private val context: Context) {
         showWatermark: Boolean,
         style: VocalStyle = VocalStyle.Natural,
         checkedGain: Float? = null,
+        preferCameraLayout: Boolean = false,
         snapshotProvider: () -> FrameSnapshot,
     ) {
         if (recording.get()) return
@@ -564,6 +568,7 @@ class VideoRecorderEngine(private val context: Context) {
         activeListeningMode = listeningMode
         activeSongTitle = songTitle
         activeShowWatermark = showWatermark
+        activePreferCameraLayout = preferCameraLayout
         activeStyle = style
         activeCheckedGain = checkedGain
         firstVocalWritten = false
@@ -674,6 +679,7 @@ class VideoRecorderEngine(private val context: Context) {
             listeningMode = activeListeningMode,
             songTitle = activeSongTitle,
             showWatermark = activeShowWatermark,
+            preferCameraLayout = activePreferCameraLayout,
         )
     }
 
@@ -693,6 +699,8 @@ class VideoRecorderEngine(private val context: Context) {
         val splitY = h * 0.44f
         if (snap.karaokeBitmap != null && !snap.karaokeBitmap.isRecycled) {
             drawContainWithBackdrop(canvas, snap.karaokeBitmap, 0f, 0f, w, splitY)
+        } else {
+            drawAudioTopStage(canvas, snap.artworkBitmap, snap.songTitle, w, splitY)
         }
         if (snap.cameraBitmap != null && !snap.cameraBitmap.isRecycled) {
             drawCover(canvas, snap.cameraBitmap, 0f, splitY, w, h - splitY, snap.mirrorCamera, bitmapPaint)
@@ -742,6 +750,55 @@ class VideoRecorderEngine(private val context: Context) {
         val rx = dx + (dw - rw) * 0.5f
         val ry = dy + (dh - rh) * 0.5f
         canvas.drawBitmap(bmp, null, RectF(rx, ry, rx + rw, ry + rh), bitmapPaint)
+        canvas.restore()
+    }
+
+    private fun drawAudioTopStage(canvas: Canvas, artwork: Bitmap?, title: String, w: Float, h: Float) {
+        canvas.save()
+        canvas.clipRect(0f, 0f, w, h)
+        if (artwork != null && !artwork.isRecycled) {
+            blurCanvas.drawBitmap(artwork, null, Rect(0, 0, blurScratch.width, blurScratch.height), bitmapPaint)
+            canvas.drawBitmap(blurScratch, null, RectF(-12f, -12f, w + 12f, h + 12f), bitmapPaint)
+            bgPaint.color = Color.argb(175, 14, 11, 22)
+            canvas.drawRect(0f, 0f, w, h, bgPaint)
+        }
+        val artSize = min(w * 0.34f, h * 0.42f)
+        val artLeft = (w - artSize) * 0.5f
+        val artTop = h * 0.22f
+        val artRect = RectF(artLeft, artTop, artLeft + artSize, artTop + artSize)
+        if (artwork != null && !artwork.isRecycled) {
+            canvas.save()
+            val path = android.graphics.Path().apply { addRoundRect(artRect, 24f, 24f, android.graphics.Path.Direction.CW) }
+            canvas.clipPath(path)
+            drawCover(canvas, artwork, artRect.left, artRect.top, artRect.width(), artRect.height(), false, bitmapPaint)
+            canvas.restore()
+        } else {
+            bgPaint.shader = LinearGradient(
+                artRect.left, artRect.top, artRect.right, artRect.bottom,
+                intArrayOf(Color.parseColor("#FF3D8B"), Color.parseColor("#8B5CF6")),
+                null,
+                Shader.TileMode.CLAMP,
+            )
+            canvas.drawRoundRect(artRect, 28f, 28f, bgPaint)
+            bgPaint.shader = null
+        }
+        val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeWidth = 3f
+            color = Color.argb(120, 255, 61, 139)
+        }
+        canvas.drawRoundRect(artRect, 24f, 24f, borderPaint)
+
+        val cleanTitle = title.trim().ifEmpty { "SingComfy Cover" }
+        val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            isFakeBoldText = true
+            textSize = w * 0.042f
+            textAlign = Paint.Align.CENTER
+        }
+        val maxChars = 34
+        val displayTitle = if (cleanTitle.length > maxChars) cleanTitle.take(maxChars - 1) + "…" else cleanTitle
+        canvas.drawText(displayTitle, w * 0.5f, artRect.bottom + w * 0.075f, titlePaint)
         canvas.restore()
     }
 }

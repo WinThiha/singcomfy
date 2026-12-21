@@ -31,6 +31,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
@@ -40,6 +42,7 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -143,7 +146,7 @@ private fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit)
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
-fun LiveScreen() {
+fun LiveScreen(onClose: () -> Unit = {}) {
     val ctx = LocalContext.current
     val running by FxState.liveRunning.collectAsState()
     val status by LiveFx.status.collectAsState()
@@ -160,12 +163,22 @@ fun LiveScreen() {
     var forced by remember { mutableStateOf(LiveFxPrefs.forcedRoute(ctx)) }
     var advanced by remember { mutableStateOf(false) }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            .background(Bg)
+            .safeDrawingPadding()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp)
+    ) {
         // ---- Header
-        Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = onClose) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            }
             Column(Modifier.weight(1f)) {
-                Text("SingComfy", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Black, color = Pink)
-                Text("Every song, in your key.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("Live FX", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black, color = Pink)
+                Text("System-wide key & EQ for external apps", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (running) Pill("KEY ${formatSemis(fx.pitchSemitones)}")
         }

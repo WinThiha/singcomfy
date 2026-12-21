@@ -2,6 +2,8 @@ package com.singcomfy.app.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
@@ -21,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.FilledTonalIconButton
@@ -43,6 +46,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
@@ -261,3 +265,42 @@ fun Pill(text: String, color: Color = Pink) {
 
 @Composable
 fun Dot(color: Color) = Box(Modifier.size(8.dp).clip(CircleShape).background(color))
+
+val RecordRed = Color(0xFFEF4444)
+
+/** High-contrast Record CTA pill shared across Sing, Player, MiniPlayer, and Songbook. */
+@Composable
+fun RecordPillButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    label: String = "Rec",
+    compact: Boolean = false,
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(Brush.horizontalGradient(listOf(RecordRed, Pink)))
+            .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(50))
+            .clickable(onClick = onClick)
+            .padding(
+                horizontal = if (compact) 10.dp else 13.dp,
+                vertical = if (compact) 5.dp else 7.dp,
+            ),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 5.dp),
+    ) {
+        Icon(
+            Icons.Default.FiberManualRecord,
+            contentDescription = label,
+            tint = Color.White,
+            modifier = Modifier.size(if (compact) 11.dp else 13.dp),
+        )
+        Text(
+            text = label,
+            color = Color.White,
+            fontSize = if (compact) 11.sp else 12.sp,
+            fontWeight = FontWeight.ExtraBold,
+            maxLines = 1,
+        )
+    }
+}

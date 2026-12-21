@@ -27,6 +27,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.util.UnstableApi
+import com.singcomfy.app.dsp.FxState
+import com.singcomfy.app.live.LiveFx
 import com.singcomfy.app.live.LiveFxPrefs
 import com.singcomfy.app.ui.LiveScreen
 import kotlinx.coroutines.launch
@@ -56,9 +58,15 @@ object FlavorFeature {
         UpdateChecker.openExternalUrl(context, url)
     }
 
+    fun stopLiveFxIfRunning(context: Context): Boolean {
+        if (!FxState.liveRunning.value) return false
+        LiveFx.stop(context)
+        return true
+    }
+
     @Composable
-    fun LiveTabContent() {
-        LiveScreen()
+    fun LiveTabContent(onClose: () -> Unit = {}) {
+        LiveScreen(onClose = onClose)
     }
 
     @Composable

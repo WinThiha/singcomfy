@@ -102,6 +102,7 @@ data class RecordedTake(
     val listeningMode: ListeningMode,
     val songTitle: String,
     val showWatermark: Boolean = true,
+    val preferCameraLayout: Boolean = false,
 ) {
     val hasSplitVideo: Boolean
         get() = splitVideoFile != null && splitVideoFile.exists() && splitVideoFile.length() > 0L
@@ -111,6 +112,7 @@ data class RecordedTake(
 
     val defaultOutputLayout: RecorderLayout
         get() = when {
+            preferCameraLayout && hasCameraVideo -> RecorderLayout.CAMERA
             hasSplitVideo -> RecorderLayout.SPLIT
             hasCameraVideo -> RecorderLayout.CAMERA
             else -> RecorderLayout.VISUALIZER
