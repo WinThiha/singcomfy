@@ -181,7 +181,7 @@ object WebHolder {
     val restoredHint = mutableStateOf<String?>(null)
     val currentVideoKey = mutableStateOf<String?>(null)
     val recordVideoRect = mutableStateOf<android.graphics.RectF?>(null)
-    @Volatile var recordAudioTap: ((sampleRate: Int, pcm16: ShortArray) -> Unit)? = null
+    @Volatile var recordAudioTap: ((sampleRate: Int, pcm16: ShortArray, firstFrameMs: Double) -> Unit)? = null
 
     fun currentWebView(): WebView? = web
 
@@ -449,13 +449,16 @@ object WebHolder {
                         when (obj.optString("type")) {
                             "recordAudio" -> {
                                 val tap = WebHolder.recordAudioTap ?: return@runCatching
-                                val sr = obj.optInt("sampleRate", 48000)
+                                val sr = obj.optInt("sampleRate")
+                                val firstFrameMs = obj.optDouble("firstFrameMs")
+                                if (sr !in 8000..192000 || !firstFrameMs.isFinite() ||
+                                    firstFrameMs - System.currentTimeMillis() !in -10000.0..1000.0) return@runCatching
                                 val b64 = obj.optString("pcm16", "")
                                 if (b64.isNotEmpty()) {
                                     val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
                                     val shorts = ShortArray(bytes.size / 2)
                                     java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(shorts)
-                                    tap(sr, shorts)
+                                    tap(sr, shorts, firstFrameMs)
                                 }
                             }
                             "recordRect" -> {

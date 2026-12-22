@@ -280,7 +280,8 @@ class VideoRecorderEngine(private val context: Context) {
     private val backingLock = Any()
 
     @Volatile private var startNs: Long = 0L
-    @Volatile private var firstVocalWritten = false
+    private var writtenVocalFrames = 0L
+    private var startWallMs = 0L
     @Volatile private var hasVocalSignal = false
     private var hasBackingSignal = false
     private var writtenBackingFrames: Long = 0L
@@ -355,9 +356,25 @@ class VideoRecorderEngine(private val context: Context) {
             runCatching { audioManager?.registerAudioDeviceCallback(deviceCallback, null) }
             try {
                 recorder.startRecording()
+                val stamp = android.media.AudioTimestamp()
+                var readFrames = 0L
+                var captureOriginNs: Long? = null
+                var nextStamp = 0L
                 while (micMonitorRunning.get()) {
                     val count = recorder.read(readBuf, 0, readBuf.size)
                     if (count <= 0) continue
+                    val readEndNs = System.nanoTime()
+                    val firstFrame = readFrames
+                    readFrames += count
+                    // AudioRecord's frame counter starts with the monitor, before Record.
+                    if (readFrames >= nextStamp) {
+                        nextStamp = readFrames + MIC_SAMPLE_RATE / 4
+                        if (recorder.getTimestamp(stamp, android.media.AudioTimestamp.TIMEBASE_MONOTONIC) == AudioRecord.SUCCESS) {
+                            val origin = stamp.nanoTime - stamp.framePosition * 1_000_000_000L / MIC_SAMPLE_RATE
+                            val age = readEndNs - (origin + readFrames * 1_000_000_000L / MIC_SAMPLE_RATE)
+                            if (age in -5_000_000L..500_000_000L) captureOriginNs = origin
+                        }
+                    }
 
                     var sumSq = 0.0
                     var blockPeak = 0f
@@ -436,16 +453,23 @@ class VideoRecorderEngine(private val context: Context) {
                     if (recording.get()) {
                         val out = vocalOut
                         if (out != null) {
-                            if (sumSq > 0f) hasVocalSignal = true
-                            if (!firstVocalWritten) {
-                                firstVocalWritten = true
-                                val elapsedSec = (System.nanoTime() - startNs) / 1_000_000_000.0
-                                val chunkSec = count.toDouble() / MIC_SAMPLE_RATE
-                                val padSamples = ((elapsedSec - chunkSec).coerceAtLeast(0.0) * MIC_SAMPLE_RATE).toInt()
-                                if (padSamples > 0) writeZeroShorts(out, padSamples)
+                            val start = captureOriginNs?.let {
+                                firstFrame + kotlin.math.round((it - startNs) * MIC_SAMPLE_RATE / 1e9).toLong()
+                            } ?: if (writtenVocalFrames > 0) writtenVocalFrames
+                                else ((readEndNs - startNs) * MIC_SAMPLE_RATE / 1_000_000_000L) - count
+                            // A partial first block can precede Record. Ignore small timestamp jitter.
+                            val delta = start - writtenVocalFrames
+                            val adjust = writtenVocalFrames == 0L || abs(delta) > MIC_SAMPLE_RATE / 100
+                            if (adjust && delta > 0) {
+                                writeZeroShorts(out, delta.toInt())
+                                writtenVocalFrames += delta
                             }
-                            ByteBuffer.wrap(byteBuf).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().put(readBuf, 0, count)
-                            runCatching { out.write(byteBuf, 0, count * 2) }
+                            val skip = if (adjust && delta < 0) min(-delta, count.toLong()).toInt() else 0
+                            if (skip == count) continue
+                            if (sumSq > 0f) hasVocalSignal = true
+                            ByteBuffer.wrap(byteBuf).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().put(readBuf, skip, count - skip)
+                            runCatching { out.write(byteBuf, 0, (count - skip) * 2) }
+                            writtenVocalFrames += count - skip
                         }
                     }
                 }
@@ -470,7 +494,7 @@ class VideoRecorderEngine(private val context: Context) {
     }
 
     /** Writes the post-DSP PCM on the output's playout timeline, including pauses. */
-    fun pushLibraryBackingPcm(
+    fun pushBackingPcm(
         sampleRate: Int,
         channels: Int,
         pcm: ShortArray,
@@ -494,12 +518,17 @@ class VideoRecorderEngine(private val context: Context) {
             val frames = (endFrame - writeFrom).toInt()
             val bytes = ByteArray(frames * backingChannels * Short.SIZE_BYTES)
             val samples = ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-            for (frame in 0 until frames) {
-                val sourceFrame = ((writeFrom + frame - startFrame) * sampleRate / backingSampleRate)
-                    .toInt().coerceIn(0, frameCount - 1)
-                val index = sampleOffset + sourceFrame * channels
-                samples.put(pcm[index])
-                samples.put(pcm[index + min(1, channels - 1)])
+            if (channels == backingChannels && sampleRate == backingSampleRate) {
+                val skipped = frameCount - frames
+                samples.put(pcm, sampleOffset + skipped * channels, frames * channels)
+            } else {
+                for (frame in 0 until frames) {
+                    val sourceFrame = ((writeFrom + frame - startFrame) * sampleRate / backingSampleRate)
+                        .toInt().coerceIn(0, frameCount - 1)
+                    val index = sampleOffset + sourceFrame * channels
+                    samples.put(pcm[index])
+                    samples.put(pcm[index + min(1, channels - 1)])
+                }
             }
             if (!hasBackingSignal) hasBackingSignal = bytes.any { it.toInt() != 0 }
             runCatching { out.write(bytes) }
@@ -507,32 +536,12 @@ class VideoRecorderEngine(private val context: Context) {
         }
     }
 
-    /** Called by the WebView DSP tap. */
-    fun pushBackingPcm(sampleRate: Int, channels: Int, pcm: ShortArray, sampleCount: Int) {
-        if (!recording.get() || sampleCount <= 0) return
-        synchronized(backingLock) {
-            val out = backingOut ?: return
-            backingSampleRate = sampleRate
-            backingChannels = channels.coerceIn(1, 2)
-            val frames = sampleCount / backingChannels
-            if (frames <= 0) return
-            val elapsedSec = ((System.nanoTime() - startNs) / 1_000_000_000.0).coerceAtLeast(0.0)
-            val expectedEndFrames = (elapsedSec * sampleRate).toLong()
-            val expectedStartFrames = (expectedEndFrames - frames).coerceAtLeast(0L)
-            val gapFrames = expectedStartFrames - writtenBackingFrames
-            val padThreshold = if (writtenBackingFrames == 0L) 1L else (sampleRate / 12L)
-            if (gapFrames >= padThreshold) {
-                val padFrames = gapFrames.coerceAtMost(sampleRate * 600L).toInt()
-                writeZeroShorts(out, padFrames * backingChannels)
-                writtenBackingFrames += padFrames
-            }
-            val bytes = ByteArray(sampleCount * 2)
-            ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer().put(pcm, 0, sampleCount)
-            // The web tap can deliver valid PCM buffers containing only silence.
-            if (!hasBackingSignal) hasBackingSignal = bytes.any { it.toInt() != 0 }
-            runCatching { out.write(bytes) }
-            writtenBackingFrames += frames
-        }
+    fun pushWebBackingPcm(sampleRate: Int, pcm: ShortArray, firstFrameMs: Double) {
+        if (!recording.get() || pcm.size < 2) return
+        // Convert browser epoch time once against the take origin, independent of IPC arrival.
+        val firstFrameNs = startNs + ((firstFrameMs - startWallMs) * 1_000_000).toLong()
+        if (firstFrameNs - System.nanoTime() !in -10_000_000_000L..1_000_000_000L) return
+        pushBackingPcm(sampleRate, 2, pcm, 0, pcm.size / 2, firstFrameNs)
     }
 
     private fun writeZeroShorts(out: BufferedOutputStream, count: Int) {
@@ -571,7 +580,7 @@ class VideoRecorderEngine(private val context: Context) {
         activePreferCameraLayout = preferCameraLayout
         activeStyle = style
         activeCheckedGain = checkedGain
-        firstVocalWritten = false
+        writtenVocalFrames = 0L
         hasVocalSignal = false
         synchronized(backingLock) {
             hasBackingSignal = false
@@ -598,6 +607,7 @@ class VideoRecorderEngine(private val context: Context) {
                 .getOrNull()
         } else null
 
+        startWallMs = System.currentTimeMillis()
         startNs = System.nanoTime()
         recording.set(true)
 

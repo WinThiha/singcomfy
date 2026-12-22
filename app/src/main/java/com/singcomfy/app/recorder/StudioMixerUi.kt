@@ -49,6 +49,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -128,7 +130,7 @@ private fun MixSettings.withParam(p: MixParam, v: Float): MixSettings = when (p)
     MixParam.DUCKING -> copy(ducking = v.coerceIn(0f, 100f))
     MixParam.BASS -> copy(bass = v.coerceIn(0f, 100f))
     MixParam.OUTPUT -> copy(output = v.coerceIn(0.5f, 1f))
-    MixParam.SYNC_OFFSET -> copy(syncOffsetMs = v.roundToInt().coerceIn(-500, 500))
+    MixParam.SYNC_OFFSET -> copy(syncOffsetMs = v.roundToInt().coerceIn(-VOCAL_SYNC_LIMIT_MS, VOCAL_SYNC_LIMIT_MS))
     MixParam.AUDIO_OFFSET -> copy(audioOffsetMs = v.roundToInt().coerceIn(-1000, 1000))
 }
 
@@ -287,6 +289,7 @@ internal fun PreRecordAudioSection(
 @Composable
 internal fun StemWaveformTimeline(
     analysis: StudioAnalysis?,
+    mix: MixSettings,
     durationMs: Long,
     currentPosMs: Long,
     playing: Boolean,
@@ -333,13 +336,14 @@ internal fun StemWaveformTimeline(
                     val h = size.height
                     val halfH = h * 0.5f
 
-                    fun drawLane(wave: FloatArray?, centerY: Float, color: Color) {
+                    fun drawLane(wave: FloatArray?, centerY: Float, color: Color, offsetMs: Int) {
                         if (wave == null || wave.isEmpty()) return
                         val step = w / wave.size
+                        val shift = w * offsetMs / safeDur
                         val maxAmp = (halfH * 0.42f)
                         for (i in wave.indices) {
                             val amp = max(1.5f, sqrt(wave[i].coerceIn(0f, 1f)) * maxAmp)
-                            val x = i * step + step * 0.5f
+                            val x = i * step + step * 0.5f + shift
                             drawLine(
                                 color = color,
                                 start = Offset(x, centerY - amp),
@@ -356,8 +360,8 @@ internal fun StemWaveformTimeline(
                         end = Offset(w, halfH),
                         strokeWidth = 1f,
                     )
-                    drawLane(voiceWave, halfH * 0.5f, Pink.copy(alpha = 0.85f))
-                    drawLane(musicWave, halfH * 1.5f, Color(0xFF8B5CF6).copy(alpha = 0.75f))
+                    drawLane(voiceWave, halfH * 0.5f, Pink.copy(alpha = 0.85f), mix.syncOffsetMs + mix.audioOffsetMs)
+                    drawLane(musicWave, halfH * 1.5f, Color(0xFF8B5CF6).copy(alpha = 0.75f), mix.audioOffsetMs)
 
                     // Playhead
                     val px = progress * w
@@ -463,9 +467,10 @@ internal fun StudioMixerPanel(
         }
         val heldVoice = if (MixParam.VOCAL_VOLUME in locked) mix.vocalVolume else null
         val heldMusic = if (MixParam.MUSIC_VOLUME in locked) mix.musicVolume else null
-        var next = a.suggest(style, take.listeningMode, mix.syncOffsetMs, heldVoice, heldMusic)
-        // Preserve user timing offsets across presets
-        next = next.copy(syncOffsetMs = mix.syncOffsetMs, audioOffsetMs = mix.audioOffsetMs)
+        val autoSync = !room && style != VocalStyle.Raw && MixParam.SYNC_OFFSET !in locked
+        val sync = if (autoSync) a.vocalSyncMs ?: mix.syncOffsetMs else mix.syncOffsetMs
+        var next = a.suggest(style, take.listeningMode, sync, heldVoice, heldMusic)
+        next = next.copy(syncOffsetMs = sync, audioOffsetMs = mix.audioOffsetMs)
         for (p in locked) {
             next = next.withParam(p, mix.getParam(p))
         }
@@ -480,6 +485,8 @@ internal fun StudioMixerPanel(
         } else {
             "Your settings already match."
         }
+        if (autoSync) message += if (a.vocalSyncMs == null) " No reliable timing match. Vocal sync unchanged."
+            else " Vocal sync ${displayParam(MixParam.SYNC_OFFSET, sync.toFloat())}."
     }
 
     Surface(shape = RoundedCornerShape(14.dp), color = Surface1) {
@@ -636,20 +643,23 @@ internal fun StudioMixerPanel(
                 ParamControlRow(
                     param = param,
                     value = mix.getParam(param),
-                    showLock = advanced && !param.isTiming,
+                    showLock = advanced && param != MixParam.AUDIO_OFFSET,
                     isLocked = param in locked,
                     enabled = enabled,
                     onToggleLock = {
                         locked = if (param in locked) locked - param else locked + param
                     },
-                    onValueChange = { v -> onMixChange(mix.withParam(param, v)) },
+                    onValueChange = { v ->
+                        if (param == MixParam.SYNC_OFFSET) locked = locked + param
+                        onMixChange(mix.withParam(param, v))
+                    },
                 )
             }
 
             if (advanced) {
                 Text(
                     if (group == MixGroup.TIMING) {
-                        "Positive values delay audio. Negative values advance it."
+                        "Voice late? Move Vocal sync left. Voice early? Move it right. Unlock for Smart Mix. Audio/video moves both tracks together."
                     } else {
                         "Lock a setting to keep it when you apply Smart Mix."
                     },
@@ -674,7 +684,8 @@ internal fun StudioMixerPanel(
                     OutlinedButton(
                         onClick = {
                             val prev = before ?: return@OutlinedButton
-                            onMixChange(prev.copy(syncOffsetMs = mix.syncOffsetMs, audioOffsetMs = mix.audioOffsetMs))
+                            val sync = if (MixParam.SYNC_OFFSET in locked) mix.syncOffsetMs else prev.syncOffsetMs
+                            onMixChange(prev.copy(syncOffsetMs = sync, audioOffsetMs = mix.audioOffsetMs))
                             before = null
                             changes = emptyList()
                             message = "Smart Mix undone."
@@ -751,11 +762,12 @@ private fun ParamControlRow(
                 MixParam.MUSIC_VOLUME -> 0f..2f
                 MixParam.HIGHPASS -> 0f..180f
                 MixParam.OUTPUT -> 0.5f..1f
-                MixParam.SYNC_OFFSET -> -500f..500f
+                MixParam.SYNC_OFFSET -> -VOCAL_SYNC_LIMIT_MS.toFloat()..VOCAL_SYNC_LIMIT_MS.toFloat()
                 MixParam.AUDIO_OFFSET -> -1000f..1000f
                 else -> 0f..100f
             }
             Slider(
+                modifier = Modifier.semantics { contentDescription = param.label },
                 value = value.coerceIn(range.start, range.endInclusive),
                 onValueChange = { raw ->
                     val snapped = when {
@@ -771,7 +783,7 @@ private fun ParamControlRow(
                 colors = SliderDefaults.colors(thumbColor = Pink, activeTrackColor = Pink),
             )
             if (param.isTiming) {
-                val limit = if (param == MixParam.SYNC_OFFSET) 500 else 1000
+                val limit = if (param == MixParam.SYNC_OFFSET) VOCAL_SYNC_LIMIT_MS else 1000
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     for (step in listOf(-20, 0, 20)) {
                         OutlinedButton(

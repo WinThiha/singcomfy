@@ -176,3 +176,34 @@ class SingComfyPitchProcessor extends AudioWorkletProcessor {
 }
 
 registerProcessor('singcomfy-pitch', SingComfyPitchProcessor);
+
+// The render clock keeps moving even when the page is too busy to receive PCM.
+class SingComfyBackingCapture extends AudioWorkletProcessor {
+    constructor() {
+        super();
+        this.left = new Float32Array(2048);
+        this.right = new Float32Array(2048);
+        this.used = 0;
+    }
+
+    process(inputs) {
+        const [left, right = left] = inputs[0];
+        if (!left) {
+            this.used = 0;
+            return true;
+        }
+        for (let i = 0; i < left.length; i++) {
+            this.left[this.used] = left[i];
+            this.right[this.used++] = right[i];
+            if (this.used === this.left.length) {
+                this.port.postMessage({
+                    time: (currentFrame + i + 1 - this.used) / sampleRate,
+                    left: this.left, right: this.right,
+                });
+                this.used = 0;
+            }
+        }
+        return true;
+    }
+}
+registerProcessor('singcomfy-backing', SingComfyBackingCapture);

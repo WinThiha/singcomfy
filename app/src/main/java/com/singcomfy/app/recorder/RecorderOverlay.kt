@@ -320,11 +320,9 @@ fun RecorderOverlay(
     // Pre-arm backing audio tap so zero samples are missed at t=0
     DisposableEffect(source, engine) {
         if (source == RecorderSource.LIBRARY) {
-            PlayerHolder.recorderAudioTap = engine::pushLibraryBackingPcm
+            PlayerHolder.recorderAudioTap = engine::pushBackingPcm
         } else {
-            WebHolder.recordAudioTap = { sr, pcm ->
-                engine.pushBackingPcm(sr, 2, pcm, pcm.size)
-            }
+            WebHolder.recordAudioTap = engine::pushWebBackingPcm
             WebHolder.setRecordTap(true)
         }
         onDispose {
@@ -1414,7 +1412,7 @@ private fun CameraPreviewBox(
 }
 
 @Composable
-private fun RecorderReviewScreen(
+internal fun RecorderReviewScreen(
     take: RecordedTake,
     brandIcon: Bitmap?,
     onQueued: () -> Unit,
@@ -1946,6 +1944,7 @@ private fun RecorderReviewScreen(
         // Waveform seek & loop transport
         StemWaveformTimeline(
             analysis = analysis,
+            mix = activeAuditionMix(),
             durationMs = take.durationMs,
             currentPosMs = currentPosMs,
             playing = playing,

@@ -146,7 +146,7 @@ private suspend fun measure(file: File?, rate: Int, channels: Int, durationMs: L
         rumble > energy * .3, body > energy * .48, clipped, if (fifty >= needed) 50f else if (sixty >= needed) 60f else 0f, noise, mic)
 }
 
-internal class StudioAnalysis(val voice: StemLevels, val music: StemLevels) {
+internal class StudioAnalysis(val voice: StemLevels, val music: StemLevels, val vocalSyncMs: Int?) {
     val curves = voice.automation()
 
     fun suggest(style: VocalStyle, mode: ListeningMode, sync: Int, heldVoice: Float?, heldMusic: Float?): MixSettings {
@@ -177,4 +177,5 @@ internal class StudioAnalysis(val voice: StemLevels, val music: StemLevels) {
 internal suspend fun analyze(take: RecordedTake) = StudioAnalysis(
     measure(take.vocalPcmFile, take.vocalSampleRate, 1, take.durationMs, true),
     measure(take.backingPcmFile, take.backingSampleRate, take.backingChannels.coerceIn(1, 2), take.durationMs, false),
+    estimateVocalSync(take),
 )

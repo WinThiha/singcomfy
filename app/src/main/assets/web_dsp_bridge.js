@@ -681,6 +681,7 @@
     let recordTapActive = false;
     let recordTapNode = null;
     let recordTapSink = null;
+    let recordOriginMs;
     const recordTappedNodes = new WeakSet();
     let recordRectTimer = 0;
     let lastRecordRectKey = '';
@@ -757,25 +758,45 @@
     }
 
     function ensureRecordTapGraph() {
-        if (!recordTapActive || !audioCtx) return;
+        if (!recordTapActive || !audioCtx || workletStatus === 'loading') return;
         if (!recordTapNode) {
-            recordTapNode = audioCtx.createScriptProcessor(2048, 2, 2);
             recordTapSink = audioCtx.createGain();
             recordTapSink.gain.value = 0;
-            recordTapNode.onaudioprocess = (ev) => {
+            recordOriginMs = undefined;
+            audioCtx.onstatechange = () => { recordOriginMs = undefined; };
+            function deliver(time, left, right) {
                 if (!recordTapActive || !audioCtx) return;
                 const bridge = window.SingComfyBridge;
                 if (!bridge) return;
-                const left = ev.inputBuffer.getChannelData(0);
-                const right = ev.inputBuffer.numberOfChannels > 1 ? ev.inputBuffer.getChannelData(1) : left;
+                // Never re-anchor a continuous render run on a noisy output timestamp.
+                if (recordOriginMs === undefined) {
+                    const stamp = audioCtx.getOutputTimestamp?.();
+                    const render = performance.now() - audioCtx.currentTime * 1000;
+                    const latency = (audioCtx.baseLatency || 0) + (audioCtx.outputLatency || 0);
+                    const output = stamp?.performanceTime - stamp?.contextTime * 1000;
+                    recordOriginMs = stamp?.contextTime > 0 && output >= render && output <= render + 1000
+                        ? output : render + latency * 1000;
+                }
                 try {
                     bridge.postMessage(JSON.stringify({
                         type: 'recordAudio',
                         sampleRate: audioCtx.sampleRate,
+                        firstFrameMs: performance.timeOrigin + recordOriginMs + time * 1000,
                         pcm16: encodePcm16Base64(left, right),
                     }));
                 } catch (_) {}
-            };
+            }
+            if (workletStatus === 'worklet') {
+                recordTapNode = new AudioWorkletNode(audioCtx, 'singcomfy-backing');
+                recordTapNode.port.onmessage = ({ data }) => deliver(data.time, data.left, data.right);
+            } else {
+                recordTapNode = audioCtx.createScriptProcessor(2048, 2, 2);
+                recordTapNode.onaudioprocess = ({ inputBuffer, playbackTime }) => {
+                    const left = inputBuffer.getChannelData(0);
+                    deliver(playbackTime - 2 * inputBuffer.duration, left,
+                        inputBuffer.numberOfChannels > 1 ? inputBuffer.getChannelData(1) : left);
+                };
+            }
             recordTapNode.connect(recordTapSink);
             recordTapSink.connect(audioCtx.destination);
         }
@@ -877,18 +898,19 @@
                 }
                 lastRecordRectKey = '';
                 if (recordTapNode) {
-                    recordTapNode.onaudioprocess = null;
+                    audioCtx.onstatechange = null;
+                    if (recordTapNode.port) recordTapNode.port.close();
+                    else recordTapNode.onaudioprocess = null;
+                    for (const { limiter } of activeGraphs) {
+                        if (!recordTappedNodes.delete(limiter)) continue;
+                        try { limiter.disconnect(recordTapNode); } catch (_) {}
+                    }
                     try { recordTapNode.disconnect(); } catch (_) {}
                     recordTapNode = null;
                 }
                 if (recordTapSink) {
                     try { recordTapSink.disconnect(); } catch (_) {}
                     recordTapSink = null;
-                }
-                for (const el of document.querySelectorAll('video, audio')) {
-                    const entry = attached.get(el);
-                    const limiter = entry && entry.graph && entry.graph.limiter;
-                    if (limiter) recordTappedNodes.delete(limiter);
                 }
                 try {
                     window.SingComfyBridge && window.SingComfyBridge.postMessage(JSON.stringify({ type: 'recordRect', rect: null }));
