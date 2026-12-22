@@ -14,12 +14,14 @@ export interface AudioStem {
 
 export interface MixCurves { voice: Float32Array; duck: Float32Array }
 
+export const VOCAL_SYNC_LIMIT_MS = 1500
+
 export interface MixSettings {
   /** 0 to 4 (1 = 100%). */
   vocalVolume: number
   /** 0 to 2 (1 = 100%). */
   musicVolume: number
-  /** -500 to +500 ms. Positive delays vocal relative to music; negative advances vocal. */
+  /** Positive delays vocal relative to music. Negative advances vocal. */
   syncOffsetMs: number
   audioOffsetMs: number
   warmth: number
@@ -175,7 +177,7 @@ export function startMixPlayback(
   musicGain.connect(bass).connect(space).connect(musicRider).connect(output)
 
   const now = ctx.currentTime
-  const syncSec = Math.max(-0.5, Math.min(0.5, settings.syncOffsetMs / 1000))
+  const syncSec = Math.max(-VOCAL_SYNC_LIMIT_MS, Math.min(VOCAL_SYNC_LIMIT_MS, settings.syncOffsetMs)) / 1000
   const mixPosition = playbackOffsetSec - settings.audioOffsetMs / 1000
   const vocalPosition = mixPosition - syncSec
   let leveling = 0, ducking = 0

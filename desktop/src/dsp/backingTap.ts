@@ -14,13 +14,21 @@ export function createBackingTap(ctx: AudioContext, url: string, emit: (block: B
   sink.connect(ctx.destination)
   let processor: AudioWorkletNode | ScriptProcessorNode | undefined
   let stopped = false
+  let origin: number | undefined
+  function resetClock() { origin = undefined }
+  ctx.addEventListener('statechange', resetClock)
 
   function deliver(block: Block) {
-    // Convert the end of the source block into the shared performance timeline,
-    // including the time it spent queued before the page received the message.
+    // Map the block to speaker/headphone playout, including queued device audio.
     const end = block.time + block.left.length / ctx.sampleRate
-    const age = Math.max(0, ctx.currentTime - end)
-    emit({ ...block, capturedAt: performance.timeOrigin + performance.now() - age * 1000 })
+    if (origin === undefined) {
+      const { contextTime = 0, performanceTime = 0 } = ctx.getOutputTimestamp?.() ?? {}
+      const render = performance.now() - ctx.currentTime * 1000
+      const output = performanceTime - contextTime * 1000
+      origin = contextTime > 0 && output >= render && output <= render + 1000
+        ? output : render + ((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000
+    }
+    emit({ ...block, capturedAt: performance.timeOrigin + origin + end * 1000 })
   }
 
   async function attach() {
@@ -55,6 +63,7 @@ export function createBackingTap(ctx: AudioContext, url: string, emit: (block: B
     input,
     stop() {
       stopped = true
+      ctx.removeEventListener('statechange', resetClock)
       input.disconnect()
       if (processor instanceof AudioWorkletNode) processor.port.close()
       else if (processor) processor.onaudioprocess = null

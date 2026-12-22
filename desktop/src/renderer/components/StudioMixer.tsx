@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react'
-import { formatVoiceGain, preset, styles, type MixSettings, type StudioStyle } from '../recorder/mixEngine'
+import { formatVoiceGain, preset, styles, VOCAL_SYNC_LIMIT_MS, type MixSettings, type StudioStyle } from '../recorder/mixEngine'
+import { estimateVocalSync } from '../recorder/vocalSync'
 import { measure, suggest } from '../recorder/smartMix'
 import type { RecordedTake } from '../recorder/recorderEngine'
 import { RangeSlider } from './RangeSlider'
@@ -30,11 +31,14 @@ export function useLevels(take: RecordedTake) {
   return useMemo(() => ({
     voice: measure(take.vocalStem, take.durationSec, true),
     music: measure(take.backingStem, take.durationSec),
+    sync: take.listeningMode === 'headphones' ? estimateVocalSync(take.vocalStem, take.backingStem, take.durationSec) : undefined,
   }), [take])
 }
 
-export function StemTimeline({ levels, progress, seek }: {
+export function StemTimeline({ levels, mix, durationSec, progress, seek }: {
   levels: ReturnType<typeof useLevels>
+  mix: MixSettings
+  durationSec: number
   progress: number
   seek: (fraction: number) => void
 }) {
@@ -43,7 +47,9 @@ export function StemTimeline({ levels, progress, seek }: {
       aria-label={name + ' waveform'} role="img">
       {Array.from(levels[name].wave, (value, i) => {
         const h = 18 * Math.sqrt(Math.min(1, value))
-        return <line key={i} x1={i * 3 + 1} x2={i * 3 + 1} y1={19 - h} y2={21 + h} />
+        const shift = mix.audioOffsetMs + (name === 'voice' ? mix.syncOffsetMs : 0)
+        const x = i * 3 + 1 + 540 * shift / (1000 * durationSec)
+        return <line key={i} x1={x} x2={x} y1={19 - h} y2={21 + h} />
       })}
     </svg>)}
     <i style={{ left: (progress * 100) + '%' }} />
@@ -76,28 +82,34 @@ export function StudioMixer({ take, levels, mix, change, original, compare }: Pr
     if (style !== 'Raw' && voice.active <= -50) return setMessage('No clear mic signal. Your mix is unchanged.')
     const heldVoice = locked.includes('vocalVolume') ? mix.vocalVolume : undefined
     const heldMusic = locked.includes('musicVolume') ? mix.musicVolume : undefined
-    const next = suggest(style, take.listeningMode, voice, music, heldVoice, mix.syncOffsetMs, heldMusic)
-    // Timing corrections belong to the user across every preset.
+    const autoSync = !room && style !== 'Raw' && !locked.includes('syncOffsetMs')
+    const sync = autoSync ? levels.sync ?? mix.syncOffsetMs : mix.syncOffsetMs
+    const next = suggest(style, take.listeningMode, voice, music, heldVoice, sync, heldMusic)
     next.audioOffsetMs = mix.audioOffsetMs
-    next.syncOffsetMs = mix.syncOffsetMs
+    next.syncOffsetMs = sync
     for (const key of locked) next[key] = mix[key]
     const differences = keys.filter(k => next[k] !== mix[k])
     setChanges(differences.map(k => labels[k] + ' ' + display(k, mix[k]) + ' → ' + display(k, next[k])))
     if (differences.length) setBefore(mix)
-    change(next)
-    setMessage(differences.length
+    change(next, sync !== mix.syncOffsetMs)
+    const timing = !autoSync ? '' : levels.sync == null ? ' No reliable timing match. Vocal sync unchanged.'
+      : ' Vocal sync ' + display('syncOffsetMs', sync) + '.'
+    setMessage((differences.length
       ? style + ' · ' + differences.length + ' settings changed'
-      : 'Your settings already match.')
+      : 'Your settings already match.') + timing)
   }
 
   function control(key: Key) {
     const timing = key.endsWith('Ms')
-    const limit = key === 'syncOffsetMs' ? 500 : 1000
+    const limit = key === 'syncOffsetMs' ? VOCAL_SYNC_LIMIT_MS : 1000
     const min = timing ? -limit : 0
     const max = timing ? limit : key === 'highpass' ? 180 : key === 'vocalVolume' ? 400 : key === 'musicVolume' ? 200 : 100
     const factor = gain(key) ? 100 : 1
-    const set = (value: number) => change({ [key]: Math.max(min, Math.min(max, value)) / factor }, timing)
     const held = locked.includes(key)
+    const set = (value: number) => {
+      if (key === 'syncOffsetMs' && !held) setLocked([...locked, key])
+      change({ [key]: Math.max(min, Math.min(max, value)) / factor }, timing)
+    }
     return <div key={key} className="rec-mix-group">
       <div className="studio-slider">
         <span>{labels[key]}</span>
@@ -106,7 +118,7 @@ export function StudioMixer({ take, levels, mix, change, original, compare }: Pr
         </select> : <RangeSlider ariaLabel={labels[key]} min={min} max={max} step={timing ? 5 : 1}
           ariaValueText={display(key, mix[key])} value={Math.round(mix[key] * factor)} onChange={set} />}
         <span className="mono">{key === 'hum' ? '' : display(key, mix[key])}</span>
-        {advanced && !timing && <button type="button" className="mini-chip" aria-pressed={held}
+        {advanced && key !== 'audioOffsetMs' && <button type="button" className="mini-chip" aria-pressed={held}
           aria-label={'Lock ' + labels[key] + ' during Smart Mix'}
           onClick={() => setLocked(held ? locked.filter(k => k !== key) : [...locked, key])}>{held ? 'Held' : 'Lock'}</button>}
       </div>
@@ -148,11 +160,12 @@ export function StudioMixer({ take, levels, mix, change, original, compare }: Pr
           onClick={() => setGroup(name)}>{name}</button>)}
       </div>}
       {(advanced ? groups[group] : basic).map(control)}
-      {advanced && <small>{group === 'Timing' ? 'Positive values delay audio. Negative values advance it.' : 'Lock a setting to keep it when you apply Smart Mix.'}</small>}
+      {advanced && <small>{group === 'Timing' ? 'Voice late? Move Vocal sync left. Voice early? Move it right. Unlock for Smart Mix. Audio/video moves both tracks together.' : 'Lock a setting to keep it when you apply Smart Mix.'}</small>}
       <div className="studio-row">
         <small>{locked.length ? locked.length + ' locked' : 'Original tracks kept for this review'}</small>
         {before && <button className="mini-chip" onClick={() => {
-          change({ ...before, syncOffsetMs: mix.syncOffsetMs, audioOffsetMs: mix.audioOffsetMs })
+          const syncOffsetMs = locked.includes('syncOffsetMs') ? mix.syncOffsetMs : before.syncOffsetMs
+          change({ ...before, syncOffsetMs, audioOffsetMs: mix.audioOffsetMs }, syncOffsetMs !== mix.syncOffsetMs)
           setBefore(undefined); setMessage('Smart Mix undone.'); setChanges([])
         }}>Undo mix</button>}
         <button className="mini-chip" onClick={() => {

@@ -227,7 +227,8 @@ export function RecorderReviewModal({
               />
             </div>
 
-            <StemTimeline levels={levels} progress={Math.min(1, currentTime / take.durationSec)}
+            <StemTimeline levels={levels} mix={audition.current} durationSec={take.durationSec}
+              progress={Math.min(1, currentTime / take.durationSec)}
               seek={fraction => handleSeek(fraction * take.durationSec)} />
             <div className="rec-review-transport">
               <button

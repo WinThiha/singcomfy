@@ -558,8 +558,8 @@ export class RecorderSession {
     const rate = this.backingSampleRate
     const duration = left.length / sampleRate
     const elapsed = (performance.now() - this.startPerfMs) / 1000
-    const wall = Math.min(elapsed, (capturedAt - performance.timeOrigin - this.startPerfMs) / 1000) - duration
-    if (wall + duration <= 0 || elapsed - wall > 5) return
+    const wall = (capturedAt - performance.timeOrigin - this.startPerfMs) / 1000 - duration
+    if (wall + duration <= 0 || elapsed - wall > 5 || wall > elapsed + 1) return
 
     // Anchor once per stream. IPC jitter must never cut or pad each individual block.
     let clock = this.backingClock
@@ -580,7 +580,7 @@ export class RecorderSession {
     clock.fraction = exact - frames
     const first = Math.max(start, this.backingNextFrame)
     const count = start + frames - first
-    if (count <= 0 || first + count > (elapsed + 0.25) * rate) return
+    if (count <= 0 || first + count > (elapsed + 1) * rate) return
     const previous = this.backingChunks.at(-1)
     if (first > this.backingNextFrame) {
       const silence = new Float32Array(first - this.backingNextFrame)
@@ -647,13 +647,16 @@ export class RecorderSession {
       if (micCtx.state !== 'running') await micCtx.resume()
       if (this.stopped) return
       const src = micCtx.createMediaStreamSource(this.micStream)
+      const settings = this.micStream.getAudioTracks()[0]?.getSettings() as MediaTrackSettings & { latency?: number }
+      const latency = settings?.latency ?? 0
+      const inputFrames = latency > 0 && latency < 1 ? Math.round(latency * micCtx.sampleRate) : 0
       const sink = micCtx.createGain()
       sink.gain.value = 0
       this.micSink = sink
 
       const pushVocal = (block: MicBlock): void => {
         if (this.stopped || !this.capturing) return
-        this.vocalChunks.push(block)
+        this.vocalChunks.push({ frame: block.frame - inputFrames, mono: block.mono })
       }
 
       // Do not silently switch to a main-thread processor under video load.
