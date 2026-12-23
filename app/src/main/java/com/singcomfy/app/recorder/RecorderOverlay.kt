@@ -56,7 +56,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Cameraswitch
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.MusicNote
@@ -70,7 +69,6 @@ import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.VideocamOff
-import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.ZoomInMap
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -197,7 +195,6 @@ fun RecorderOverlay(
 
     var cameraEnabled by remember { mutableStateOf(true) }
     var useFrontCamera by remember { mutableStateOf(true) }
-    var listeningMode by remember { mutableStateOf(ListeningMode.HEADPHONES) }
     var vocalStyle by remember { mutableStateOf(VocalStyle.Natural) }
     var checkedGain by remember { mutableStateOf<Float?>(null) }
     var monitorVoice by remember { mutableStateOf(false) }
@@ -255,8 +252,33 @@ fun RecorderOverlay(
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
     val effectiveCameraOn = cameraEnabled && hasCameraPermission
+    val profiles = remember { Profiles(ctx) }
+    var route by remember { mutableStateOf(currentRoute(ctx, engine.activeMic)) }
+    var choose by remember { mutableStateOf(false) }
+    var draft by remember { mutableStateOf<DeviceProfile?>(null) }
+    var snapshot by remember { mutableStateOf<CaptureSetup?>(null) }
+    val cameraKey = if (effectiveCameraOn) "$useFrontCamera/$cameraFx" else null
+    val selected = profiles.selected?.takeIf { it.route.key == route.key }
+    var fallbackMode by remember(route.key) { mutableStateOf(recommendedMode(mediaOutput(ctx)?.type)) }
+    val listeningMode = selected?.mode ?: fallbackMode
+    LaunchedEffect(engine) {
+        while (true) {
+            delay(200)
+            val next = currentRoute(ctx, engine.activeMic)
+            if (next.key != route.key) {
+                monitorVoice = false
+                engine.monitorEnabled = false
+                if (isRecording) snapshot = snapshot?.copy(changed = true)
+                if (countdown != null) {
+                    countdown = null
+                    choose = true
+                }
+                route = next
+            }
+        }
+    }
     val cameraFxPanelOpen = showCameraFxPanel && effectiveCameraOn && !isRecording && countdown == null
-    val needCameraFrames = cameraFx.active || isRecording || countdown != null
+    val needCameraFrames = cameraFx.active || draft != null || isRecording || countdown != null
     LaunchedEffect(needCameraFrames) {
         if (!needCameraFrames) latestRawCameraBmp.set(null)
     }
@@ -320,9 +342,11 @@ fun RecorderOverlay(
     // Pre-arm backing audio tap so zero samples are missed at t=0
     DisposableEffect(source, engine) {
         if (source == RecorderSource.LIBRARY) {
-            PlayerHolder.recorderAudioTap = engine::pushBackingPcm
+            PlayerHolder.recorderAudioTap = { rate, channels, pcm, offset, count, ns ->
+                if (!engine.checking) engine.pushBackingPcm(rate, channels, pcm, offset, count, ns)
+            }
         } else {
-            WebHolder.recordAudioTap = engine::pushWebBackingPcm
+            WebHolder.recordAudioTap = { rate, pcm, ms -> if (!engine.checking) engine.pushWebBackingPcm(rate, pcm, ms) }
             WebHolder.setRecordTap(true)
         }
         onDispose {
@@ -489,6 +513,14 @@ fun RecorderOverlay(
         val rawTitle = songTitle.trim()
         val audioOnlyLibrary = source == RecorderSource.LIBRARY && !libraryHasVideo
         if (audioOnlyLibrary) latestKaraokeBmp.set(null)
+        val active = currentRoute(ctx, engine.activeMic)
+        if (active.key != route.key) {
+            route = active
+            choose = true
+            return
+        }
+        val profile = selected
+        snapshot = CaptureSetup(profile ?: DeviceProfile(active, listeningMode), cameraKey, activeRoute = active)
         engine.startRecording(
             cameraEnabled = effectiveCameraOn,
             listeningMode = listeningMode,
@@ -523,7 +555,7 @@ fun RecorderOverlay(
                 isRecording = false
                 isFinishing = false
                 if (take != null) {
-                    recordedTake = take
+                    recordedTake = take.copy(setup = snapshot)
                 } else {
                     Toast.makeText(ctx, "Recording was too short or failed to encode.", Toast.LENGTH_SHORT).show()
                 }
@@ -549,6 +581,7 @@ fun RecorderOverlay(
     if (currentTake != null) {
         RecorderReviewScreen(
             take = currentTake,
+            profiles = profiles,
             brandIcon = brandIcon,
             onQueued = {
                 recordedTake = null
@@ -739,7 +772,7 @@ fun RecorderOverlay(
                 if (effectiveCameraOn) {
                     CameraPreviewBox(
                         useFrontCamera = useFrontCamera,
-                        enableAnalysis = cameraFx.active || isRecording || countdown != null,
+                        enableAnalysis = cameraFx.active || draft != null || isRecording || countdown != null,
                         lifecycleOwner = lifecycleOwner,
                         onViewReady = { cameraPreviewRef.set(it) },
                         onViewDisposed = { pv ->
@@ -748,7 +781,7 @@ fun RecorderOverlay(
                         },
                         onFrame = { bmp ->
                             latestRawCameraBmp.set(bmp)
-                            if (!cameraFx.active && isRecording) {
+                            if (!cameraFx.active && (isRecording || draft != null)) {
                                 latestCameraBmp.set(bmp)
                             }
                         },
@@ -902,8 +935,8 @@ fun RecorderOverlay(
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = 10.dp, bottom = if (source == RecorderSource.LIBRARY) 136.dp else 92.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                    .padding(end = 10.dp, bottom = if (source == RecorderSource.LIBRARY) 156.dp else 112.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 RailActionButton(
@@ -941,18 +974,6 @@ fun RecorderOverlay(
                     )
                 }
                 RailActionButton(
-                    icon = if (listeningMode == ListeningMode.HEADPHONES) Icons.Default.Headphones else Icons.Default.VolumeUp,
-                    label = if (listeningMode == ListeningMode.HEADPHONES) "Phone" else "Room",
-                    active = listeningMode == ListeningMode.SPEAKERS,
-                    onClick = {
-                        listeningMode = if (listeningMode == ListeningMode.HEADPHONES) {
-                            ListeningMode.SPEAKERS
-                        } else {
-                            ListeningMode.HEADPHONES
-                        }
-                    },
-                )
-                RailActionButton(
                     icon = Icons.Default.Timer,
                     label = if (useCountdown) "3s" else "Off",
                     active = useCountdown,
@@ -984,6 +1005,23 @@ fun RecorderOverlay(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                if (!isRecording && countdown == null) {
+                    Column(Modifier.fillMaxWidth().padding(end = 48.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ProfileSelector(profiles, selected, listeningMode, route, cameraKey, choose,
+                            { choose = it }, { fallbackMode = it }, {
+                                pausePlayback()
+                                monitorVoice = false
+                                engine.monitorEnabled = false
+                                draft = it
+                            })
+                    }
+                    draft?.let { initial ->
+                        ProfileSetup(initial, profiles, route, cameraKey, hasMicPermission, engine,
+                            { latestCameraBmp.get() }, { draft = null })
+                    }
+                }
                 if (source == RecorderSource.LIBRARY && !isRecording && countdown == null && libraryDurMs > 0L) {
                     val displayPos = (libraryScrubMs ?: libraryPosMs).coerceIn(0L, libraryDurMs)
                     Row(
@@ -1049,6 +1087,12 @@ fun RecorderOverlay(
                         }
                     }
 
+                    if (!isRecording && countdown == null) {
+                        ProfileButton(selected, listeningMode, profiles.all.isEmpty(), Modifier.align(Alignment.CenterEnd)) {
+                            choose = true
+                        }
+                    }
+
                     // Center: Classic circular shutter with subtle mic-level pulse ring
                     val pulseAlpha = if (isRecording) (0.28f + micLevel * 0.55f).coerceIn(0.25f, 0.85f) else 0.15f
                     Box(
@@ -1077,6 +1121,7 @@ fun RecorderOverlay(
                                         for (n in 3 downTo 1) {
                                             countdown = n
                                             delay(900L)
+                                            if (countdown == null) return@launch
                                         }
                                         countdown = null
                                         beginCapture()
@@ -1172,23 +1217,8 @@ fun RecorderOverlay(
                         cameraError?.let { Text(it, color = Pink) }
                     }
 
-                    Text("Listening Mode", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ListeningMode.entries.forEach { m ->
-                            val selected = listeningMode == m
-                            FilterChip(
-                                selected = selected,
-                                onClick = { listeningMode = m },
-                                label = {
-                                    Text(if (m == ListeningMode.HEADPHONES) "Headphones" else "Speakers (Room)")
-                                },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = Pink.copy(alpha = 0.25f),
-                                    selectedLabelColor = Color.White,
-                                ),
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
+                    OutlinedButton(onClick = { showOptionsSheet = false; choose = true }) {
+                        Text("Device profile · ${selected?.name ?: listeningMode.label}")
                     }
                     Text(
                         if (listeningMode == ListeningMode.HEADPHONES) {
@@ -1418,6 +1448,8 @@ internal fun RecorderReviewScreen(
     onQueued: () -> Unit,
     onRetake: () -> Unit,
     onDone: () -> Unit,
+    profiles: Profiles? = null,
+    checkResult: ((MixSettings) -> Unit)? = null,
 ) {
     val ctx = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -1425,14 +1457,15 @@ internal fun RecorderReviewScreen(
 
     var outputLayout by remember(take) { mutableStateOf(take.defaultOutputLayout) }
     var mix by remember(take) {
-        val initial = take.style.preset(take.listeningMode)
+        val base = take.style.preset(take.listeningMode)
+        val initial = take.setup?.apply(base) ?: base
         mutableStateOf(
             if (take.checkedGain != null) initial.copy(vocalVolume = take.checkedGain) else initial,
         )
     }
     var analysis by remember(take) { mutableStateOf<StudioAnalysis?>(null) }
     var original by remember(take) { mutableStateOf(false) }
-    var loop by remember(take) { mutableStateOf(false) }
+    var loop by remember(take) { mutableStateOf(checkResult != null) }
     var currentPosMs by remember(take) { mutableLongStateOf(0L) }
     var audioConfig by remember(take) {
         mutableStateOf(
@@ -1453,9 +1486,13 @@ internal fun RecorderReviewScreen(
     var exportedFile by remember { mutableStateOf<File?>(null) }
     var vizTick by remember { mutableIntStateOf(0) }
 
-    val videoViewRef = remember { AtomicReference<VideoView?>(null) }
+    var video by remember(outputLayout) { mutableStateOf<android.media.MediaPlayer?>(null) }
+    var slow by remember { mutableStateOf(false) }
+    var seeking by remember { mutableStateOf(false) }
+    var target by remember { mutableLongStateOf(0L) }
+    var request by remember { mutableLongStateOf(0L) }
     val bgVideoViewRef = remember { AtomicReference<VideoView?>(null) }
-    val stemPlayer = remember(take) { AudioStemMixer.LiveStemPreviewPlayer(take) }
+    val stemPlayer = remember(take) { AudioStemMixer.LiveStemPreviewPlayer(take, calibration = checkResult != null) }
 
     val mediaPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
@@ -1490,7 +1527,6 @@ internal fun RecorderReviewScreen(
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
     val playbackGen = remember(take) { AtomicLong(0L) }
     val currentLoop by rememberUpdatedState(loop)
-    val currentLayout by rememberUpdatedState(outputLayout)
 
     DisposableEffect(stemPlayer) {
         onDispose {
@@ -1502,24 +1538,16 @@ internal fun RecorderReviewScreen(
 
     // Analyze stems off the UI thread (streaming from disk) for waveforms, Smart Mix, and automation curves
     LaunchedEffect(take) {
+        if (checkResult != null) return@LaunchedEffect
         val result = withContext(Dispatchers.IO) { analyze(take) }
         analysis = result
         mix = mix.copy(curves = result.curves)
         if (!original) stemPlayer.settings = mix
     }
 
-    // Track live playhead position while playing
-    LaunchedEffect(playing, outputLayout) {
-        if (!playing) return@LaunchedEffect
-        while (playing) {
-            currentPosMs = stemPlayer.currentPositionMs.coerceIn(0L, take.durationMs)
-            delay(50L)
-        }
-    }
-
     // Drive Audio Mode visualizer preview smoothly while playing (and gentle idle motion)
     LaunchedEffect(outputLayout, playing) {
-        if (outputLayout != RecorderLayout.VISUALIZER) return@LaunchedEffect
+        if (checkResult != null || outputLayout != RecorderLayout.VISUALIZER) return@LaunchedEffect
         while (true) {
             vizTick++
             delay(33L)
@@ -1531,13 +1559,14 @@ internal fun RecorderReviewScreen(
 
     fun stopPreview() {
         playbackGen.incrementAndGet()
-        videoViewRef.get()?.pause()
+        video?.let { if (it.isPlaying) it.pause() }
+        seeking = false
         bgVideoViewRef.get()?.pause()
         stemPlayer.stop()
         playing = false
     }
 
-    DisposableEffect(lifecycleOwner, stemPlayer) {
+    DisposableEffect(lifecycleOwner, stemPlayer, video) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE) {
                 stopPreview()
@@ -1547,55 +1576,80 @@ internal fun RecorderReviewScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    fun startPreviewAt(startPos: Long) {
-        val clamped = startPos.coerceIn(0L, take.durationMs)
-        val gen = playbackGen.incrementAndGet()
-        val isVisualizer = currentLayout == RecorderLayout.VISUALIZER
-        if (!isVisualizer) {
-            val vv = videoViewRef.get() ?: return
-            vv.seekTo(clamped.toInt())
-            vv.start()
-        } else {
-            bgVideoViewRef.get()?.start()
-        }
-        currentPosMs = clamped
-        stemPlayer.loop = currentLoop && isVisualizer
-        stemPlayer.onComplete = {
-            mainHandler.post {
-                if (playbackGen.get() != gen || !playing) return@post
-                if (currentLoop && currentLayout != RecorderLayout.VISUALIZER) {
-                    startPreviewAt(0L)
-                } else {
-                    playing = false
-                    currentPosMs = 0L
-                    if (currentLayout != RecorderLayout.VISUALIZER) {
-                        videoViewRef.get()?.let { vv ->
-                            vv.pause()
-                            vv.seekTo(1)
-                        }
-                    } else {
-                        bgVideoViewRef.get()?.pause()
-                    }
-                }
-            }
-        }
-        stemPlayer.start(clamped, activeAuditionMix())
-        playing = true
+    fun transport(ms: Long, resume: Boolean) {
+        stopPreview()
+        target = ms.coerceIn(0L, take.durationMs)
+        currentPosMs = target
+        playing = resume
+        seeking = true
+        request++
     }
 
-    fun seekPreview(ms: Long) {
-        val clamped = ms.coerceIn(0L, take.durationMs)
-        currentPosMs = clamped
-        if (playing) {
-            if (outputLayout != RecorderLayout.VISUALIZER) {
-                videoViewRef.get()?.let { vv ->
-                    vv.seekTo(clamped.toInt())
-                    if (!vv.isPlaying) vv.start()
+    fun seekPreview(ms: Long) = transport(ms, playing)
+
+    // Serialize MediaPlayer seeks. Its completion callbacks carry no request ID.
+    LaunchedEffect(video, outputLayout) {
+        val mp = video
+        if (outputLayout != RecorderLayout.VISUALIZER && mp == null) return@LaunchedEffect
+        if (!seeking) transport(currentPosMs, playing)
+        androidx.compose.runtime.snapshotFlow { request }.collect {
+            if (!seeking) return@collect
+            val gen = playbackGen.get()
+            if (mp != null) {
+                val ready = kotlinx.coroutines.CompletableDeferred<Unit>()
+                mp.setOnSeekCompleteListener { ready.complete(Unit) }
+                mp.seekTo(target, android.media.MediaPlayer.SEEK_CLOSEST)
+                if (kotlinx.coroutines.withTimeoutOrNull(5000) { ready.await() } == null) {
+                    if (gen == playbackGen.get()) {
+                        stopPreview()
+                        Toast.makeText(ctx, "Video seek timed out. Tap play to retry.", Toast.LENGTH_SHORT).show()
+                    }
+                    return@collect
                 }
             }
-            stemPlayer.seekTo(clamped)
-        } else if (outputLayout != RecorderLayout.VISUALIZER) {
-            videoViewRef.get()?.seekTo(clamped.toInt())
+            if (gen != playbackGen.get()) return@collect
+            seeking = false
+            if (!playing) return@collect
+            stemPlayer.onComplete = {
+                mainHandler.post {
+                    if (playbackGen.get() == gen) transport(0L, currentLoop)
+                }
+            }
+            stemPlayer.start(target, activeAuditionMix(), if (slow) .5f else 1f)
+            if (mp == null) bgVideoViewRef.get()?.start()
+        }
+    }
+
+    LaunchedEffect(playing, seeking, video, request) {
+        if (!playing || seeking) return@LaunchedEffect
+        val mp = video
+        val speed = if (slow) .5f else 1f
+        var applied = 0f
+        var nextCorrection = target + 400
+        while (playing && !seeking) {
+            currentPosMs = stemPlayer.currentPositionMs.coerceIn(0L, take.durationMs)
+            if (mp != null && currentPosMs > target && currentPosMs < mp.duration - 50) {
+                // Audio owns the clock. Starting a new AudioTrack to correct video drift
+                // repeats the device's startup latency and can trap playback in a seek loop.
+                if (applied == 0f) {
+                    mp.playbackParams = mp.playbackParams.setSpeed(speed)
+                    mp.start()
+                    applied = speed
+                } else if (currentPosMs >= nextCorrection && mp.isPlaying) {
+                    val drift = mp.currentPosition - currentPosMs
+                    val adjusted = when {
+                        kotlin.math.abs(drift) < 35 -> speed
+                        drift > 0 -> speed * .95f
+                        else -> speed * 1.05f
+                    }
+                    if (adjusted != applied) {
+                        mp.playbackParams = mp.playbackParams.setSpeed(adjusted)
+                        applied = adjusted
+                    }
+                    nextCorrection = currentPosMs + 250
+                }
+            }
+            delay(20)
         }
     }
 
@@ -1605,7 +1659,7 @@ internal fun RecorderReviewScreen(
             return
         }
         val startPos = currentPosMs.let { if (it >= take.durationMs - 200L) 0L else it }
-        startPreviewAt(startPos)
+        transport(startPos, true)
     }
 
     fun updateMix(next: MixSettings) {
@@ -1626,7 +1680,7 @@ internal fun RecorderReviewScreen(
 
     fun switchOutputLayout(next: RecorderLayout) {
         if (next == outputLayout) return
-        stopPreview()
+        transport(currentPosMs, playing)
         outputLayout = next
         exportedFile = null
     }
@@ -1685,6 +1739,84 @@ internal fun RecorderReviewScreen(
                 }
             }
         }
+    }
+
+    @Composable
+    fun CameraPlayback() {
+        val activeVideoFile = if (outputLayout == RecorderLayout.SPLIT) take.splitVideoFile else take.cameraVideoFile
+        if (activeVideoFile != null) {
+            key(activeVideoFile.absolutePath) {
+                AndroidView(
+                    factory = { c ->
+                        VideoView(c).apply {
+                            holder.addCallback(object : android.view.SurfaceHolder.Callback {
+                                override fun surfaceCreated(holder: android.view.SurfaceHolder) = Unit
+                                override fun surfaceChanged(holder: android.view.SurfaceHolder, format: Int, width: Int, height: Int) = Unit
+                                override fun surfaceDestroyed(holder: android.view.SurfaceHolder) { video = null }
+                            })
+                            setVideoPath(activeVideoFile.absolutePath)
+                            setOnPreparedListener { mp ->
+                                mp.setVolume(0f, 0f)
+                                mp.isLooping = false
+                                video = mp
+                            }
+                            setOnCompletionListener {
+                                // Audio stemPlayer is the master clock for completion/loop restart
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+    }
+
+    if (checkResult != null) {
+        var scrub by remember { mutableStateOf<Float?>(null) }
+        Column(Modifier.fillMaxSize().background(Bg).safeDrawingPadding()
+            .padding(horizontal = 18.dp, vertical = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Review timing", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                IconButton(onDone) { Icon(Icons.Default.Close, "Close") }
+            }
+            Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (take.hasCameraVideo) {
+                    val height = androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp
+                    Box(Modifier.align(Alignment.CenterHorizontally)
+                        .height((height * .32f).coerceIn(148f, 310f).dp).aspectRatio(9f / 16f)
+                        .clip(RoundedCornerShape(14.dp)).background(Color.Black)
+                        .clickable { togglePreview() }) {
+                        CameraPlayback()
+                    }
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    IconButton(::togglePreview) {
+                        Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            if (playing) "Pause preview" else "Play preview", tint = SetupAccent)
+                    }
+                    Slider(scrub ?: currentPosMs.toFloat(), { scrub = it }, Modifier.weight(1f),
+                        valueRange = 0f..take.durationMs.toFloat(), onValueChangeFinished = {
+                            scrub?.let { seekPreview(it.toLong()) }
+                            scrub = null
+                        })
+                    Text(formatElapsed(scrub?.toLong() ?: currentPosMs), style = MaterialTheme.typography.labelMedium)
+                }
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FilterChip(loop, { loop = !loop }, { Text("Loop") })
+                    if (take.hasCameraVideo) FilterChip(slow, {
+                        slow = !slow
+                        seekPreview(currentPosMs)
+                    }, { Text(if (slow) "Slow motion · 0.5×" else "Normal speed · 1×") })
+                }
+                CheckControls(take, mix, ::updateMix)
+            }
+            HorizontalDivider(color = Color.White.copy(alpha = .12f))
+            SetupActions("Use timing", { stopPreview(); checkResult(mix) },
+                skipLabel = "Retry", skip = { stopPreview(); onRetake() })
+        }
+        return
     }
 
     Column(
@@ -1800,28 +1932,7 @@ internal fun RecorderReviewScreen(
                     }
                 }
             } else {
-                val activeVideoFile = if (outputLayout == RecorderLayout.SPLIT) take.splitVideoFile else take.cameraVideoFile
-                if (activeVideoFile != null) {
-                    key(activeVideoFile.absolutePath) {
-                        AndroidView(
-                            factory = { c ->
-                                VideoView(c).apply {
-                                    setVideoPath(activeVideoFile.absolutePath)
-                                    setOnPreparedListener { mp ->
-                                        mp.setVolume(0f, 0f)
-                                        mp.isLooping = false
-                                        seekTo(currentPosMs.toInt().coerceAtLeast(1))
-                                    }
-                                    setOnCompletionListener {
-                                        // Audio stemPlayer is the master clock for completion/loop restart
-                                    }
-                                    videoViewRef.set(this)
-                                }
-                            },
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-                }
+                CameraPlayback()
             }
 
             if (!playing) {
@@ -1837,7 +1948,7 @@ internal fun RecorderReviewScreen(
         }
 
         // Audio Mode customization (Visualizer + Image/Video Upload + Badge/Title)
-        if (outputLayout == RecorderLayout.VISUALIZER) {
+        if (checkResult == null && outputLayout == RecorderLayout.VISUALIZER) {
             Surface(shape = RoundedCornerShape(14.dp), color = Surface1) {
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text("Audio Output Style", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
@@ -1954,7 +2065,6 @@ internal fun RecorderReviewScreen(
             onSeek = { seekPreview(it) },
             onToggleLoop = {
                 loop = !loop
-                stemPlayer.loop = loop && outputLayout == RecorderLayout.VISUALIZER
             },
         )
 
@@ -1965,6 +2075,7 @@ internal fun RecorderReviewScreen(
             mix = mix,
             original = original,
             enabled = !exporting,
+            profiles = profiles,
             onMixChange = { updateMix(it) },
             onToggleCompare = { toggleCompare() },
         )

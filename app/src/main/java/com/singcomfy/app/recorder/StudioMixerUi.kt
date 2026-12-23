@@ -443,6 +443,7 @@ internal fun StudioMixerPanel(
     enabled: Boolean,
     onMixChange: (MixSettings) -> Unit,
     onToggleCompare: () -> Unit,
+    profiles: Profiles? = null,
 ) {
     var style by remember(take) { mutableStateOf(take.style) }
     var advanced by remember(take) { mutableStateOf(false) }
@@ -454,6 +455,8 @@ internal fun StudioMixerPanel(
     var message by remember(take) { mutableStateOf("") }
 
     val room = take.listeningMode == ListeningMode.SPEAKERS
+
+    val timing = remember(take) { take.setup?.let { ReviewTiming(it, profiles?.previous(it)) } }
 
     fun applySmartMix() {
         val a = analysis
@@ -467,7 +470,7 @@ internal fun StudioMixerPanel(
         }
         val heldVoice = if (MixParam.VOCAL_VOLUME in locked) mix.vocalVolume else null
         val heldMusic = if (MixParam.MUSIC_VOLUME in locked) mix.musicVolume else null
-        val autoSync = !room && style != VocalStyle.Raw && MixParam.SYNC_OFFSET !in locked
+        val autoSync = timing?.base?.vocal == null && timing?.voice == null && !room && style != VocalStyle.Raw && MixParam.SYNC_OFFSET !in locked
         val sync = if (autoSync) a.vocalSyncMs ?: mix.syncOffsetMs else mix.syncOffsetMs
         var next = a.suggest(style, take.listeningMode, sync, heldVoice, heldMusic)
         next = next.copy(syncOffsetMs = sync, audioOffsetMs = mix.audioOffsetMs)
@@ -638,6 +641,9 @@ internal fun StudioMixerPanel(
             }
 
             // Parameter Controls
+            if (advanced && group == MixGroup.TIMING && timing != null && profiles != null) {
+                RememberTiming(timing, mix, profiles)
+            }
             val visibleParams = if (advanced) group.params else BASIC_PARAMS
             visibleParams.forEach { param ->
                 ParamControlRow(
@@ -651,7 +657,10 @@ internal fun StudioMixerPanel(
                     },
                     onValueChange = { v ->
                         if (param == MixParam.SYNC_OFFSET) locked = locked + param
-                        onMixChange(mix.withParam(param, v))
+                        val updated = mix.withParam(param, v)
+                        if (param == MixParam.SYNC_OFFSET) timing?.voice = updated.syncOffsetMs
+                        if (param == MixParam.AUDIO_OFFSET) timing?.picture = updated.audioOffsetMs
+                        onMixChange(updated)
                     },
                 )
             }
@@ -700,6 +709,8 @@ internal fun StudioMixerPanel(
                         changes = emptyList()
                         style = VocalStyle.Raw
                         message = "Reset to original."
+                        timing?.voice = null
+                        timing?.picture = null
                         onMixChange(VocalStyle.Raw.preset(take.listeningMode).copy(curves = analysis?.curves))
                     },
                     enabled = enabled,

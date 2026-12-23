@@ -47,6 +47,10 @@ import kotlin.math.sqrt
  * so the user can choose Split, Selfie, or Audio (Visualizer / Image / Video) after recording.
  */
 class VideoRecorderEngine(private val context: Context) {
+    @Volatile internal var activeMic: AudioDeviceInfo? = null
+    internal val captureStartNs get() = startNs
+    @Volatile internal var checking = false
+
     companion object {
         const val WIDTH = 720
         const val HEIGHT = 1280
@@ -56,14 +60,14 @@ class VideoRecorderEngine(private val context: Context) {
 
         /** True only when a wired, USB, Bluetooth, or hearing-aid headphone output route is active. */
         fun hasHeadphoneOutputRoute(context: Context): Boolean {
-            val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
-            val outputs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            val outputs = listOfNotNull(mediaOutput(context))
             return outputs.any { dev ->
                 when (dev.type) {
                     AudioDeviceInfo.TYPE_WIRED_HEADSET,
-                    AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+                    AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> true
                     AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
-                    AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> true
+                    AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> Regex("headphones?|earbuds?|headset|earphones?", RegexOption.IGNORE_CASE)
+                        .containsMatchIn(dev.productName)
                     else -> (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && dev.type == AudioDeviceInfo.TYPE_USB_HEADSET) ||
                         (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && dev.type == AudioDeviceInfo.TYPE_HEARING_AID) ||
                         (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && dev.type == AudioDeviceInfo.TYPE_BLE_HEADSET)
@@ -364,6 +368,7 @@ class VideoRecorderEngine(private val context: Context) {
                     val count = recorder.read(readBuf, 0, readBuf.size)
                     if (count <= 0) continue
                     val readEndNs = System.nanoTime()
+                    activeMic = recorder.routedDevice
                     val firstFrame = readFrames
                     readFrames += count
                     // AudioRecord's frame counter starts with the monitor, before Record.
@@ -432,11 +437,11 @@ class VideoRecorderEngine(private val context: Context) {
                                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                                     builder.setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
                                 }
-                                builder.build().apply { play() }
+                                builder.build().apply { play(); write(ShortArray(512), 0, 512, AudioTrack.WRITE_NON_BLOCKING) }
                             }.getOrNull()
                         }
                         val track = monTrack
-                        if (track != null) {
+                        if (track != null && track.routedDevice?.id == mediaOutput(context)?.id && hasHeadphoneOutputRoute(context)) {
                             val monSettings = monitorStyle.preset(ListeningMode.HEADPHONES)
                                 .copy(vocalVolume = monitorGain * 0.6f)
                             for (i in 0 until count) {
@@ -656,7 +661,8 @@ class VideoRecorderEngine(private val context: Context) {
     fun stopRecording(): RecordedTake? {
         if (!recording.getAndSet(false)) return null
         val durationMs = ((System.nanoTime() - startNs) / 1_000_000L).coerceAtLeast(300L)
-        videoThread?.join(5000)
+        // Do not expose an MP4 to Review until the muxer has written the index.
+        videoThread?.join()
         videoThread = null
 
         runCatching { vocalOut?.flush(); vocalOut?.close() }

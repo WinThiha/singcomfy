@@ -89,6 +89,7 @@ data class AudioOutputConfig(
 )
 
 data class RecordedTake(
+    val setup: CaptureSetup? = null,
     val style: VocalStyle = VocalStyle.Natural,
     val checkedGain: Float? = null,
     val splitVideoFile: File?,

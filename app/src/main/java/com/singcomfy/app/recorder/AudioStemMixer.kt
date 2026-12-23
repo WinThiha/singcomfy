@@ -432,39 +432,31 @@ object AudioStemMixer {
     }
 
     /** Real-time preview player driven by a background thread feeding AudioTrack (streams from disk). */
-    class LiveStemPreviewPlayer(private val take: RecordedTake) {
+    class LiveStemPreviewPlayer(private val take: RecordedTake, private val calibration: Boolean = false) {
         private val vocalRate = take.vocalSampleRate
         private val backingRate = take.backingSampleRate
         private val backingCh = take.backingChannels.coerceIn(1, 2)
         private val totalFrames = ((take.durationMs / 1000.0) * OUT_SAMPLE_RATE).toInt().coerceAtLeast(1)
 
         @Volatile var settings = MixSettings()
-        @Volatile var loop = false
-        @Volatile var currentPositionMs: Long = 0L
-            private set
+        @Volatile private var output: AudioTrack? = null
+        @Volatile private var origin = 0L
+        val currentPositionMs: Long get() = origin + (output?.let {
+            runCatching { it.playbackHeadPosition.toLong() }.getOrDefault(0L)
+        } ?: 0L) * 1000 / OUT_SAMPLE_RATE
         @Volatile var onComplete: (() -> Unit)? = null
         val visualizerBins = FloatArray(28)
 
-        @Volatile private var running = false
-        private val pendingSeekFrame = AtomicInteger(-1)
+        private val generation = AtomicInteger()
         private var thread: Thread? = null
 
-        fun seekTo(offsetMs: Long) {
-            val clampedMs = offsetMs.coerceIn(0L, take.durationMs)
-            val targetFrame = ((clampedMs / 1000.0) * OUT_SAMPLE_RATE).toInt().coerceIn(0, totalFrames - 1)
-            currentPositionMs = clampedMs
-            if (running) {
-                pendingSeekFrame.set(targetFrame)
-            }
-        }
-
-        fun start(offsetMs: Long, initialSettings: MixSettings) {
+        fun start(offsetMs: Long, initialSettings: MixSettings, speed: Float = 1f) {
             stop()
+            val id = generation.get()
+            val finished = onComplete
             settings = initialSettings
-            pendingSeekFrame.set(-1)
-            running = true
-            val startFrame = ((offsetMs / 1000.0) * OUT_SAMPLE_RATE).toInt().coerceIn(0, totalFrames - 1)
-            currentPositionMs = offsetMs.coerceIn(0L, take.durationMs)
+            origin = offsetMs.coerceIn(0L, take.durationMs)
+            val startFrame = (origin * OUT_SAMPLE_RATE / 1000).toInt().coerceAtMost(totalFrames - 1)
             thread = Thread({
                 val vocal = openPcmStream(take.vocalPcmFile, 1, vocalRate)
                 val backing = openPcmStream(take.backingPcmFile, backingCh, backingRate)
@@ -490,36 +482,29 @@ object AudioStemMixer {
                     .setBufferSizeInBytes(minBuf * 2)
                     .setTransferMode(AudioTrack.MODE_STREAM)
                     .build()
-                val proc = StudioMixProcessor(OUT_SAMPLE_RATE)
+                val proc = if (calibration) null else StudioMixProcessor(OUT_SAMPLE_RATE)
                 val mixOut = FloatArray(2)
                 val chunkFrames = 1024
                 val outBuf = ShortArray(chunkFrames * 2)
                 var frame = startFrame
                 var completedNaturally = false
                 try {
+                    if (generation.get() != id) return@Thread
+                    if (speed != 1f) track.playbackRate = (OUT_SAMPLE_RATE * speed).toInt()
+                    output = track
+                    android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO)
                     track.play()
-                    while (running) {
-                        val seekTarget = pendingSeekFrame.getAndSet(-1)
-                        if (seekTarget >= 0) {
-                            frame = seekTarget.coerceIn(0, totalFrames - 1)
-                            currentPositionMs = (frame * 1000L) / OUT_SAMPLE_RATE
-                            proc.reset()
-                            runCatching {
-                                track.pause()
-                                track.flush()
-                                track.play()
-                            }
-                        }
+                    while (generation.get() == id) {
                         if (frame >= totalFrames) {
-                            if (loop) {
-                                frame = 0
-                                currentPositionMs = 0L
-                                proc.reset()
-                            } else {
-                                completedNaturally = true
-                                currentPositionMs = 0L
-                                break
+                            // Some devices stop advancing the head just short of the final sample.
+                            val deadline = android.os.SystemClock.elapsedRealtime() +
+                                track.bufferSizeInFrames * 1000L / track.playbackRate + 250
+                            while (generation.get() == id && track.playbackHeadPosition < frame - startFrame &&
+                                android.os.SystemClock.elapsedRealtime() < deadline) {
+                                Thread.sleep(5)
                             }
+                            completedNaturally = generation.get() == id
+                            break
                         }
                         val s = settings
                         val syncFrames = ((s.syncOffsetMs / 1000.0) * OUT_SAMPLE_RATE).toInt()
@@ -531,13 +516,18 @@ object AudioStemMixer {
                             val vSample = if (vocal != null && vIdx >= 0) vocal.sampleAt(vIdx, 0) else 0f
                             val bL = backing?.sampleAt(f, 0) ?: 0f
                             val bR = backing?.sampleAt(f, 1) ?: 0f
-                            proc.processFrame(vSample, bL, bR, vIdx, s, mixOut)
+                            if (proc == null) {
+                                // Keep the raw clap transient intact. Include the reference beat
+                                // even in speaker mode so the combined check can be compared.
+                                mixOut[0] = (vSample + bL).coerceIn(-1f, 1f)
+                                mixOut[1] = (vSample + bR).coerceIn(-1f, 1f)
+                            } else proc.processFrame(vSample, bL, bR, vIdx, s, mixOut)
                             outBuf[i * 2] = (mixOut[0] * 32767f).toInt().coerceIn(-32768, 32767).toShort()
                             outBuf[i * 2 + 1] = (mixOut[1] * 32767f).toInt().coerceIn(-32768, 32767).toShort()
                         }
                         // Update live visualizer bins from mixed chunk
                         val binSpan = max(1, n / visualizerBins.size)
-                        for (b in visualizerBins.indices) {
+                        if (!calibration) for (b in visualizerBins.indices) {
                             var peak = 0f
                             val start = b * binSpan
                             val end = min(n, start + binSpan)
@@ -548,27 +538,26 @@ object AudioStemMixer {
                             val target = (peak * 1.9f).coerceIn(0f, 1f)
                             visualizerBins[b] = visualizerBins[b] * 0.65f + target * 0.35f
                         }
-                        track.write(outBuf, 0, n * 2)
-                        frame += n
-                        currentPositionMs = (frame * 1000L) / OUT_SAMPLE_RATE
+                        val written = track.write(outBuf, 0, n * 2)
+                        if (written <= 0) break
+                        frame += written / 2
                     }
                 } finally {
-                    runCatching { track.stop() }
+                    runCatching { track.pause(); track.flush() }
                     runCatching { track.release() }
                     vocal?.close()
                     backing?.close()
                     for (b in visualizerBins.indices) visualizerBins[b] = 0f
-                    if (completedNaturally) {
-                        running = false
-                        onComplete?.invoke()
-                    }
+                    if (completedNaturally) finished?.invoke()
                 }
             }, "SingComfyPreviewMix").apply { start() }
         }
 
         fun stop() {
-            running = false
-            thread?.join(400)
+            generation.incrementAndGet()
+            output?.let { runCatching { it.pause(); it.flush() } }
+            thread?.join(80)
+            output = null
             thread = null
         }
     }
@@ -645,7 +634,11 @@ object AudioStemMixer {
             setInteger(MediaFormat.KEY_BIT_RATE, 192_000)
             setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16384)
         }
-        val audioEncoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+        val codecName = android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS)
+            .findEncoderForFormat(audioFormat) ?: error("AAC encoder unavailable")
+        var priming = AacDelay.packets(codecName, audioFormat)
+        var audioOriginUs: Long? = null
+        val audioEncoder = MediaCodec.createByCodecName(codecName)
         audioEncoder.configure(audioFormat, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
         audioEncoder.start()
 
@@ -735,8 +728,14 @@ object AudioStemMixer {
                         }
                         outIdx >= 0 -> {
                             if ((info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0 && info.size > 0) {
-                                writeVideoThrough(info.presentationTimeUs)
-                                muxer.writeSampleData(muxerAudioTrack, audioEncoder.getOutputBuffer(outIdx)!!, info)
+                                if (priming > 0) {
+                                    priming--
+                                } else {
+                                    val origin = audioOriginUs ?: info.presentationTimeUs.also { audioOriginUs = it }
+                                    info.presentationTimeUs -= origin
+                                    writeVideoThrough(info.presentationTimeUs)
+                                    muxer.writeSampleData(muxerAudioTrack, audioEncoder.getOutputBuffer(outIdx)!!, info)
+                                }
                             }
                             audioEncoder.releaseOutputBuffer(outIdx, false)
                             outputDone = (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
