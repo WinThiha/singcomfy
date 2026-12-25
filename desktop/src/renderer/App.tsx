@@ -5,22 +5,19 @@ import type {
   AbLoop,
   AppStateSnapshot,
   AppTab,
-  DockTab,
   LocalTrack,
   QueueItem,
   UpdateState,
 } from '@shared/types'
 import { LocalAudioEngine, type LocalDspMode } from './audio/localAudioEngine'
-import { Icon } from './components/Icons'
 import { LibraryView } from './components/LibraryView'
-import { NavRail } from './components/NavRail'
 import { QueueView } from './components/QueueView'
-import { RecorderDockPanel } from './components/RecorderDockPanel'
+import { RecorderDockPanel, type ProfileHeaderSummary } from './components/RecorderDockPanel'
 import { RecorderReviewModal } from './components/RecorderReviewModal'
 import { SettingsView } from './components/SettingsView'
 import { SingStageHost } from './components/SingStageHost'
 import { SongbookView } from './components/SongbookView'
-import { fmtSemis, SoundStudioDock } from './components/SoundStudioDock'
+import { SoundStudioDock } from './components/SoundStudioDock'
 import { TopChrome } from './components/TopChrome'
 import { UpdateBanner } from './components/UpdateBanner'
 import type { RecordedTake } from './recorder/recorderEngine'
@@ -30,6 +27,8 @@ const INITIAL_STATE: AppStateSnapshot = {
   liveRunning: false,
   activeTarget: { kind: 'web', key: null },
   bookmarks: [],
+  localBookmarks: [],
+  savedRecordings: [],
   memories: {},
   queue: [],
   settings: {
@@ -67,7 +66,15 @@ export function App(): React.ReactElement {
   const [appState, setAppState] = useState<AppStateSnapshot>(INITIAL_STATE)
   const [updateState, setUpdateState] = useState<UpdateState | null>(null)
   const [activeTab, setActiveTab] = useState<AppTab>('sing')
-  const [dockTab, setDockTab] = useState<DockTab>('fx')
+  const [recordStudioOpen, setRecordStudioOpen] = useState(false)
+  const [eqOpen, setEqOpen] = useState(false)
+  const [profileModalOpen, setProfileModalOpen] = useState(false)
+  const [recordingElapsed, setRecordingElapsed] = useState('00:00')
+  const [profileSummary, setProfileSummary] = useState<ProfileHeaderSummary>({
+    label: 'Device setup',
+    ready: false,
+    needsSetup: false,
+  })
 
   // Local player state (owned by permanently-mounted LibraryView video host + LocalAudioEngine)
   const [activeLocalTrack, setActiveLocalTrack] = useState<LocalTrack | null>(null)
@@ -80,6 +87,13 @@ export function App(): React.ReactElement {
   const [localDspMode, setLocalDspMode] = useState<LocalDspMode>('idle')
   const [isRecording, setIsRecording] = useState(false)
   const [recordedTake, setRecordedTake] = useState<RecordedTake | null>(null)
+  const [modalOpen, setModalOpen] = useState(false)
+
+  useEffect(() => {
+    const onModal = (ev: Event) => setModalOpen(Boolean((ev as CustomEvent<boolean>).detail))
+    window.addEventListener('singcomfy:modal-open', onModal)
+    return () => window.removeEventListener('singcomfy:modal-open', onModal)
+  }, [])
   const [statusToast, setStatusToast] = useState<{
     message: string
     tone?: 'info' | 'warning' | 'error'
@@ -533,50 +547,125 @@ export function App(): React.ReactElement {
     return activeDspMode === 'loading' ? 'Loading Signalsmith…' : 'Signalsmith Ready'
   })()
 
-  const nowPlayingText = isLocalContext
-    ? `${localPlaying ? 'Playing' : 'Paused'} · ${activeLocalTrack?.title ?? directStreamTitle ?? 'Local Player'}`
-    : `${appState.browser.playing ? 'Playing' : 'Ready'} · ${appState.browser.title || 'Sing Browser'}`
+  const engineDotTone: 'ok' | 'warn' | 'idle' =
+    appState.liveRunning || activeDspMode === 'cors_unsupported'
+      ? 'warn'
+      : activeDspMode === 'idle'
+        ? 'idle'
+        : 'ok'
 
-  const dockOpen = appState.settings.dockOpen
+  const handleToggleRecordStudio = useCallback((): void => {
+    if (isRecording) {
+      showInlineToast('Stop recording before leaving Record Studio.', 'info')
+      return
+    }
+    setRecordStudioOpen((prev) => {
+      const next = !prev
+      if (next) setEqOpen(false)
+      return next
+    })
+  }, [isRecording, showInlineToast])
 
   return (
     <div className="app-shell">
       <TopChrome
-        browser={appState.browser}
-        isBookmarked={isCurrentBookmarked}
-        onNavigate={(q, karaoke) => {
-          pauseLocalPlayback()
-          setActiveTab('sing')
-          void window.singcomfy.browser.navigate(q, karaoke)
-        }}
-        onBack={() => void window.singcomfy.browser.goBack()}
-        onForward={() => void window.singcomfy.browser.goForward()}
-        onReload={() => void window.singcomfy.browser.reload()}
-        onToggleBookmark={() =>
-          void window.singcomfy.songbook.toggleBookmark(appState.browser.url, appState.browser.title)
-        }
+        activeTab={activeTab}
+        queueCount={appState.queue.length}
+        profileLabel={profileSummary.label}
+        profileReady={profileSummary.ready}
+        profileNeedsSetup={profileSummary.needsSetup}
+        recordStudioOpen={recordStudioOpen}
+        isRecording={isRecording}
+        recordingElapsed={recordingElapsed}
+        onSelectTab={(tab) => setActiveTab(tab)}
+        onOpenProfileModal={() => setProfileModalOpen(true)}
+        onToggleRecordStudio={handleToggleRecordStudio}
         onMinimize={() => void window.singcomfy.window.minimize()}
         onMaximize={() => void window.singcomfy.window.maximize()}
         onClose={() => void window.singcomfy.window.close()}
       />
       {updateState && <UpdateBanner state={updateState} />}
 
-      <div className={`studio-body${dockOpen ? '' : ' dock-closed'}`}>
-        <NavRail
-          activeTab={activeTab}
-          queueCount={appState.queue.length}
-          onSelectTab={(tab) => setActiveTab(tab)}
-        />
-
+      <RecorderDockPanel
+        visible={recordStudioOpen && !recordedTake}
+        profileModalOpen={profileModalOpen && !recordedTake}
+        onOpenProfileModal={() => setProfileModalOpen(true)}
+        onCloseProfileModal={() => setProfileModalOpen(false)}
+        onProfileSummaryChange={setProfileSummary}
+        onElapsedChange={setRecordingElapsed}
+        fx={appState.fx}
+        onUpdateFx={(partial) => void window.singcomfy.fx.update(partial)}
+        onStepPitch={(delta) => void window.singcomfy.fx.stepPitch(delta)}
+        activeTargetKind={appState.activeTarget.kind}
+        songTitle={
+          appState.activeTarget.kind === 'local'
+            ? activeLocalTrack?.title || directStreamTitle || 'Local Track'
+            : appState.browser.title || 'Sing Browser'
+        }
+        localVideoEl={mediaElRef.current}
+        localEngine={localEngineRef.current}
+        isSourcePlaying={
+          appState.activeTarget.kind === 'local' ? localPlaying : appState.browser.playing
+        }
+        onStartPlayback={() => {
+          if (appState.activeTarget.kind === 'local') {
+            void localEngineRef.current?.play().catch(() => {})
+          } else if (!appState.browser.playing) {
+            void window.singcomfy.browser.togglePlay()
+          }
+        }}
+        onPausePlayback={() => {
+          if (appState.activeTarget.kind === 'local') {
+            pauseLocalPlayback()
+          } else {
+            void window.singcomfy.browser.pauseAll()
+          }
+        }}
+        onRecordingStateChange={setIsRecording}
+        onTakeCompleted={(take) => setRecordedTake(take)}
+        onToast={showInlineToast}
+        bottomConsole={
+          <SoundStudioDock
+            fx={appState.fx}
+            loop={activeLoop}
+            hasMedia={activeHasMedia}
+            liveRunning={appState.liveRunning}
+            wsolaFallbackActive={activeDspMode === 'wsola_fallback'}
+            eqOpen={eqOpen}
+            customEqPresets={appState.settings.customEqPresets}
+            engineStatusText={engineStatusText}
+            engineDotTone={engineDotTone}
+            statusToast={statusToast}
+            onToggleEq={() => setEqOpen((v) => !v)}
+            onUpdateFx={(partial) => void window.singcomfy.fx.update(partial)}
+            onStepPitch={(delta) => void window.singcomfy.fx.stepPitch(delta)}
+            onResetAll={() => void window.singcomfy.fx.resetAll()}
+            onSaveCustomEq={(name, gains) => void window.singcomfy.fx.saveCustomEq(name, gains)}
+            onDeleteCustomEq={(name) => void window.singcomfy.fx.deleteCustomEq(name)}
+            onSetLoopA={handleSetLoopA}
+            onSetLoopB={handleSetLoopB}
+            onClearLoop={handleClearLoop}
+            onRevealFile={(path) => void window.singcomfy.recorder.revealFile(path)}
+          />
+        }
+      >
         <main className="main-pane" aria-label={`${activeTab} view`}>
           {activeTab === 'sing' ? (
             <SingStageHost
-              visible={activeTab === 'sing' && !recordedTake}
+              visible={activeTab === 'sing' && !recordedTake && !modalOpen}
+              compact={recordStudioOpen || isRecording}
               browser={appState.browser}
-              onNavigate={(url) => {
+              isBookmarked={isCurrentBookmarked}
+              onNavigate={(q, karaoke) => {
                 pauseLocalPlayback()
-                void window.singcomfy.browser.navigate(url, false)
+                void window.singcomfy.browser.navigate(q, karaoke)
               }}
+              onBack={() => void window.singcomfy.browser.goBack()}
+              onForward={() => void window.singcomfy.browser.goForward()}
+              onReload={() => void window.singcomfy.browser.reload()}
+              onToggleBookmark={() =>
+                void window.singcomfy.songbook.toggleBookmark(appState.browser.url, appState.browser.title)
+              }
               onResetRestored={() => {
                 void window.singcomfy.fx.update({ pitchSemitones: 0, tempo: 1, vocalRemoval: 0 })
                 void window.singcomfy.browser.dismissRestoredHint()
@@ -601,6 +690,7 @@ export function App(): React.ReactElement {
               tracks={appState.localTracks}
               watchedFolders={appState.settings.watchedFolders}
               memories={appState.memories}
+              localBookmarks={appState.localBookmarks}
               activeTrack={activeLocalTrack}
               directStreamTitle={directStreamTitle}
               playing={localPlaying}
@@ -623,6 +713,14 @@ export function App(): React.ReactElement {
                   trackId: track.id,
                 })
               }
+              onToggleBookmark={(track) =>
+                void window.singcomfy.songbook.toggleLocalBookmark(
+                  track.id,
+                  track.title,
+                  track.artist,
+                  track.isVideo,
+                )
+              }
               onOpenFiles={() => void window.singcomfy.library.openFilesDialog()}
               onOpenDirectLink={(url) => void window.singcomfy.library.openDirectLink(url)}
               onAddFolder={() => void window.singcomfy.library.addWatchedFolder()}
@@ -634,6 +732,9 @@ export function App(): React.ReactElement {
           {activeTab === 'songbook' ? (
             <SongbookView
               bookmarks={appState.bookmarks}
+              localBookmarks={appState.localBookmarks}
+              localTracks={appState.localTracks}
+              savedRecordings={appState.savedRecordings}
               memories={appState.memories}
               onOpenBookmark={(url) => {
                 pauseLocalPlayback()
@@ -641,6 +742,8 @@ export function App(): React.ReactElement {
                 void window.singcomfy.browser.navigate(url, false)
               }}
               onRemoveBookmark={(url) => void window.singcomfy.songbook.removeBookmark(url)}
+              onOpenLocalTrack={(track) => void startLocalTrack(track)}
+              onRemoveLocalBookmark={(trackId) => void window.singcomfy.songbook.removeLocalBookmark(trackId)}
               onAddToQueue={(b) =>
                 void window.singcomfy.queue.add({
                   kind: 'web',
@@ -650,6 +753,17 @@ export function App(): React.ReactElement {
                   videoKey: b.videoKey,
                 })
               }
+              onAddLocalToQueue={(track) =>
+                void window.singcomfy.queue.add({
+                  kind: 'local',
+                  title: track.title,
+                  subtitle: track.artist || track.format,
+                  trackId: track.id,
+                })
+              }
+              onPlayRecording={(filePath) => void window.singcomfy.recorder.playRecording(filePath)}
+              onRevealRecording={(filePath) => void window.singcomfy.recorder.revealFile(filePath)}
+              onDeleteRecording={(filePath) => void window.singcomfy.recorder.deleteRecording(filePath)}
               onExportJson={() => void window.singcomfy.songbook.exportJson()}
               onImportJson={() => void window.singcomfy.songbook.importJson()}
             />
@@ -665,7 +779,6 @@ export function App(): React.ReactElement {
               onClear={() => void window.singcomfy.queue.clear()}
             />
           ) : null}
-
 
           {activeTab === 'settings' ? (
             <SettingsView
@@ -686,69 +799,7 @@ export function App(): React.ReactElement {
             />
           ) : null}
         </main>
-
-        {dockOpen ? (
-          <SoundStudioDock
-            fx={appState.fx}
-            loop={activeLoop}
-            hasMedia={activeHasMedia}
-            liveRunning={appState.liveRunning}
-            wsolaFallbackActive={activeDspMode === 'wsola_fallback'}
-            dockTab={dockTab}
-            customEqPresets={appState.settings.customEqPresets}
-            onSelectTab={setDockTab}
-            onCollapse={() => {
-              if (isRecording) {
-                showInlineToast('Stop recording before collapsing Sound Studio.', 'info')
-                return
-              }
-              void window.singcomfy.settings.update({ dockOpen: false })
-            }}
-            onUpdateFx={(partial) => void window.singcomfy.fx.update(partial)}
-            onStepPitch={(delta) => void window.singcomfy.fx.stepPitch(delta)}
-            onResetAll={() => void window.singcomfy.fx.resetAll()}
-            onSaveCustomEq={(name, gains) => void window.singcomfy.fx.saveCustomEq(name, gains)}
-            onDeleteCustomEq={(name) => void window.singcomfy.fx.deleteCustomEq(name)}
-            onSetLoopA={handleSetLoopA}
-            onSetLoopB={handleSetLoopB}
-            onClearLoop={handleClearLoop}
-            isRecording={isRecording}
-            recorderPanel={
-              <RecorderDockPanel
-                visible={dockTab === 'record' && !recordedTake}
-                activeTargetKind={appState.activeTarget.kind}
-                songTitle={
-                  appState.activeTarget.kind === 'local'
-                    ? activeLocalTrack?.title || directStreamTitle || 'Local Track'
-                    : appState.browser.title || 'Sing Browser'
-                }
-                localVideoEl={mediaElRef.current}
-                localEngine={localEngineRef.current}
-                isSourcePlaying={
-                  appState.activeTarget.kind === 'local' ? localPlaying : appState.browser.playing
-                }
-                onStartPlayback={() => {
-                  if (appState.activeTarget.kind === 'local') {
-                    void localEngineRef.current?.play().catch(() => {})
-                  } else if (!appState.browser.playing) {
-                    void window.singcomfy.browser.togglePlay()
-                  }
-                }}
-                onPausePlayback={() => {
-                  if (appState.activeTarget.kind === 'local') {
-                    pauseLocalPlayback()
-                  } else {
-                    void window.singcomfy.browser.pauseAll()
-                  }
-                }}
-                onRecordingStateChange={setIsRecording}
-                onTakeCompleted={(take) => setRecordedTake(take)}
-                onToast={showInlineToast}
-              />
-            }
-          />
-        ) : null}
-      </div>
+      </RecorderDockPanel>
 
       {recordedTake ? (
         <RecorderReviewModal
@@ -762,95 +813,6 @@ export function App(): React.ReactElement {
           onToast={showInlineToast}
         />
       ) : null}
-
-      {!dockOpen ? (
-        <div className="bottom-dock-bar">
-          <button
-            type="button"
-            className="icon-btn bordered"
-            aria-label="Key down"
-            onClick={() => void window.singcomfy.fx.stepPitch(-1)}
-          >
-            <Icon name="minus" />
-          </button>
-          <span className="badge key mono">KEY {fmtSemis(appState.fx.pitchSemitones)}</span>
-          <button
-            type="button"
-            className="icon-btn bordered"
-            aria-label="Key up"
-            onClick={() => void window.singcomfy.fx.stepPitch(1)}
-          >
-            <Icon name="plus" />
-          </button>
-          <button
-            type="button"
-            className="btn-soft"
-            aria-pressed={appState.fx.vocalRemoval > 0.05}
-            onClick={() =>
-              void window.singcomfy.fx.update({
-                vocalRemoval: appState.fx.vocalRemoval > 0.05 ? 0 : 0.85,
-              })
-            }
-          >
-            Vocal {appState.fx.vocalRemoval > 0.05 ? `${Math.round(appState.fx.vocalRemoval * 100)}%` : 'Off'}
-          </button>
-          <button
-            type="button"
-            className="btn-primary"
-            onClick={() => void window.singcomfy.settings.update({ dockOpen: true })}
-          >
-            <Icon name="sliders" />
-            Sound Studio
-          </button>
-        </div>
-      ) : null}
-
-      <footer className="status-bar">
-        <span className="status-engine">
-          <i
-            className={`status-dot${
-              appState.liveRunning || activeDspMode === 'cors_unsupported'
-                ? ' warn'
-                : activeDspMode === 'idle'
-                  ? ' idle'
-                  : ''
-            }`}
-            aria-hidden="true"
-          />
-          {engineStatusText}
-        </span>
-
-        {statusToast ? (
-          <span
-            className="status-song"
-            role="status"
-            style={{
-              color:
-                statusToast.tone === 'error'
-                  ? 'var(--danger)'
-                  : statusToast.tone === 'warning'
-                    ? 'var(--gold)'
-                    : 'var(--text)',
-              fontWeight: 500,
-            }}
-          >
-            {statusToast.savedPath && (
-              <button type="button" className="mini-chip" onClick={() => void window.singcomfy.recorder.revealFile(statusToast.savedPath!)}>
-                Show in Folder
-              </button>
-            )}
-            {statusToast.message}
-          </span>
-        ) : (
-          <span className="status-song">{nowPlayingText}</span>
-        )}
-
-        <span className="badge key mono">KEY {fmtSemis(appState.fx.pitchSemitones)}</span>
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, whiteSpace: 'nowrap' }}>
-          <Icon name="headphones" />
-          {appState.settings.outputDeviceLabel}
-        </span>
-      </footer>
     </div>
   )
 }

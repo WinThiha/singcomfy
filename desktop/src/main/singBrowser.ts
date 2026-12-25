@@ -511,11 +511,16 @@ export class SingBrowserController {
     if (!this.view.webContents.isDestroyed()) this.view.webContents.close({ waitForBeforeUnload: false })
   }
 
+  private lastAppliedBounds = ''
   private layout = (): void => {
     if (this.disposed || this.parentWindow.isDestroyed()) return
     this.view.setVisible(this.visible && !this.telemetry.crashed)
     const { width, height } = this.parentWindow.getContentBounds()
-    this.view.setBounds(this.telemetry.isFullscreen ? { x: 0, y: 0, width, height } : this.bounds)
+    const target = this.telemetry.isFullscreen ? { x: 0, y: 0, width, height } : this.bounds
+    const key = `${target.x},${target.y},${target.width},${target.height}`
+    if (key === this.lastAppliedBounds) return
+    this.lastAppliedBounds = key
+    this.view.setBounds(target)
   }
 
   private load(url: string, onCommit?: NavigationCommit): void {

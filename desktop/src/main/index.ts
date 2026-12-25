@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs'
-import { writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { unlink, writeFile } from 'node:fs/promises'
+import { basename, extname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { app, BrowserWindow, dialog, ipcMain, Menu, net, powerSaveBlocker, screen, shell } from 'electron'
 import type { BrowserLoopAction } from '../dsp/webDspBridge'
@@ -95,14 +95,19 @@ async function createStudio(): Promise<void> {
     updateTimer = setTimeout(() => void updater.startAutoCheck(), 3000)
   })
 
+  let boundsTimer: ReturnType<typeof setTimeout> | undefined
   const saveBounds = (): void => {
     state.windowBounds = { ...win.getNormalBounds(), maximized: win.isMaximized() }
     store.save()
   }
-  win.on('resize', saveBounds)
-  win.on('move', saveBounds)
-  win.on('maximize', saveBounds)
-  win.on('unmaximize', saveBounds)
+  const scheduleSaveBounds = (): void => {
+    clearTimeout(boundsTimer)
+    boundsTimer = setTimeout(saveBounds, 250)
+  }
+  win.on('resize', scheduleSaveBounds)
+  win.on('move', scheduleSaveBounds)
+  win.on('maximize', scheduleSaveBounds)
+  win.on('unmaximize', scheduleSaveBounds)
   win.on('close', () => {
     if (!quitting) saveBounds()
   })
@@ -132,6 +137,8 @@ async function createStudio(): Promise<void> {
       liveRunning,
       activeTarget,
       bookmarks: state.bookmarks,
+      localBookmarks: state.localBookmarks,
+      savedRecordings: state.savedRecordings.filter((r) => existsSync(r.filePath)),
       memories: state.memories,
       queue: state.queue,
       settings: state.settings,
@@ -568,6 +575,21 @@ async function createStudio(): Promise<void> {
     store.removeBookmark(url)
     broadcast()
   })
+  handle('songbook:toggleLocalBookmark', (trackId, title, artist, isVideo) => {
+    if (typeof trackId !== 'string' || !/^local:[\da-f]{16}$/.test(trackId)) return
+    store.toggleLocalBookmark(
+      trackId,
+      typeof title === 'string' ? title.slice(0, MAX_TEXT_LENGTH) : trackId,
+      typeof artist === 'string' ? artist.slice(0, MAX_TEXT_LENGTH) : '',
+      isVideo === true,
+    )
+    broadcast()
+  })
+  handle('songbook:removeLocalBookmark', (trackId) => {
+    if (typeof trackId !== 'string' || !/^local:[\da-f]{16}$/.test(trackId)) return
+    store.removeLocalBookmark(trackId)
+    broadcast()
+  })
   handle('songbook:activateLocalTrack', (trackId) => {
     const requestedRevision = consumedLocalPlayRevision
     consumedLocalPlayRevision = undefined
@@ -784,6 +806,8 @@ async function createStudio(): Promise<void> {
       if (data === null) return { canceled: true }
       if (!(data instanceof Uint8Array) || !data.byteLength) throw new Error('Recording data is empty.')
       await writeFile(filePath, Buffer.from(data.buffer, data.byteOffset, data.byteLength))
+      store.addSavedRecording(filePath, basename(filePath, extname(filePath)), data.byteLength)
+      broadcast()
       return { canceled: false, filePath }
     } catch (error) {
       return { canceled: false, error: error instanceof Error ? error.message : 'Could not save file.' }
@@ -795,6 +819,34 @@ async function createStudio(): Promise<void> {
     if (typeof filePath === 'string' && filePath.length > 0 && existsSync(filePath)) {
       shell.showItemInFolder(filePath)
     }
+  })
+  handle('recorder:deleteRecording', async (filePath) => {
+    if (typeof filePath !== 'string' || !filePath) return false
+    const known = state.savedRecordings.some((r) => r.filePath === filePath)
+    if (!known) return false
+    try {
+      if (existsSync(filePath)) {
+        try {
+          await shell.trashItem(filePath)
+        } catch {
+          await unlink(filePath)
+        }
+      }
+      store.removeSavedRecording(filePath)
+      broadcast()
+      return true
+    } catch {
+      return false
+    }
+  })
+  handle('recorder:playRecording', async (filePath) => {
+    if (typeof filePath !== 'string' || !filePath || !existsSync(filePath)) {
+      toast('Recording file was moved or deleted.', 'warning')
+      return
+    }
+    const revision = playbackRevision
+    const tracks = await withDialogFeedback(() => library.ingestPaths([filePath]), 'Could not open recording.')
+    if (tracks?.length) playFirstOpened(tracks, revision)
   })
 
   shutdown = async () => {

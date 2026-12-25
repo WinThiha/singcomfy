@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react'
+import { manualChanges, profiles, save } from '../recorder/profiles'
+import React, { useEffect, useMemo, useState } from 'react'
 import { formatVoiceGain, preset, styles, VOCAL_SYNC_LIMIT_MS, type MixSettings, type StudioStyle } from '../recorder/mixEngine'
 import { estimateVocalSync } from '../recorder/vocalSync'
 import { measure, suggest } from '../recorder/smartMix'
@@ -67,6 +68,8 @@ interface Props {
   compare: () => void
 }
 
+const recent = new Map<string, string>()
+
 export function StudioMixer({ take, levels, mix, change, original, compare }: Props) {
   const [style, setStyle] = useState<StudioStyle>(take.style ?? 'Natural')
   const [advanced, setAdvanced] = useState(false)
@@ -78,11 +81,28 @@ export function StudioMixer({ take, levels, mix, change, original, compare }: Pr
   const { voice, music } = levels
   const room = take.listeningMode === 'speakers'
 
+  const [setup, setSetup] = useState(take.setup)
+  const [edits, setEdits] = useState<Partial<MixSettings>>({})
+  const [dismissed, dismiss] = useState(false)
+  const [confirm, setConfirm] = useState(false)
+  const [name, setName] = useState(setup?.profile.name ?? '')
+  const p = setup?.profile
+  const next = setup && manualChanges(setup, edits, mix)
+  const routeKey = JSON.stringify([p?.route.key, setup?.camera])
+  const [previous] = useState(() => recent.get(routeKey))
+  const values = JSON.stringify([next?.vocal?.ms, setup?.camera && next?.cameras[setup.camera]?.ms])
+  useEffect(() => {
+    if (next === p || !next) return
+    const timer = setTimeout(() => recent.set(routeKey, values), 600)
+    return () => clearTimeout(timer)
+  }, [values, routeKey, p])
+  const stale = p?.revision && !profiles().rows.some(row => row.id === p.id && row.revision === p.revision)
+  const create = !p?.revision || stale
   function apply() {
     if (style !== 'Raw' && voice.active <= -50) return setMessage('No clear mic signal. Your mix is unchanged.')
     const heldVoice = locked.includes('vocalVolume') ? mix.vocalVolume : undefined
     const heldMusic = locked.includes('musicVolume') ? mix.musicVolume : undefined
-    const autoSync = !room && style !== 'Raw' && !locked.includes('syncOffsetMs')
+    const autoSync = !p?.vocal && edits.syncOffsetMs === undefined && !room && style !== 'Raw' && !locked.includes('syncOffsetMs')
     const sync = autoSync ? levels.sync ?? mix.syncOffsetMs : mix.syncOffsetMs
     const next = suggest(style, take.listeningMode, voice, music, heldVoice, sync, heldMusic)
     next.audioOffsetMs = mix.audioOffsetMs
@@ -108,6 +128,7 @@ export function StudioMixer({ take, levels, mix, change, original, compare }: Pr
     const held = locked.includes(key)
     const set = (value: number) => {
       if (key === 'syncOffsetMs' && !held) setLocked([...locked, key])
+      if (timing) setEdits(old => ({ ...old, [key]: Math.max(min, Math.min(max, value)) }))
       change({ [key]: Math.max(min, Math.min(max, value)) / factor }, timing)
     }
     return <div key={key} className="rec-mix-group">
@@ -159,6 +180,32 @@ export function StudioMixer({ take, levels, mix, change, original, compare }: Pr
         {(Object.keys(groups) as (keyof typeof groups)[]).map(name => <button key={name} aria-pressed={group === name}
           onClick={() => setGroup(name)}>{name}</button>)}
       </div>}
+      {advanced && group === 'Timing' && p && next && <div className="rec-field">
+        <strong>{p.revision ? p.name : 'No profile'}</strong>
+        {setup?.changed && <small>Device changed during capture. Run a fresh check in Recorder.</small>}
+        {next !== p && <>
+          {!dismissed && previous === values && <small>You’ve used this adjustment before. Consider checking your setup again.</small>}
+          {!dismissed && <span>{create ? 'Keep this timing for next time?' : 'Remember these timing changes for ' + p.name + '?'}</span>}
+          {!confirm ? <div>
+            <button className="btn primary" onClick={() => setConfirm(true)}>{create ? 'Create profile' : 'Update profile'}</button>
+            {!dismissed && <button className="mini-chip" onClick={() => dismiss(true)}>This take only</button>}
+          </div> : <>
+            {!!stale && <small>Profile changed. Save a new copy.</small>}
+            {create && <input aria-label="Profile name" value={name} onChange={e => setName(e.target.value)} />}
+            {next.vocal !== p.vocal && <small>Vocal sync {p.vocal?.ms ?? 0} → {next.vocal?.ms} ms</small>}
+            {setup?.camera && next.cameras !== p.cameras && <small>Audio/video sync {p.cameras[setup.camera]?.ms ?? 0} → {mix.audioOffsetMs} ms</small>}
+            <button className="btn primary" disabled={!name.trim()} onClick={() => {
+              try {
+                const profile = save({ ...next, name: name.trim(), ...(stale ? { id: crypto.randomUUID(), revision: 0 } : {}) })
+                setSetup({ ...setup!, profile })
+                setEdits({})
+                setConfirm(false)
+              } catch { setMessage('Could not save. Your take is safe. Retry.') }
+            }}>Save profile</button>
+            <button className="mini-chip" onClick={() => setConfirm(false)}>Cancel</button>
+          </>}
+        </>}
+      </div>}
       {(advanced ? groups[group] : basic).map(control)}
       {advanced && <small>{group === 'Timing' ? 'Voice late? Move Vocal sync left. Voice early? Move it right. Unlock for Smart Mix. Audio/video moves both tracks together.' : 'Lock a setting to keep it when you apply Smart Mix.'}</small>}
       <div className="studio-row">
@@ -170,6 +217,7 @@ export function StudioMixer({ take, levels, mix, change, original, compare }: Pr
         }}>Undo mix</button>}
         <button className="mini-chip" onClick={() => {
           setLocked([]); setBefore(undefined); setMessage('Reset to original.'); setStyle('Raw'); setChanges([])
+          setEdits({})
           change(preset('Raw', take.listeningMode), true)
         }}>Reset all</button>
       </div>

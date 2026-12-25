@@ -1,27 +1,27 @@
-/* SingComfy Desktop Design Tokens — Calm Matte Studio Palette (Android Parity + Modern Web Guidance) */
+/* SingComfy Desktop Design Tokens — Refined Matte Studio Palette */
 :root {
-  --bg: #0c0a12;
-  --stage: #08070d;
-  --surface-1: #14111d;
-  --surface-2: #1d192a;
-  --surface-3: #272238;
-  --border: #2c263f;
-  --border-strong: #494066;
-  --text: #f4f1fa;
-  --muted: #b6aecb;
-  --subtle: #8b82a4;
+  --bg: #0a0810;
+  --stage: #07060b;
+  --surface-1: #120f1a;
+  --surface-2: #191525;
+  --surface-3: #231e33;
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --text: #f3f0fa;
+  --muted: #a69ec0;
+  --subtle: #787094;
   --pink: #ff3d8b;
-  --pink-soft: color-mix(in oklab, #ff3d8b 18%, #14111d);
-  --pink-border: color-mix(in oklab, #ff3d8b 52%, #2c263f);
+  --pink-soft: color-mix(in oklab, #ff3d8b 16%, #120f1a);
+  --pink-border: color-mix(in oklab, #ff3d8b 48%, rgba(255, 255, 255, 0.12));
   --violet: #8b5cf6;
   --gold: #ffd23f;
-  --gold-soft: color-mix(in oklab, #ffd23f 15%, #14111d);
-  --gold-border: color-mix(in oklab, #ffd23f 48%, #2c263f);
+  --gold-soft: color-mix(in oklab, #ffd23f 14%, #120f1a);
+  --gold-border: color-mix(in oklab, #ffd23f 44%, rgba(255, 255, 255, 0.12));
   --green: #4ade80;
-  --green-soft: color-mix(in oklab, #4ade80 14%, #14111d);
-  --danger: #ff6b6b;
+  --green-soft: color-mix(in oklab, #4ade80 12%, #120f1a);
+  --danger: #ff5468;
   --target-size: 24px;
-  --radius-sm: 6px;
+  --radius-sm: 7px;
   --radius-md: 10px;
   --radius-lg: 14px;
   --font-sans: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;

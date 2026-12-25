@@ -19,6 +19,7 @@ export interface EncodedVideoPacket {
 }
 
 export interface RecordedTake {
+  setup?: import('./profiles').CaptureSetup
   durationSec: number
   style?: StudioStyle
   checkedLevel?: number
@@ -481,24 +482,17 @@ function buildVocalStem(blocks: MicBlock[], clock: MicClockPoint[], sampleRate: 
 
   fadeGaps(input, sampleRate)
 
-  // Interpolate between paired clock readings, never between message arrival
-  // times. This corrects gradual drift without inserting clicks at each block.
+  // Use a single take-wide clock ratio instead of piecewise 1-second resampling.
+  // Main-thread/quantum jitter in 1-second slices otherwise causes audible pitch warble and gaps.
   const output = new Float32Array(last.videoFrame)
-  for (let i = 1; i < clock.length; i++) {
-    const a = clock[i - 1]
-    const b = clock[i]
-    const span = b.videoFrame - a.videoFrame
-    const samples = b.micFrame - a.micFrame
-    if (span <= 0 || samples <= 0) continue
-    // A stopped audio clock leaves a gap instead of stretching a few samples
-    // over the entire interruption.
-    const rate = samples < span * 0.95 || samples > span * 1.05 ? 1 : samples / span
-    for (let j = 0; j < span && j * rate < samples; j++) {
-      const pos = a.micFrame - first.micFrame + j * rate
-      const index = Math.floor(pos)
-      const next = input[index + 1] ?? input[index]
-      output[a.videoFrame + j] = input[index] + (next - input[index]) * (pos - index)
-    }
+  const rawRate = input.length / last.videoFrame
+  const rate = rawRate >= 0.99 && rawRate <= 1.01 ? rawRate : 1
+  for (let j = 0; j < output.length; j++) {
+    const pos = j * rate
+    const index = Math.floor(pos)
+    if (index >= input.length) break
+    const next = input[index + 1] ?? input[index]
+    output[j] = input[index] + (next - input[index]) * (pos - index)
   }
   return { sampleRate, left: output, right: output }
 }
@@ -517,7 +511,7 @@ export class RecorderSession {
   private backingChunks: Array<{ left: Float32Array; right: Float32Array }> = []
   private readonly backingSampleRate = 48000
   private backingNextFrame = 0
-  private backingClock?: { stream: number; rate: number; origin: number; nextTime: number; fraction: number }
+  private backingClock?: { stream: number; rate: number; origin: number; nextTime: number; fraction: number; driftCount: number }
   private audioGaps = 0
   private lastBackingPeak = 0
 
@@ -552,6 +546,31 @@ export class RecorderSession {
     this.ctx = ctx
   }
 
+  onCheckFrame?: (time: number, frame: HTMLCanvasElement) => void
+
+  async playReference(samples: Float32Array, tick: (ms: number) => void): Promise<number> {
+    const ctx = this.micCtx
+    if (!ctx) throw Error('Select a working microphone first.')
+    const source = ctx.createBufferSource()
+    source.buffer = ctx.createBuffer(1, samples.length, 48000)
+    source.buffer.getChannelData(0).set(samples)
+    source.connect(ctx.destination)
+    const start = ctx.currentTime + .2
+    source.start(start)
+    let origin = 0
+    while (!this.stopped && ctx.currentTime < start + 4.4) {
+      await new Promise(resolve => setTimeout(resolve, 20))
+      const stamp = ctx.getOutputTimestamp()
+      if (stamp.performanceTime && stamp.contextTime) {
+        origin = stamp.performanceTime + (start - stamp.contextTime) * 1000 - this.startPerfMs
+        tick(performance.now() - this.startPerfMs - origin)
+      }
+    }
+    if (!origin || this.stopped) throw Error('Output timing unavailable. Retry or skip.')
+    this.pushBackingChunk(48000, samples, samples, 0, performance.timeOrigin + this.startPerfMs + origin + samples.length / 48)
+    return Math.round(origin * 48)
+  }
+
   pushBackingChunk(sampleRate: number, left: Float32Array, right: Float32Array, sourceTime: number,
     capturedAt: number, stream = 0): void {
     if (this.stopped || !this.capturing) return
@@ -561,14 +580,18 @@ export class RecorderSession {
     const wall = (capturedAt - performance.timeOrigin - this.startPerfMs) / 1000 - duration
     if (wall + duration <= 0 || elapsed - wall > 5 || wall > elapsed + 1) return
 
-    // Anchor once per stream. IPC jitter must never cut or pad each individual block.
+    // Anchor once per stream. Ignore single-packet IPC jitter, but re-anchor on real stalls (>250ms sustained).
     let clock = this.backingClock
+    const wallDrift = clock ? Math.abs(sourceTime - clock.origin - wall) : 0
+    if (clock) {
+      clock.driftCount = wallDrift > 0.25 ? clock.driftCount + 1 : 0
+    }
     const boundary = !clock || clock.stream !== stream || clock.rate !== sampleRate ||
       Math.abs(sourceTime - clock.nextTime) > duration * 0.65 ||
-      Math.abs(sourceTime - clock.origin - wall) > 0.12
+      (clock.driftCount >= 4)
     if (!clock || boundary) {
       if (clock) this.audioGaps++
-      clock = this.backingClock = { stream, rate: sampleRate, origin: sourceTime - wall, nextTime: sourceTime, fraction: 0 }
+      clock = this.backingClock = { stream, rate: sampleRate, origin: sourceTime - wall, nextTime: sourceTime, fraction: 0, driftCount: 0 }
     }
     clock.nextTime = sourceTime + duration
     const start = boundary ? Math.round(wall * rate) : this.backingNextFrame
@@ -724,6 +747,7 @@ export class RecorderSession {
         : Math.max(this.lastVideoTimestampUs + 1000, rawUs)
       const durationUs = Math.round(1_000_000 / RECORD_FPS)
       this.lastVideoTimestampUs = timestampUs
+      this.onCheckFrame?.(timestampUs / 1000, this.canvas)
       const frame = new VideoFrame(this.canvas, { timestamp: timestampUs, duration: durationUs })
       const keyFrame = this.encodedFrames % (RECORD_FPS * 2) === 0
       this.encodedFrames++

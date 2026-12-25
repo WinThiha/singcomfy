@@ -1,6 +1,8 @@
+import { ProfileSetup } from './ProfileSetup'
+import { profiles, newProfile, type CaptureSetup } from '../recorder/profiles'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import brandIconUrl from '../../../build/icons/64x64.png'
-import type { RecorderLayout, RecorderVideoRect } from '@shared/types'
+import type { FxParams, RecorderLayout, RecorderVideoRect } from '@shared/types'
 import type { LocalAudioEngine } from '../audio/localAudioEngine'
 import { formatVoiceGain, preset, startMixPlayback, styles, type ListeningMode, type StudioStyle } from '../recorder/mixEngine'
 import { cameraFilter, CameraBackground, defaultCamera, looks, type CameraEffects } from '../recorder/cameraEffects'
@@ -13,9 +15,24 @@ import {
 } from '../recorder/recorderEngine'
 import { VISUALIZER_OPTIONS, type VisualizerStyle } from '../recorder/visualizers'
 import { Icon } from './Icons'
+import { fmtSemis } from './SoundStudioDock'
+
+export interface ProfileHeaderSummary {
+  label: string
+  ready: boolean
+  needsSetup: boolean
+}
 
 interface RecorderDockPanelProps {
   visible: boolean
+  profileModalOpen: boolean
+  onOpenProfileModal: () => void
+  onCloseProfileModal: () => void
+  onProfileSummaryChange: (summary: ProfileHeaderSummary) => void
+  onElapsedChange: (formatted: string) => void
+  fx: FxParams
+  onUpdateFx: (partial: Partial<FxParams>) => void
+  onStepPitch: (delta: number) => void
   activeTargetKind: 'web' | 'local'
   songTitle: string
   localVideoEl: HTMLVideoElement | null
@@ -26,6 +43,8 @@ interface RecorderDockPanelProps {
   onRecordingStateChange: (recording: boolean) => void
   onTakeCompleted: (take: RecordedTake) => void
   onToast: (message: string, tone?: 'info' | 'warning' | 'error') => void
+  bottomConsole: React.ReactNode
+  children: React.ReactNode
 }
 
 function fmtElapsed(sec: number): string {
@@ -35,6 +54,14 @@ function fmtElapsed(sec: number): string {
 
 export function RecorderDockPanel({
   visible,
+  profileModalOpen,
+  onOpenProfileModal,
+  onCloseProfileModal,
+  onProfileSummaryChange,
+  onElapsedChange,
+  fx,
+  onUpdateFx,
+  onStepPitch,
   activeTargetKind,
   songTitle,
   localVideoEl,
@@ -45,11 +72,14 @@ export function RecorderDockPanel({
   onRecordingStateChange,
   onTakeCompleted,
   onToast,
+  bottomConsole,
+  children,
 }: RecorderDockPanelProps): React.ReactElement {
   const [layout, setLayout] = useState<RecorderLayout>('split')
-  const [listeningMode, setListeningMode] = useState<ListeningMode>('headphones')
+  const [fallbackMode, setListeningMode] = useState<ListeningMode>('headphones')
   const [style, setStyle] = useState<StudioStyle>('Natural')
   const [effects, setEffects] = useState(defaultCamera)
+  const [fineTuneOpen, setFineTuneOpen] = useState(false)
   const [personStatus, setPersonStatus] = useState('')
   const [faceStatus, setFaceStatus] = useState('')
   const [monitor, setMonitor] = useState(false)
@@ -79,6 +109,10 @@ export function RecorderDockPanel({
   const [deviceError, setDeviceError] = useState<string | null>(null)
   const [backdropName, setBackdropName] = useState<string | null>(null)
 
+  const [output, setOutput] = useState<MediaDeviceInfo>()
+  const [saved, setSaved] = useState(profiles)
+  const [settingUp, setSettingUp] = useState(false)
+  const snapshot = useRef<CaptureSetup | undefined>(undefined)
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const backdropInputRef = useRef<HTMLInputElement | null>(null)
   const backdropMediaRef = useRef<HTMLImageElement | HTMLVideoElement | null>(null)
@@ -99,6 +133,63 @@ export function RecorderDockPanel({
   const recordStartMsRef = useRef<number>(0)
 
   const layoutRef = useRef(layout)
+  const mic = micStreamRef.current?.getAudioTracks()[0]
+  const cam = cameraStreamRef.current?.getVideoTracks()[0]
+  const route = {
+    key: JSON.stringify([output?.label || 'System output', mic?.label || 'Default microphone']),
+    output: output?.label || 'System output',
+    mic: mic?.label || 'Default microphone',
+  }
+  const camera = layout === 'visualizer' ? undefined : JSON.stringify([cam?.label || selectedCameraId, effects])
+  const profile = saved.rows.find(p => p.id === saved.selected)
+  const listeningMode = profile?.mode ?? fallbackMode
+  const setupRef = useRef({ profile, route, camera })
+  setupRef.current = { profile, route, camera }
+  const headphones = /headphones?|headset|earbuds?|earphones?/i.test(route.output)
+
+  useEffect(() => {
+    const reload = () => setSaved(profiles())
+    window.addEventListener('recorder-profiles', reload)
+    return () => window.removeEventListener('recorder-profiles', reload)
+  }, [])
+
+  // Sync top-bar hardware profile pill
+  useEffect(() => {
+    const first = !saved.rows.length
+    const ready = Boolean(profile && (profile.vocal || (camera && profile.cameras[camera])))
+    const label = profile
+      ? `${profile.name}${profile.vocal ? ` · ${profile.vocal.ms > 0 ? '+' : ''}${Math.round(profile.vocal.ms)}ms` : ''}`
+      : first
+        ? 'Set up device'
+        : listeningMode === 'headphones'
+          ? 'Headphones'
+          : 'Speakers'
+    onProfileSummaryChange({ label, ready, needsSetup: first && !saved.dismissed })
+  }, [saved, profile, camera, listeningMode, onProfileSummaryChange])
+
+  useEffect(() => {
+    onElapsedChange(fmtElapsed(elapsedSec))
+  }, [elapsedSec, onElapsedChange])
+
+  // Hide Chromium when fine-tune camera modal is open
+  useEffect(() => {
+    if (!fineTuneOpen) return
+    window.dispatchEvent(new CustomEvent('singcomfy:modal-open', { detail: true }))
+    return () => {
+      window.dispatchEvent(new CustomEvent('singcomfy:modal-open', { detail: false }))
+    }
+  }, [fineTuneOpen])
+
+  useEffect(() => {
+    setMonitor(false)
+    if (countdownTimerRef.current !== null) {
+      window.clearInterval(countdownTimerRef.current)
+      countdownTimerRef.current = null
+      setCountdown(null)
+    }
+    if (snapshot.current && snapshot.current.profile.route.key !== route.key) snapshot.current.changed = true
+  }, [route.key])
+
   const listeningModeRef = useRef(listeningMode)
   const visualizerStyleRef = useRef(visualizerStyle)
   const showTitleRef = useRef(showTitle)
@@ -130,17 +221,19 @@ export function RecorderDockPanel({
     return () => { void window.singcomfy.recorder.setRecording(false) }
   }, [isRecording])
 
-  const needsDevices = visible || isRecording || countdown !== null
+  const studioActive = visible || isRecording || countdown !== null
+  const needsDevices = studioActive || profileModalOpen
   const needsCamera = needsDevices && layout !== 'visualizer'
-  const needsBrowserVideo = needsDevices && activeTargetKind === 'web' && layout === 'split'
+  const needsBrowserVideo = studioActive && activeTargetKind === 'web' && layout === 'split'
 
-  // Enumerate cameras & microphones when panel is active
+  // Enumerate cameras & microphones when panel or profile modal is active
   const refreshDevices = useCallback(async () => {
     if (!navigator.mediaDevices?.enumerateDevices) return
     try {
       const list = await navigator.mediaDevices.enumerateDevices()
       const cams = list.filter((d) => d.kind === 'videoinput')
       const audioIns = list.filter((d) => d.kind === 'audioinput')
+      setOutput(list.find(d => d.kind === 'audiooutput' && d.deviceId === 'default'))
       setCameras(cams)
       setMics(audioIns)
     } catch {
@@ -215,19 +308,19 @@ export function RecorderDockPanel({
   }, [selectedMicId, listeningMode, visible])
 
   useEffect(() => {
-    if (!monitor || listeningMode !== 'headphones' || !visible) return
+    if (!headphones || settingUp || !monitor || listeningMode !== 'headphones' || !visible) return
     const ctx = meterCtxRef.current
-    const mic = analyserRef.current
-    if (!ctx || !mic) {
+    const micNode = analyserRef.current
+    if (!ctx || !micNode) {
       setMonitor(false)
       setFeedback('Wait for a microphone signal before monitoring.')
       return
     }
     const settings = preset(style, listeningMode)
     settings.vocalVolume = (level ?? 1) * 0.6
-    const handle = startMixPlayback(ctx, null, null, settings, ctx.destination, 0, undefined, mic)
+    const handle = startMixPlayback(ctx, null, null, settings, ctx.destination, 0, undefined, micNode)
     return () => handle.stop()
-  }, [monitor, listeningMode, visible, style, level, selectedMicId])
+  }, [monitor, headphones, settingUp, listeningMode, visible, style, level, selectedMicId])
 
   useEffect(() => {
     if (!checking || !visible) return
@@ -334,7 +427,6 @@ export function RecorderDockPanel({
     const setupBrowserCapture = async (): Promise<void> => {
       try {
         const stream = await navigator.mediaDevices.getDisplayMedia({
-          // Bound the captured surface even when the browser fills a high-DPI monitor.
           video: { width: { max: 1920 }, height: { max: 1080 }, frameRate: { ideal: 30, max: 30 } },
           audio: false,
         })
@@ -367,7 +459,7 @@ export function RecorderDockPanel({
 
   // Route backing audio PCM chunks whenever the Recorder panel is active so the tap is warm before t=0
   useEffect(() => {
-    if (!needsDevices) return
+    if (!studioActive || settingUp) return
     if (activeTargetKind === 'local') {
       localEngine?.setAudioTap((sampleRate, left, right, sourceTime, capturedAt) => {
         sessionRef.current?.pushBackingChunk(sampleRate, left, right, sourceTime, capturedAt)
@@ -384,7 +476,7 @@ export function RecorderDockPanel({
       unsubAudio()
       void window.singcomfy.recorder.stopBrowserTap()
     }
-  }, [needsDevices, activeTargetKind, localEngine])
+  }, [studioActive, settingUp, activeTargetKind, localEngine])
 
   const getFrameState = useCallback((): CompositorFrameState => {
     const isWeb = targetKindRef.current === 'web'
@@ -469,7 +561,7 @@ export function RecorderDockPanel({
           const val = freqData[Math.min(freqData.length - 1, 2 + i * step)] / 255
           bins[i] = bins[i] * 0.65 + val * 0.35
         }
-        if (now - lastMeterUpdate > 60) {
+        if (now - lastMeterUpdate > (sessionRef.current ? 180 : 80)) {
           lastMeterUpdate = now
           let sumSq = 0
           for (let i = 0; i < timeData.length; i++) {
@@ -477,26 +569,26 @@ export function RecorderDockPanel({
             sumSq += v * v
           }
           const rms = Math.sqrt(sumSq / timeData.length)
-          setPeaking(timeData.some(v => v < 3 || v > 252))
-          setMicLevel(Math.min(1, rms * 3.4))
+          const isPeaking = timeData.some(v => v < 3 || v > 252)
+          setPeaking(prev => (prev === isPeaking ? prev : isPeaking))
+          setMicLevel(Math.round(Math.min(1, rms * 3.4) * 50) / 50)
         }
       } else {
         for (let i = 0; i < bins.length; i++) bins[i] *= 0.85
       }
 
-      const camera = cameraVideoRef.current
+      const cameraEl = cameraVideoRef.current
       const strip = thumbnailStrip.current
-      if (!sessionRef.current && strip?.offsetWidth && camera && camera.readyState >= 2 && now - lastThumbnail > 350) {
+      if (!sessionRef.current && strip?.offsetWidth && cameraEl && cameraEl.readyState >= 2 && now - lastThumbnail > 350) {
         lastThumbnail = now
-        const side = Math.min(camera.videoWidth, camera.videoHeight)
-        const x = (camera.videoWidth - side) / 2, y = (camera.videoHeight - side) / 2
+        const side = Math.min(cameraEl.videoWidth, cameraEl.videoHeight)
+        const x = (cameraEl.videoWidth - side) / 2, y = (cameraEl.videoHeight - side) / 2
         for (const preview of strip.querySelectorAll('canvas')) {
-          preview.getContext('2d')?.drawImage(camera, x, y, side, side, 0, 0, preview.width, preview.height)
+          preview.getContext('2d')?.drawImage(cameraEl, x, y, side, side, 0, 0, preview.width, preview.height)
         }
       }
       const canvas = previewCanvasRef.current
-      // While recording, RecorderSession blits its already-rendered frame directly to previewCanvas.
-      if (canvas && visible && !sessionRef.current) {
+      if (canvas && studioActive && !sessionRef.current) {
         const ctx = canvas.getContext('2d')
         if (ctx) renderCompositorFrame(ctx, getFrameState())
       }
@@ -505,12 +597,14 @@ export function RecorderDockPanel({
 
     rafId = requestAnimationFrame(renderLoop)
     return () => cancelAnimationFrame(rafId)
-  }, [needsDevices, visible, getFrameState])
+  }, [needsDevices, studioActive, getFrameState])
 
   const beginCapture = useCallback(async () => {
     if (sessionRef.current) return
     let session: RecorderSession | undefined
     try {
+      const setup = setupRef.current
+      snapshot.current = { profile: setup.profile ?? newProfile(setup.route, listeningModeRef.current), camera: setup.camera, changed: false }
       session = new RecorderSession(
         layoutRef.current,
         listeningModeRef.current,
@@ -582,7 +676,7 @@ export function RecorderDockPanel({
       const take = await session.stop()
       setIsRecording(false)
       onRecordingStateChange(false)
-      onTakeCompleted({ ...take, style, checkedLevel: style === 'Raw' ? undefined : level })
+      onTakeCompleted({ ...take, setup: snapshot.current && { ...snapshot.current }, style, checkedLevel: style === 'Raw' ? undefined : level })
     } catch (err) {
       setIsRecording(false)
       onRecordingStateChange(false)
@@ -605,225 +699,415 @@ export function RecorderDockPanel({
   }, [onRecordingStateChange])
 
   const meterPct = Math.round(micLevel * 100)
+  const musicPct = Math.min(100, Math.round(musicLevel * 100))
+  const vocalPct = Math.round(fx.vocalRemoval * 100)
+  const isLiveOrCounting = isRecording || countdown !== null
 
   return (
-    <div className="dock-body rec-dock" hidden={!visible}>
-      <div className="seg" role="group" aria-label="Recording layout">
-        <button
-          type="button"
-          aria-pressed={layout === 'split'}
-          disabled={isRecording}
-          onClick={() => setLayout('split')}
-        >
-          Split
-        </button>
-        <button
-          type="button"
-          aria-pressed={layout === 'camera'}
-          disabled={isRecording}
-          onClick={() => setLayout('camera')}
-        >
-          Selfie
-        </button>
-        <button
-          type="button"
-          aria-pressed={layout === 'visualizer'}
-          disabled={isRecording}
-          onClick={() => setLayout('visualizer')}
-        >
-          Audio
-        </button>
-      </div>
+    <div className="studio-workspace">
+      <div className="studio-stage-row">
+        {children}
 
-      <div className="rec-preview-wrap">
-        <canvas
-          ref={previewCanvasRef}
-          width={270}
-          height={480}
-          className="rec-preview-canvas"
-          aria-label="9:16 vertical recording preview"
-        />
-        {isRecording ? (
-          <span className="rec-live-pill">
-            <span className="rec-dot" />
-            REC {fmtElapsed(elapsedSec)}
-          </span>
-        ) : null}
-        {countdown !== null ? (
-          <div className="rec-countdown-overlay" aria-live="assertive">
-            <span>{countdown}</span>
-          </div>
-        ) : null}
-      </div>
-
-      <div className="rec-meter-row" title="Microphone input level">
-        <Icon name="mic" />
-        <div className="rec-meter-track">
-          <div
-            className={`rec-meter-fill${meterPct > 82 ? ' hot' : meterPct > 55 ? ' warm' : ''}`}
-            style={{ width: `${meterPct}%` }}
-          />
-        </div>
-      </div>
-
-      {isRecording && listeningMode === 'headphones' && (
-        <div className="rec-meter-row studio-music-meter" aria-label="Backing track level">
-          <span aria-hidden="true">♫</span>
-          <div className="rec-meter-track">
-            <div className="rec-meter-fill" style={{ width: Math.min(100, musicLevel * 100) + '%' }} />
-          </div>
-        </div>
-      )}
-      {deviceError ? <div className="rec-warn">{deviceError}</div> : null}
-      {personStatus && <small role="status">{personStatus}</small>}
-      {faceStatus && <small role="status">{faceStatus}</small>}
-
-      {isRecording && monitor && <button className="btn-soft" onClick={() => setMonitor(false)}>Mute voice monitor</button>}
-      <div className="rec-action-row">
-        {!isRecording ? (
-          <button
-            type="button"
-            className="btn primary rec-start-btn"
-            disabled={isFinishing || checking || (countdown === null && !!(personStatus || faceStatus))}
-            onClick={handleStartClick}
-          >
-            <Icon name="record" />
-            {countdown !== null ? `Cancel (${countdown})` : 'Start Recording'}
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="btn danger rec-stop-btn"
-            disabled={isFinishing}
-            onClick={() => void handleStopClick()}
-          >
-            <Icon name="stop" />
-            {isFinishing ? 'Finishing…' : `Stop (${fmtElapsed(elapsedSec)})`}
-          </button>
-        )}
-      </div>
-
-      {isRecording && peaking && <div className="rec-warn">High input · move back from the mic</div>}
-      <div className="rec-controls-card" hidden={isRecording}>
-        <label className="rec-field">
-          <span>Vocal style · editable after recording</span>
-          <select className="rec-select" value={style} disabled={checking} onChange={e => setStyle(e.target.value as StudioStyle)}>
-            {styles.map(name => <option key={name}>{name}</option>)}
-          </select>
-        </label>
-        {style !== 'Raw' && <button className="btn-soft" disabled={countdown !== null}
-          onClick={() => { setFeedback(''); setChecking(!checking) }}>
-          {checking ? 'Cancel check' : '✦ Smart Sound Check · 5s'}
-        </button>}
-        {feedback && style !== 'Raw' && <small role="status">{feedback}</small>}
-        {listeningMode === 'headphones' && <label className="studio-monitor">
-          <input type="checkbox" checked={monitor} onChange={e => setMonitor(e.target.checked)} />
-          Hear my voice · headphones only
-        </label>}
-        <div className="rec-field">
-          <span>Listening on</span>
-          <div className="seg seg-two" role="group" aria-label="Listening output mode">
-            <button
-              type="button"
-              aria-pressed={listeningMode === 'headphones'}
-              disabled={isRecording}
-              onClick={() => setListeningMode('headphones')}
-            >
-              Headphones
-            </button>
-            <button
-              type="button"
-              aria-pressed={listeningMode === 'speakers'}
-              disabled={isRecording}
-              onClick={() => setListeningMode('speakers')}
-            >
-              Speakers
-            </button>
-          </div>
-        </div>
-
-        {layout !== 'visualizer' ? (
-          <label className="rec-field">
-            <span>Camera</span>
-            <select
-              className="rec-select"
-              value={selectedCameraId}
-              disabled={isRecording}
-              onChange={(e) => setSelectedCameraId(e.target.value)}
-            >
-              <option value="">Default camera</option>
-              {cameras.map((cam, i) => (
-                <option key={cam.deviceId} value={cam.deviceId}>
-                  {cam.label || `Camera ${i + 1}`}
-                </option>
-              ))}
-            </select>
-          </label>
-        ) : null}
-
-        {layout !== 'visualizer' && <details className="studio-camera">
-          <summary>Camera effects · {effects.look}</summary>
-          <div className="studio-looks" ref={thumbnailStrip}>
-            {looks.map(look => <button type="button" key={look} aria-pressed={effects.look === look}
-              onClick={() => setEffects({ ...effects, look })}>
-              <canvas width={72} height={72} aria-hidden="true" style={{ filter: cameraFilter({ ...defaultCamera, look }) }} />
-              {look}
-            </button>)}
-          </div>
-          {(['strength', 'beautify', 'light'] as const).map(key => {
-            const label = { strength: 'Filter strength', beautify: 'Beautify', light: 'Fill light' }[key]
-            if (key === 'strength' && effects.look === 'Original') return null
-            return <div className="rec-field" key={key}>
-              <span>{label} · {effects[key]}%</span>
-              <RangeSlider ariaLabel={label} min={0} max={100} value={effects[key]}
-                onChange={value => setEffects({ ...effects, [key]: value })} />
-            </div>
-          })}
-          {effects.beautify > 0 && <details>
-            <summary>Fine-tune Beautify</summary>
-            {(['smoothing', 'tone', 'lighting', 'eyes', 'glow'] as const).map(key => {
-              const label = { smoothing: 'Skin smoothing', tone: 'Skin tone', lighting: 'Face lighting', eyes: 'Eye detail', glow: 'Soft glow' }[key]
-              return <div className="rec-field" key={key}>
-                <span>{label} · {effects[key]}%</span>
-                <RangeSlider ariaLabel={label} min={0} max={100} value={effects[key]}
-                  onChange={value => setEffects({ ...effects, [key]: value })} />
+        {studioActive ? (
+          <aside className="rec-preview-pane" aria-label="9:16 live recording preview">
+            <div className="rec-preview-header">
+              <div className="seg" role="group" aria-label="Recording layout">
+                <button
+                  type="button"
+                  aria-pressed={layout === 'split'}
+                  disabled={isLiveOrCounting}
+                  onClick={() => setLayout('split')}
+                >
+                  Split
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={layout === 'camera'}
+                  disabled={isLiveOrCounting}
+                  onClick={() => setLayout('camera')}
+                >
+                  Selfie
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={layout === 'visualizer'}
+                  disabled={isLiveOrCounting}
+                  onClick={() => setLayout('visualizer')}
+                >
+                  Audio
+                </button>
               </div>
-            })}
-          </details>}
-          <label className="rec-field">Background
-            <select className="rec-select" aria-label="Background" value={effects.background}
-              onChange={e => setEffects({ ...effects, background: e.target.value as CameraEffects['background'] })}>
-              <option>None</option><option>Blur</option><option>Replace</option>
-            </select>
-          </label>
-          {effects.background === 'Replace' && !backdropName &&
-            <small>Using blur until you choose an image or video below.</small>}
-          <small>Camera effects are recorded into the video.</small>
-        </details>}
+              <span className="rec-preview-status mono">
+                {isRecording ? `REC ${fmtElapsed(elapsedSec)}` : '9:16'}
+              </span>
+            </div>
 
-        {layout === 'visualizer' ? (
-          <>
-            <label className="rec-field">
-              <span>Visualizer</span>
-              <select
-                className="rec-select"
-                value={visualizerStyle}
-                disabled={isRecording}
-                onChange={(e) => setVisualizerStyle(e.target.value as VisualizerStyle)}
-              >
-                {VISUALIZER_OPTIONS.map((opt) => (
-                  <option key={opt.id} value={opt.id}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </label>
-          </>
+            <div className="rec-preview-stage">
+              <div className="rec-preview-wrap">
+                <canvas
+                  ref={previewCanvasRef}
+                  width={270}
+                  height={480}
+                  className="rec-preview-canvas"
+                  aria-label="9:16 vertical recording preview"
+                />
+                {isRecording ? (
+                  <span className="rec-live-pill">
+                    <span className="rec-dot" />
+                    REC {fmtElapsed(elapsedSec)}
+                  </span>
+                ) : null}
+                {countdown !== null ? (
+                  <div className="rec-countdown-overlay" aria-live="assertive">
+                    <span>{countdown}</span>
+                  </div>
+                ) : null}
+              </div>
+
+              <div className="rec-vmeters" aria-label="Audio input and backing meters">
+                <div className="rec-vmeter" title="Microphone input level">
+                  <div className="rec-vtrack">
+                    <div
+                      className={`rec-vfill${meterPct > 82 ? ' hot' : meterPct > 55 ? ' warm' : ''}`}
+                      style={{ height: `${meterPct}%` }}
+                    />
+                  </div>
+                  <span className="mono">MIC</span>
+                </div>
+                <div className="rec-vmeter" title="Backing track level">
+                  <div className="rec-vtrack">
+                    <div
+                      className="rec-vfill music"
+                      style={{ height: `${isRecording && listeningMode === 'headphones' ? musicPct : 0}%` }}
+                    />
+                  </div>
+                  <span className="mono">MUS</span>
+                </div>
+              </div>
+            </div>
+
+            {(deviceError || personStatus || faceStatus) ? (
+              <div className="rec-preview-notices">
+                {deviceError ? <div className="rec-warn">{deviceError}</div> : null}
+                {personStatus ? <small role="status">{personStatus}</small> : null}
+                {faceStatus ? <small role="status">{faceStatus}</small> : null}
+              </div>
+            ) : null}
+          </aside>
         ) : null}
-        {(layout === 'visualizer' || effects.background === 'Replace') ? (
-          <>
-            <div className="rec-field">
-              <span>Background (optional)</span>
+      </div>
+
+      {studioActive ? (
+        isLiveOrCounting ? (
+          <section className="rec-live-bar" aria-label="Live recording controls">
+            <div className="rec-live-left">
+              <span className="rec-live-badge mono">
+                <span className="rec-dot" />
+                {countdown !== null ? `STARTING IN ${countdown}` : `REC ${fmtElapsed(elapsedSec)}`}
+              </span>
+
+              <div className="rec-live-meters">
+                <div className="rec-meter-row compact" title="Microphone input level">
+                  <span className="mono rec-meter-tag">MIC</span>
+                  <div className="rec-meter-track">
+                    <div
+                      className={`rec-meter-fill${meterPct > 82 ? ' hot' : meterPct > 55 ? ' warm' : ''}`}
+                      style={{ width: `${meterPct}%` }}
+                    />
+                  </div>
+                </div>
+                {listeningMode === 'headphones' ? (
+                  <div className="rec-meter-row compact studio-music-meter" title="Backing track level">
+                    <span className="mono rec-meter-tag">MUS</span>
+                    <div className="rec-meter-track">
+                      <div className="rec-meter-fill" style={{ width: `${musicPct}%` }} />
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+
+              <span className="badge key mono">KEY {fmtSemis(fx.pitchSemitones)}</span>
+              <span className="mini-chip mono">Vocal {vocalPct === 0 ? 'Off' : `${vocalPct}%`}</span>
+              {isRecording && peaking ? (
+                <span className="rec-warn compact">High input · move back</span>
+              ) : null}
+            </div>
+
+            <div className="rec-live-right">
+              {isRecording && monitor ? (
+                <button type="button" className="btn-soft" onClick={() => setMonitor(false)}>
+                  Mute voice monitor
+                </button>
+              ) : null}
+              {countdown !== null ? (
+                <button type="button" className="btn-soft" onClick={handleStartClick}>
+                  Cancel ({countdown})
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="btn danger rec-stop-btn"
+                  disabled={isFinishing}
+                  onClick={() => void handleStopClick()}
+                >
+                  <Icon name="stop" />
+                  {isFinishing ? 'Finishing…' : `Stop (${fmtElapsed(elapsedSec)})`}
+                </button>
+              )}
+            </div>
+          </section>
+        ) : (
+          <section className="rec-rack" aria-label="Record Studio setup">
+            {/* Card 1: Audio & Device Profile */}
+            <div className="rack-card">
+              <div className="rack-card-head">
+                <span className="rack-label">1 · Audio &amp; Profile</span>
+                <button type="button" className="mini-chip profile-cal-btn" onClick={onOpenProfileModal}>
+                  {profile ? 'Calibrate' : 'Set up'}
+                </button>
+              </div>
+
+              <button
+                type="button"
+                className={`rack-profile-banner${profile ? ' active' : ''}`}
+                onClick={onOpenProfileModal}
+                title="Switch or calibrate device profile"
+              >
+                <span className="rack-profile-name">
+                  {profile ? `${profile.name} · ${profile.mode}` : `No profile · ${listeningMode}`}
+                </span>
+                <span className="rack-profile-meta mono">
+                  {profile?.vocal
+                    ? `${profile.vocal.ms > 0 ? '+' : ''}${Math.round(profile.vocal.ms)} ms`
+                    : 'Unchecked'}
+                </span>
+              </button>
+
+              <div className="rack-two-col">
+                <select
+                  className="rec-select"
+                  aria-label="Microphone"
+                  value={selectedMicId}
+                  onChange={(e) => setSelectedMicId(e.target.value)}
+                >
+                  <option value="">Default mic</option>
+                  {mics.map((m, i) => (
+                    <option key={m.deviceId} value={m.deviceId}>
+                      {m.label || `Mic ${i + 1}`}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  className="rec-select"
+                  aria-label="Vocal style"
+                  value={style}
+                  disabled={checking}
+                  onChange={(e) => setStyle(e.target.value as StudioStyle)}
+                >
+                  {styles.map(name => <option key={name}>{name}</option>)}
+                </select>
+              </div>
+
+              <div className="rack-footer-row">
+                {style !== 'Raw' ? (
+                  <button
+                    type="button"
+                    className={`mini-chip${checking ? ' active' : ''}`}
+                    onClick={() => { setFeedback(''); setChecking(!checking) }}
+                  >
+                    {checking ? 'Cancel check' : '✦ Sound Check · 5s'}
+                  </button>
+                ) : (
+                  <span className="rack-subtle">Raw vocal stem</span>
+                )}
+                {listeningMode === 'headphones' ? (
+                  <label className="studio-monitor compact">
+                    <input
+                      type="checkbox"
+                      disabled={!headphones || settingUp}
+                      checked={monitor}
+                      onChange={e => setMonitor(e.target.checked)}
+                    />
+                    Monitor
+                  </label>
+                ) : (
+                  <span className="rack-subtle">Room mode</span>
+                )}
+              </div>
+              {feedback && style !== 'Raw' ? (
+                <small className="rack-feedback" role="status">{feedback}</small>
+              ) : null}
+            </div>
+
+            {/* Card 2: Camera & Look (or Audio Visualizer when in Audio layout) */}
+            <div className="rack-card">
+              {layout !== 'visualizer' ? (
+                <>
+                  <div className="rack-card-head">
+                    <span className="rack-label">2 · Camera &amp; Look</span>
+                    <select
+                      className="rec-select compact"
+                      aria-label="Camera"
+                      value={selectedCameraId}
+                      onChange={(e) => setSelectedCameraId(e.target.value)}
+                    >
+                      <option value="">Default camera</option>
+                      {cameras.map((c, i) => (
+                        <option key={c.deviceId} value={c.deviceId}>
+                          {c.label || `Camera ${i + 1}`}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="studio-looks compact" ref={thumbnailStrip}>
+                    {looks.map(look => (
+                      <button
+                        type="button"
+                        key={look}
+                        aria-pressed={effects.look === look}
+                        onClick={() => setEffects({ ...effects, look })}
+                      >
+                        <canvas
+                          width={64}
+                          height={64}
+                          aria-hidden="true"
+                          style={{ filter: cameraFilter({ ...defaultCamera, look }) }}
+                        />
+                        <span>{look}</span>
+                      </button>
+                    ))}
+                  </div>
+
+                  <div className="rack-cam-controls">
+                    <div className="rack-slider-pair">
+                      <label className="rack-mini-slider">
+                        <span>Beautify <strong className="mono">{effects.beautify}%</strong></span>
+                        <RangeSlider
+                          ariaLabel="Beautify"
+                          min={0}
+                          max={100}
+                          value={effects.beautify}
+                          onChange={value => setEffects({ ...effects, beautify: value })}
+                        />
+                      </label>
+                      <label className="rack-mini-slider">
+                        <span>Light <strong className="mono">{effects.light}%</strong></span>
+                        <RangeSlider
+                          ariaLabel="Fill light"
+                          min={0}
+                          max={100}
+                          value={effects.light}
+                          onChange={value => setEffects({ ...effects, light: value })}
+                        />
+                      </label>
+                    </div>
+
+                    <div className="rack-footer-row">
+                      <select
+                        className="rec-select compact"
+                        aria-label="Background effect"
+                        value={effects.background}
+                        onChange={e => setEffects({ ...effects, background: e.target.value as CameraEffects['background'] })}
+                      >
+                        <option value="None">BG: None</option>
+                        <option value="Blur">BG: Blur</option>
+                        <option value="Replace">BG: Replace</option>
+                      </select>
+
+                      {effects.background === 'Replace' ? (
+                        <button
+                          type="button"
+                          className="mini-chip"
+                          onClick={() => backdropInputRef.current?.click()}
+                          title={backdropName ?? 'Choose background image or video'}
+                        >
+                          <Icon name="upload" />
+                          {backdropName ? 'Change BG' : 'Pick BG'}
+                        </button>
+                      ) : null}
+
+                      <button
+                        type="button"
+                        className="mini-chip"
+                        onClick={() => setFineTuneOpen(true)}
+                      >
+                        Fine-tune…
+                      </button>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="rack-card-head">
+                    <span className="rack-label">2 · Audio Visualizer</span>
+                    <span className="rack-subtle">9:16 Audio Mode</span>
+                  </div>
+
+                  <div className="rack-two-col">
+                    <select
+                      className="rec-select"
+                      aria-label="Visualizer style"
+                      value={visualizerStyle}
+                      onChange={(e) => setVisualizerStyle(e.target.value as VisualizerStyle)}
+                    >
+                      {VISUALIZER_OPTIONS.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+
+                    <div className="rack-upload-inline">
+                      <button
+                        type="button"
+                        className="btn-soft"
+                        style={{ flex: 1, minInlineSize: 0, justifyContent: 'center' }}
+                        onClick={() => backdropInputRef.current?.click()}
+                      >
+                        <Icon name="upload" />
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {backdropName ?? 'Backdrop'}
+                        </span>
+                      </button>
+                      {backdropName ? (
+                        <button
+                          type="button"
+                          className="icon-btn"
+                          aria-label="Clear background"
+                          onClick={clearBackdrop}
+                        >
+                          <Icon name="close" />
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
+
+                  <div className="rack-footer-row">
+                    <div className="switch-row compact">
+                      <span>Show title</span>
+                      <button
+                        type="button"
+                        className="switch"
+                        aria-label="Show song title overlay"
+                        aria-pressed={showTitle}
+                        onClick={() => setShowTitle((v) => !v)}
+                      />
+                    </div>
+                    {showTitle ? (
+                      <input
+                        type="text"
+                        className="rec-select compact"
+                        value={customTitle}
+                        placeholder={/^(youtube|sing browser|local track)$/i.test(songTitle) ? 'Song title…' : songTitle}
+                        aria-label="Custom song title"
+                        onChange={(e) => setCustomTitle(e.target.value)}
+                      />
+                    ) : null}
+                  </div>
+                </>
+              )}
+
               <input
                 ref={backdropInputRef}
                 type="file"
@@ -834,109 +1118,192 @@ export function RecorderDockPanel({
                   e.currentTarget.value = ''
                 }}
               />
-              <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+            </div>
+
+            {/* Card 3: Capture & Quick Performance */}
+            <div className="rack-card rack-card-capture">
+              <div className="rack-card-head">
+                <span className="rack-label">3 · Capture &amp; Key</span>
+                <span className="rack-subtle mono">
+                  {activeTargetKind === 'local' ? 'Local' : 'Web'}
+                </span>
+              </div>
+
+              <div className="rack-fx-quick">
+                <div className="rack-key-stepper">
+                  <button
+                    type="button"
+                    className="console-step"
+                    aria-label="Lower key"
+                    onClick={() => onStepPitch(-1)}
+                  >
+                    <Icon name="minus" />
+                  </button>
+                  <button
+                    type="button"
+                    className={`console-key-val mono${Math.abs(fx.pitchSemitones) > 0.01 ? ' shifted' : ''}`}
+                    title="Click to reset key"
+                    onClick={() => onUpdateFx({ pitchSemitones: 0 })}
+                  >
+                    {fmtSemis(fx.pitchSemitones)} st
+                  </button>
+                  <button
+                    type="button"
+                    className="console-step"
+                    aria-label="Raise key"
+                    onClick={() => onStepPitch(1)}
+                  >
+                    <Icon name="plus" />
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  className="mini-chip mono"
+                  aria-pressed={vocalPct > 5}
+                  onClick={() => onUpdateFx({ vocalRemoval: fx.vocalRemoval > 0.05 ? 0 : 0.85 })}
+                >
+                  Vocal {vocalPct === 0 ? 'Off' : `${vocalPct}%`}
+                </button>
+              </div>
+
+              <div className="rack-toggles-inline">
+                <div className="switch-row compact">
+                  <span>3s countdown</span>
+                  <button
+                    type="button"
+                    className="switch"
+                    aria-label="Toggle 3 second countdown"
+                    aria-pressed={useCountdown}
+                    onClick={() => setUseCountdown((v) => !v)}
+                  />
+                </div>
+                <div className="switch-row compact">
+                  <span>Badge</span>
+                  <button
+                    type="button"
+                    className="switch"
+                    aria-label="Toggle SingComfy badge"
+                    aria-pressed={showWatermark}
+                    onClick={() => setShowWatermark((v) => !v)}
+                  />
+                </div>
+              </div>
+
+              <button
+                type="button"
+                className="btn primary rec-start-btn"
+                disabled={settingUp || isFinishing || checking || !!(personStatus || faceStatus)}
+                onClick={handleStartClick}
+              >
+                <Icon name="record" />
+                Start Recording
+              </button>
+            </div>
+          </section>
+        )
+      ) : (
+        bottomConsole
+      )}
+
+      {/* Centered Device Profile & Calibration Modal */}
+      <ProfileSetup
+        open={profileModalOpen && !isLiveOrCounting}
+        onClose={onCloseProfileModal}
+        route={route}
+        camera={camera}
+        mode={listeningMode}
+        setMode={setListeningMode}
+        begin={() => { setMonitor(false); onPausePlayback(); setSettingUp(true) }}
+        end={() => setSettingUp(false)}
+        session={(video, mode) => {
+          const format = video ? 'camera' : 'visualizer'
+          return new RecorderSession(format, mode, 'Timing check', () => ({
+            ...getFrameState(), layout: format, karaokeVideo: null, cameraVideo: video ? cameraVideoRef.current : null,
+          }), micStreamRef.current, previewCanvasRef.current)
+        }}
+      />
+
+      {/* Centered Camera Fine-Tune Modal */}
+      {fineTuneOpen ? (
+        <div
+          className="rec-review-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Fine-tune camera effects"
+          onMouseDown={(e) => {
+            if (e.target === e.currentTarget) setFineTuneOpen(false)
+          }}
+        >
+          <div className="camera-finetune-modal">
+            <div className="profile-modal-head">
+              <div>
+                <h3>Camera Effects · {effects.look}</h3>
+                <p className="profile-modal-route">Camera effects are baked directly into recorded video.</p>
+              </div>
+              <button
+                type="button"
+                className="icon-btn bordered"
+                onClick={() => setFineTuneOpen(false)}
+                aria-label="Close camera fine-tune"
+              >
+                <Icon name="close" />
+              </button>
+            </div>
+            <div className="camera-finetune-body">
+              {effects.look !== 'Original' ? (
+                <div className="rec-field">
+                  <span>Filter strength · {effects.strength}%</span>
+                  <RangeSlider
+                    ariaLabel="Filter strength"
+                    min={0}
+                    max={100}
+                    value={effects.strength}
+                    onChange={value => setEffects({ ...effects, strength: value })}
+                  />
+                </div>
+              ) : null}
+              {(['smoothing', 'tone', 'lighting', 'eyes', 'glow'] as const).map(key => {
+                const label = {
+                  smoothing: 'Skin smoothing',
+                  tone: 'Skin tone',
+                  lighting: 'Face lighting',
+                  eyes: 'Eye detail',
+                  glow: 'Soft glow',
+                }[key]
+                return (
+                  <div className="rec-field" key={key}>
+                    <span>{label} · {effects[key]}%</span>
+                    <RangeSlider
+                      ariaLabel={label}
+                      min={0}
+                      max={100}
+                      value={effects[key]}
+                      onChange={value => setEffects({ ...effects, [key]: value })}
+                    />
+                  </div>
+                )
+              })}
+              <div className="profile-wizard-actions" style={{ justifyContent: 'flex-end' }}>
                 <button
                   type="button"
                   className="btn-soft"
-                  style={{ flex: 1, minInlineSize: 0, justifyContent: 'center' }}
-                  disabled={isRecording}
-                  onClick={() => backdropInputRef.current?.click()}
+                  onClick={() => setEffects({ ...defaultCamera })}
                 >
-                  <Icon name="upload" />
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {backdropName ?? 'Image or lyric video'}
-                  </span>
+                  Reset camera
                 </button>
-                {backdropName ? (
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    aria-label="Clear background"
-                    disabled={isRecording}
-                    onClick={clearBackdrop}
-                  >
-                    <Icon name="close" />
-                  </button>
-                ) : null}
-              </div>
-            </div>
-          </>
-        ) : null}
-
-        <label className="rec-field">
-          <span>Microphone</span>
-          <select
-            className="rec-select"
-            value={selectedMicId}
-            disabled={isRecording}
-            onChange={(e) => setSelectedMicId(e.target.value)}
-          >
-            <option value="">Default microphone</option>
-            {mics.map((mic, i) => (
-              <option key={mic.deviceId} value={mic.deviceId}>
-                {mic.label || `Microphone ${i + 1}`}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <div className="rec-toggles">
-          {layout === 'visualizer' ? (
-            <>
-              <div className="switch-row">
-                <span>Show title</span>
                 <button
                   type="button"
-                  className="switch"
-                  aria-label="Show song title overlay"
-                  aria-pressed={showTitle}
-                  disabled={isRecording}
-                  onClick={() => setShowTitle((v) => !v)}
-                />
+                  className="btn-primary"
+                  onClick={() => setFineTuneOpen(false)}
+                >
+                  Done
+                </button>
               </div>
-              {showTitle ? (
-                <input
-                  type="text"
-                  className="rec-select"
-                  value={customTitle}
-                  disabled={isRecording}
-                  placeholder={/^(youtube|sing browser|local track)$/i.test(songTitle) ? 'Enter song title…' : songTitle}
-                  aria-label="Custom song title"
-                  onChange={(e) => setCustomTitle(e.target.value)}
-                />
-              ) : null}
-            </>
-          ) : null}
-          <div className="switch-row">
-            <span>SingComfy badge</span>
-            <button
-              type="button"
-              className="switch"
-              aria-label="Toggle SingComfy badge"
-              aria-pressed={showWatermark}
-              disabled={isRecording}
-              onClick={() => setShowWatermark((v) => !v)}
-            />
-          </div>
-          <div className="switch-row">
-            <span>3s countdown</span>
-            <button
-              type="button"
-              className="switch"
-              aria-label="Toggle 3 second countdown"
-              aria-pressed={useCountdown}
-              disabled={isRecording}
-              onClick={() => setUseCountdown((v) => !v)}
-            />
+            </div>
           </div>
         </div>
-      </div>
-
-      <p className="rec-hint">
-        {listeningMode === 'speakers'
-          ? 'Room mode: captures your natural voice + speaker mix without double-music echo. Place the speaker behind your laptop for best clarity.'
-          : 'Studio stem mode: captures isolated voice + direct backing track. Adjust voice, music, sync, and reverb after stopping.'}
-      </p>
+      ) : null}
     </div>
   )
 }

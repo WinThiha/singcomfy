@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { app, dialog, type BrowserWindow } from 'electron'
 import { DEFAULT_FX, EQ_FREQS, EQ_PRESETS } from '../shared/constants'
 import { cleanTitle, extractBookmarkIdentity, extractVideoKey, isHttpsUrl } from '../shared/songKey'
-import type { AppSettings, EqPreset, FxParams, QueueItem, SongFxMemory, WebBookmark } from '../shared/types'
+import type { AppSettings, EqPreset, FxParams, LocalBookmark, QueueItem, SavedRecording, SongFxMemory, WebBookmark } from '../shared/types'
 
 const MAX_BOOKMARKS = 500
 const MAX_MEMORIES = 1000
@@ -29,6 +29,8 @@ export interface WindowBounds {
 interface PersistedState {
   fx: FxParams
   bookmarks: WebBookmark[]
+  localBookmarks: LocalBookmark[]
+  savedRecordings: SavedRecording[]
   memories: Record<string, SongFxMemory>
   queue: QueueItem[]
   importedFiles: string[]
@@ -162,6 +164,53 @@ function cappedBookmarks(bookmarks: WebBookmark[]): WebBookmark[] {
     const key = extractBookmarkIdentity(url)
     if (!key || keys.has(key)) return false
     keys.add(key)
+    return true
+  }).slice(0, MAX_BOOKMARKS)
+}
+
+function parseLocalBookmark(value: unknown): LocalBookmark | null {
+  const item = asRecord(value)
+  if (typeof item.trackId !== 'string' || !/^local:[\da-f]{16}$/.test(item.trackId)) return null
+  const title = typeof item.title === 'string' && item.title.trim() ? item.title.trim().slice(0, MAX_TEXT_LENGTH) : item.trackId
+  const artist = typeof item.artist === 'string' ? item.artist.trim().slice(0, MAX_TEXT_LENGTH) : ''
+  return {
+    trackId: item.trackId,
+    title,
+    artist,
+    isVideo: item.isVideo === true,
+    savedAt: timestamp(item.savedAt),
+  }
+}
+
+function cappedLocalBookmarks(items: LocalBookmark[]): LocalBookmark[] {
+  const seen = new Set<string>()
+  return items.sort((a, b) => b.savedAt - a.savedAt).filter((b) => {
+    if (seen.has(b.trackId)) return false
+    seen.add(b.trackId)
+    return true
+  }).slice(0, MAX_BOOKMARKS)
+}
+
+function parseSavedRecording(value: unknown): SavedRecording | null {
+  const item = asRecord(value)
+  if (typeof item.filePath !== 'string' || !isAbsolute(item.filePath) || item.filePath.includes('\0')) return null
+  const id = typeof item.id === 'string' && item.id ? item.id.slice(0, 64) : randomUUID()
+  const title = typeof item.title === 'string' && item.title.trim() ? item.title.trim().slice(0, MAX_TEXT_LENGTH) : item.filePath
+  return {
+    id,
+    filePath: resolve(item.filePath),
+    title,
+    sizeBytes: num(item.sizeBytes, 0, 0, Number.MAX_SAFE_INTEGER),
+    savedAt: timestamp(item.savedAt),
+  }
+}
+
+function cappedRecordings(items: SavedRecording[]): SavedRecording[] {
+  const seen = new Set<string>()
+  return items.sort((a, b) => b.savedAt - a.savedAt).filter((r) => {
+    const k = pathKey(r.filePath)
+    if (seen.has(k)) return false
+    seen.add(k)
     return true
   }).slice(0, MAX_BOOKMARKS)
 }
@@ -399,6 +448,10 @@ export class StateStore {
       fx: sanitizeFx(saved.fx),
       bookmarks: cappedBookmarks(Array.isArray(saved.bookmarks)
         ? saved.bookmarks.map((item) => parseBookmark(item)).filter((item) => item !== null) : []),
+      localBookmarks: cappedLocalBookmarks(Array.isArray(saved.localBookmarks)
+        ? saved.localBookmarks.map((item) => parseLocalBookmark(item)).filter((item) => item !== null) : []),
+      savedRecordings: cappedRecordings(Array.isArray(saved.savedRecordings)
+        ? saved.savedRecordings.map((item) => parseSavedRecording(item)).filter((item) => item !== null) : []),
       memories: cappedMemories(memoryEntries(rawMemoryEntries(saved.memories))),
       queue: normalizeQueue(saved.queue),
       importedFiles: sanitizePaths(saved.importedFiles).slice(-MAX_IMPORTED_FILES),
@@ -513,6 +566,36 @@ export class StateStore {
   removeBookmark(url: string): void {
     const key = extractBookmarkIdentity(url)
     this.state.bookmarks = this.state.bookmarks.filter((bookmark) => extractBookmarkIdentity(bookmark.url) !== key)
+    this.save()
+  }
+
+  toggleLocalBookmark(trackId: string, title: string, artist: string, isVideo: boolean): void {
+    if (!/^local:[\da-f]{16}$/.test(trackId)) return
+    if (this.state.localBookmarks.some((b) => b.trackId === trackId)) {
+      this.removeLocalBookmark(trackId)
+      return
+    }
+    const item = parseLocalBookmark({ trackId, title, artist, isVideo, savedAt: Date.now() })
+    if (!item) return
+    this.state.localBookmarks = cappedLocalBookmarks([item, ...this.state.localBookmarks])
+    this.save()
+  }
+
+  removeLocalBookmark(trackId: string): void {
+    this.state.localBookmarks = this.state.localBookmarks.filter((b) => b.trackId !== trackId)
+    this.save()
+  }
+
+  addSavedRecording(filePath: string, title: string, sizeBytes: number): void {
+    const item = parseSavedRecording({ id: randomUUID(), filePath, title, sizeBytes, savedAt: Date.now() })
+    if (!item) return
+    this.state.savedRecordings = cappedRecordings([item, ...this.state.savedRecordings])
+    this.save()
+  }
+
+  removeSavedRecording(filePath: string): void {
+    const key = pathKey(resolve(filePath))
+    this.state.savedRecordings = this.state.savedRecordings.filter((r) => pathKey(r.filePath) !== key)
     this.save()
   }
 

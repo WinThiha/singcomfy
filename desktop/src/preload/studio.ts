@@ -82,6 +82,9 @@ const api: SingComfyApi = {
   songbook: {
     toggleBookmark: (url, title) => invoke('songbook:toggleBookmark', url, title),
     removeBookmark: (url) => invoke('songbook:removeBookmark', url),
+    toggleLocalBookmark: (trackId, title, artist, isVideo) =>
+      invoke('songbook:toggleLocalBookmark', trackId, title, artist, isVideo),
+    removeLocalBookmark: (trackId) => invoke('songbook:removeLocalBookmark', trackId),
     activateLocalTrack: (trackId) => invoke('songbook:activateLocalTrack', trackId),
     saveSongMemory: (key, params) => invoke('songbook:saveSongMemory', key, params),
     restoreSongMemory: (key) => invoke('songbook:restoreSongMemory', key),
@@ -133,6 +136,8 @@ const api: SingComfyApi = {
     chooseDestination: (name) => invoke('recorder:chooseDestination', name),
     finishSave: (id, data) => invoke('recorder:finishSave', id, data),
     revealFile: (filePath) => invoke('recorder:reveal', filePath),
+    deleteRecording: (filePath) => invoke('recorder:deleteRecording', filePath),
+    playRecording: (filePath) => invoke('recorder:playRecording', filePath),
   },
 }
 

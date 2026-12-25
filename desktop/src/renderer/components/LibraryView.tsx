@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react'
-import type { AbLoop, LocalTrack, SongFxMemory } from '@shared/types'
+import type { AbLoop, LocalBookmark, LocalTrack, SongFxMemory } from '@shared/types'
 import { Icon } from './Icons'
 import { RangeSlider } from './RangeSlider'
 import { fmtSec, fmtSemis } from './SoundStudioDock'
@@ -8,6 +8,7 @@ interface LibraryViewProps {
   tracks: LocalTrack[]
   watchedFolders: string[]
   memories: Record<string, SongFxMemory>
+  localBookmarks: LocalBookmark[]
   activeTrack: LocalTrack | null
   directStreamTitle: string | null
   playing: boolean
@@ -20,6 +21,7 @@ interface LibraryViewProps {
   onTogglePlay: () => void
   onSeek: (sec: number) => void
   onAddToQueue: (track: LocalTrack) => void
+  onToggleBookmark: (track: LocalTrack) => void
   onOpenFiles: () => void
   onOpenDirectLink: (url: string) => void
   onAddFolder: () => void
@@ -31,6 +33,7 @@ export function LibraryView({
   tracks,
   watchedFolders,
   memories,
+  localBookmarks,
   activeTrack,
   directStreamTitle,
   playing,
@@ -43,6 +46,7 @@ export function LibraryView({
   onTogglePlay,
   onSeek,
   onAddToQueue,
+  onToggleBookmark,
   onOpenFiles,
   onOpenDirectLink,
   onAddFolder,
@@ -50,22 +54,30 @@ export function LibraryView({
   onDropFiles,
 }: LibraryViewProps): React.ReactElement {
   const [filter, setFilter] = useState<'all' | 'audio' | 'video'>('all')
+  const [sortBy, setSortBy] = useState<'recent' | 'title' | 'duration'>('recent')
   const [folderFilter, setFolderFilter] = useState<string>('')
   const [query, setQuery] = useState('')
   const [dragOver, setDragOver] = useState(false)
   const [linkUrl, setLinkUrl] = useState('')
   const dialogRef = useRef<HTMLDialogElement | null>(null)
 
+  const bookmarkedIds = useMemo(() => new Set(localBookmarks.map((b) => b.trackId)), [localBookmarks])
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
-    return tracks.filter((t) => {
+    const list = tracks.filter((t) => {
       if (filter === 'audio' && t.isVideo) return false
       if (filter === 'video' && !t.isVideo) return false
       if (folderFilter && t.folder !== folderFilter) return false
       if (q && !`${t.title} ${t.artist} ${t.format}`.toLowerCase().includes(q)) return false
       return true
     })
-  }, [tracks, filter, folderFilter, query])
+    return [...list].sort((a, b) => {
+      if (sortBy === 'title') return a.title.localeCompare(b.title)
+      if (sortBy === 'duration') return (b.durationSec || 0) - (a.durationSec || 0)
+      return (b.addedAt || 0) - (a.addedAt || 0)
+    })
+  }, [tracks, filter, sortBy, folderFilter, query])
 
   const folderName = (fullPath: string): string => {
     const normalized = fullPath.replace(/[\\/]+$/, '')
@@ -172,14 +184,26 @@ export function LibraryView({
                 </div>
               </div>
               {activeTrack ? (
-                <button
-                  type="button"
-                  className="btn-soft"
-                  onClick={() => onAddToQueue(activeTrack)}
-                >
-                  <Icon name="plus" />
-                  Queue
-                </button>
+                <div style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+                  <button
+                    type="button"
+                    className="icon-btn bordered"
+                    aria-label={bookmarkedIds.has(activeTrack.id) ? 'Remove from Songbook' : 'Save to Songbook'}
+                    title={bookmarkedIds.has(activeTrack.id) ? 'Saved in Songbook' : 'Save to Songbook'}
+                    onClick={() => onToggleBookmark(activeTrack)}
+                    style={bookmarkedIds.has(activeTrack.id) ? { color: 'var(--gold)' } : undefined}
+                  >
+                    <Icon name="star" />
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-soft"
+                    onClick={() => onAddToQueue(activeTrack)}
+                  >
+                    <Icon name="plus" />
+                    Queue
+                  </button>
+                </div>
               ) : null}
             </div>
 
@@ -250,6 +274,17 @@ export function LibraryView({
           placeholder="Filter library by title, artist, or format…"
           aria-label="Filter local library"
         />
+        <select
+          className="sc-select"
+          value={sortBy}
+          onChange={(e) => setSortBy(e.target.value as 'recent' | 'title' | 'duration')}
+          aria-label="Sort library"
+          style={{ width: 'auto', minWidth: 118 }}
+        >
+          <option value="recent">Sort: Recent</option>
+          <option value="title">Sort: Title</option>
+          <option value="duration">Sort: Duration</option>
+        </select>
       </div>
 
       <div style={{ display: 'grid', gap: 6 }}>
@@ -297,6 +332,19 @@ export function LibraryView({
                 {mem && Math.abs(mem.pitchSemitones) > 0.01 ? (
                   <span className="badge key mono">{fmtSemis(mem.pitchSemitones)}</span>
                 ) : null}
+                {mem && mem.vocalRemoval >= 0.05 ? (
+                  <span className="badge mono">Vocal {Math.round(mem.vocalRemoval * 100)}%</span>
+                ) : null}
+                <button
+                  type="button"
+                  className="icon-btn"
+                  aria-label={bookmarkedIds.has(track.id) ? `Remove ${track.title} from Songbook` : `Save ${track.title} to Songbook`}
+                  title={bookmarkedIds.has(track.id) ? 'Saved in Songbook' : 'Save to Songbook'}
+                  onClick={() => onToggleBookmark(track)}
+                  style={bookmarkedIds.has(track.id) ? { color: 'var(--gold)' } : undefined}
+                >
+                  <Icon name="star" />
+                </button>
                 <button
                   type="button"
                   className="icon-btn"

@@ -14,6 +14,7 @@ import { RangeSlider } from './RangeSlider'
 import { fmtSec } from './SoundStudioDock'
 
 interface RecorderReviewModalProps {
+  checkResult?: (mix: MixSettings) => void
   take: RecordedTake
   onClose: () => void
   onToast: (message: string, tone?: 'info' | 'warning' | 'error', savedPath?: string) => void
@@ -24,6 +25,7 @@ let exportQueue = Promise.resolve()
 
 export function RecorderReviewModal({
   take,
+  checkResult,
   onClose,
   onToast,
 }: RecorderReviewModalProps): React.ReactElement {
@@ -31,10 +33,15 @@ export function RecorderReviewModal({
   const [mix, setMix] = useState<MixSettings>(() => {
     const initial = preset(take.style ?? 'Natural', take.listeningMode)
     if (take.checkedLevel !== undefined) initial.vocalVolume = take.checkedLevel
+    if (take.setup) {
+      const { profile, camera } = take.setup
+      initial.syncOffsetMs = profile.vocal?.ms ?? 0
+      initial.audioOffsetMs = camera ? profile.cameras[camera]?.ms ?? 0 : 0
+    }
     return initial
   })
   const [original, setOriginal] = useState(false)
-  const [loop, setLoop] = useState(false)
+  const [loop, setLoop] = useState(!!checkResult)
   const [playing, setPlaying] = useState(false)
   const [currentTime, setCurrentTime] = useState(0)
   const [exporting, setExporting] = useState(false)
@@ -45,6 +52,10 @@ export function RecorderReviewModal({
   const backingBufRef = useRef<AudioBuffer | null>(null)
   const reverbBufRef = useRef<AudioBuffer | null>(null)
   const mixHandleRef = useRef<LiveMixHandle | null>(null)
+  const speed = useRef(1)
+  const [slow, setSlow] = useState(false)
+  const generation = useRef(0)
+  const requested = useRef(false)
   const audioStartRef = useRef(0)
   const mixRef = useRef(mix)
   const audition = useRef(mix)
@@ -74,6 +85,7 @@ export function RecorderReviewModal({
   const stopAudio = useCallback(() => {
     mixHandleRef.current?.stop()
     mixHandleRef.current = null
+    if (videoRef.current) videoRef.current.playbackRate = 1
   }, [])
 
   const syncAudio = useCallback(() => {
@@ -81,11 +93,9 @@ export function RecorderReviewModal({
     const video = videoRef.current
     if (!ctx || ctx.state !== 'running' || !video || video.paused || video.ended ||
         video.seeking || video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) return
-    // Seek completion and playback can both fire for the same frame.
+    if (mixHandleRef.current || !requested.current) return
     const offsetSec = video.currentTime
-    const start = ctx.currentTime - offsetSec
-    if (mixHandleRef.current && Math.abs(start - audioStartRef.current) < 0.08) return
-    stopAudio()
+    const start = ctx.currentTime - offsetSec / speed.current
     audioStartRef.current = start
     mixHandleRef.current = startMixPlayback(
       ctx,
@@ -95,41 +105,65 @@ export function RecorderReviewModal({
       ctx.destination,
       offsetSec,
       reverbBufRef.current ?? undefined,
-      undefined, levels.voice.curve,
+      undefined, levels.voice.curve, speed.current,
     )
   }, [stopAudio, levels.voice.curve])
 
-  const togglePlay = useCallback(async () => {
+  const transport = useCallback(async (target: number, resume: boolean) => {
     const video = videoRef.current
-    if (!video) return
-    if (!video.paused) {
-      video.pause()
-      stopAudio()
-      setPlaying(false)
-    } else {
-      if (video.ended || video.currentTime >= take.durationSec - 0.15) video.currentTime = 0
-      try {
-        await Promise.all([audioCtxRef.current?.resume(), video.play()])
-        syncAudio()
-      } catch (error) {
-        if (video !== videoRef.current || (error instanceof DOMException && error.name === 'AbortError')) return
-        video.pause()
-        stopAudio()
-        setPlaying(false)
-        onToast('Could not play the recording preview.', 'error')
-      }
-    }
-  }, [onToast, syncAudio, stopAudio, take.durationSec])
-
-  const handleSeek = useCallback((nextSec: number) => {
-    const video = videoRef.current
-    if (!video) return
-    const clamped = Math.max(0, Math.min(take.durationSec, nextSec))
-    if (video.currentTime === clamped) return
+    const ctx = audioCtxRef.current
+    if (!video || !ctx) return
+    const id = ++generation.current
+    requested.current = resume
+    video.pause()
     stopAudio()
-    video.currentTime = clamped
-    setCurrentTime(clamped)
-  }, [stopAudio, take.durationSec])
+    setPlaying(resume)
+    const time = Math.max(0, Math.min(take.durationSec, target))
+    setCurrentTime(time)
+    try {
+      if (resume) await ctx.resume()
+      if (generation.current !== id) return
+      video.currentTime = time
+      while (video.seeking || video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
+        await new Promise(requestAnimationFrame)
+        if (generation.current !== id || video !== videoRef.current) return
+        if (video.error) throw video.error
+      }
+      video.playbackRate = speed.current
+      if (resume) await video.play()
+    } catch {
+      if (generation.current !== id) return
+      requested.current = false
+      setPlaying(false)
+      onToast('Could not play the recording preview.', 'error')
+    }
+  }, [stopAudio, take.durationSec, onToast])
+
+  const togglePlay = () => {
+    const resume = !requested.current
+    void transport(resume && currentTime >= take.durationSec - .15 ? 0 : currentTime, resume)
+  }
+  const handleSeek = (time: number) => void transport(time, requested.current)
+
+  useEffect(() => {
+    if (!playing) return
+    let frame = 0
+    const tick = () => {
+      const ctx = audioCtxRef.current
+      const video = videoRef.current
+      if (ctx && video && mixHandleRef.current && !video.seeking && !video.paused) {
+        const output = ctx.getOutputTimestamp().contextTime ?? ctx.currentTime
+        const position = Math.max(0, (output - audioStartRef.current) * speed.current)
+        const drift = video.currentTime - position
+        setCurrentTime(position)
+        if (Math.abs(drift) > .18 && position > 0 && output > 0) void transport(position, true)
+        else video.playbackRate = speed.current * Math.max(.93, Math.min(1.07, 1 - drift))
+      }
+      frame = requestAnimationFrame(tick)
+    }
+    frame = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(frame)
+  }, [playing, transport])
 
   const updateMix = useCallback((partial: Partial<MixSettings>, restartForSync = false) => {
     const next = { ...mixRef.current, ...partial }
@@ -151,6 +185,8 @@ export function RecorderReviewModal({
     setExporting(true)
     try {
       if (videoRef.current) {
+        generation.current++
+        requested.current = false
         videoRef.current.pause()
         stopAudio()
         setPlaying(false)
@@ -203,7 +239,6 @@ export function RecorderReviewModal({
                 ref={videoRef}
                 src={take.previewVideoUrl}
                 muted
-                loop={loop}
                 playsInline
                 className="rec-review-video"
                 onClick={() => void togglePlay()}
@@ -212,18 +247,8 @@ export function RecorderReviewModal({
                 onSeeking={stopAudio}
                 onSeeked={syncAudio}
                 onWaiting={stopAudio}
-                onPause={() => {
-                  stopAudio()
-                  setPlaying(false)
-                }}
-                onTimeUpdate={(e) => {
-                  setCurrentTime(e.currentTarget.currentTime)
-                  syncAudio()
-                }}
-                onEnded={() => {
-                  stopAudio()
-                  setPlaying(false)
-                }}
+                onPause={stopAudio}
+                onEnded={() => void transport(0, loop)}
               />
             </div>
 
@@ -251,13 +276,27 @@ export function RecorderReviewModal({
               <span className="mono rec-time">{fmtSec(take.durationSec)}</span>
             </div>
             <div className="rec-nudge-row">
-              <button className="mini-chip" onClick={() => handleSeek((videoRef.current?.currentTime ?? 0) - 5)}>−5s</button>
+              <button className="mini-chip" onClick={() => handleSeek(currentTime - 5)}>−5s</button>
               <button className="mini-chip" aria-pressed={loop} onClick={() => setLoop(!loop)}>Loop take</button>
-              <button className="mini-chip" onClick={() => handleSeek((videoRef.current?.currentTime ?? 0) + 5)}>+5s</button>
+              <button className="mini-chip" onClick={() => handleSeek(currentTime + 5)}>+5s</button>
             </div>
           </div>
 
           <div className="rec-review-mixer">
+            {checkResult ? <>
+              <strong>{take.songTitle} · Adjust manually</strong>
+              {take.setup?.camera && <button className="mini-chip" onClick={() => {
+                speed.current = slow ? 1 : .5
+                setSlow(!slow)
+                handleSeek(currentTime)
+              }}>{slow ? 'Normal speed' : 'Slow motion'}</button>}
+              {(['syncOffsetMs', 'audioOffsetMs'] as const).map(k => (k === 'audioOffsetMs' && !take.setup?.camera) || (k === 'syncOffsetMs' && !take.backingStem) ? null :
+                <label key={k}>{k === 'syncOffsetMs' ? 'Vocal sync' : 'Audio/video sync'} · {mix[k]} ms
+                  <RangeSlider ariaLabel={k} min={-1000} max={1000} value={mix[k]} onChange={v => updateMix({ [k]: v }, true)} />
+                </label>)}
+              <button className="btn primary" onClick={() => checkResult(mix)}>Use timing</button>
+              <button className="mini-chip" onClick={onClose}>Retry</button>
+            </> : <>
             <StudioMixer take={take} levels={levels} mix={mix} change={updateMix} original={original} compare={compare} />
             {!take.backingStem ? (
               <div className="rec-warn">
@@ -279,6 +318,7 @@ export function RecorderReviewModal({
                 {exporting ? 'Choosing location…' : 'Save MP4'}
               </button>
             </div>
+            </>}
           </div>
         </div>
       </div>

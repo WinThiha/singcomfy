@@ -21,12 +21,13 @@ export function createBackingTap(ctx: AudioContext, url: string, emit: (block: B
   function deliver(block: Block) {
     // Map the block to speaker/headphone playout, including queued device audio.
     const end = block.time + block.left.length / ctx.sampleRate
-    if (origin === undefined) {
-      const { contextTime = 0, performanceTime = 0 } = ctx.getOutputTimestamp?.() ?? {}
-      const render = performance.now() - ctx.currentTime * 1000
-      const output = performanceTime - contextTime * 1000
-      origin = contextTime > 0 && output >= render && output <= render + 1000
-        ? output : render + ((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000
+    const { contextTime = 0, performanceTime = 0 } = ctx.getOutputTimestamp?.() ?? {}
+    const render = performance.now() - ctx.currentTime * 1000
+    const output = performanceTime - contextTime * 1000
+    const fresh = contextTime > 0 && output >= render && output <= render + 1000
+      ? output : render + ((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000
+    if (origin === undefined || Math.abs(fresh - origin) > 250) {
+      origin = fresh
     }
     emit({ ...block, capturedAt: performance.timeOrigin + origin + end * 1000 })
   }

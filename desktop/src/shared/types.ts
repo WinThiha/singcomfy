@@ -66,6 +66,22 @@ export interface WebBookmark {
   savedAt: number
 }
 
+export interface LocalBookmark {
+  trackId: string
+  title: string
+  artist: string
+  isVideo: boolean
+  savedAt: number
+}
+
+export interface SavedRecording {
+  id: string
+  filePath: string
+  title: string
+  sizeBytes: number
+  savedAt: number
+}
+
 export interface LocalTrack {
   id: string
   filePath: string
@@ -174,6 +190,8 @@ export interface AppStateSnapshot {
   liveRunning: boolean
   activeTarget: ActivePlaybackTarget
   bookmarks: WebBookmark[]
+  localBookmarks: LocalBookmark[]
+  savedRecordings: SavedRecording[]
   memories: Record<string, SongFxMemory>
   queue: QueueItem[]
   settings: AppSettings
@@ -244,6 +262,8 @@ export interface SingComfyApi {
   songbook: {
     toggleBookmark(url: string, title: string): Promise<void>
     removeBookmark(url: string): Promise<void>
+    toggleLocalBookmark(trackId: string, title: string, artist: string, isVideo: boolean): Promise<void>
+    removeLocalBookmark(trackId: string): Promise<void>
     activateLocalTrack(trackId: string | null): Promise<SongFxMemory | null>
     saveSongMemory(key: string, params: FxParams): Promise<void>
     restoreSongMemory(key: string): Promise<SongFxMemory | null>
@@ -287,6 +307,8 @@ export interface SingComfyApi {
     chooseDestination(suggestedName: string): Promise<RecorderSaveResult>
     finishSave(saveId: number, data: Uint8Array | null): Promise<RecorderSaveResult>
     revealFile(filePath: string): Promise<void>
+    deleteRecording(filePath: string): Promise<boolean>
+    playRecording(filePath: string): Promise<void>
   }
 }
 

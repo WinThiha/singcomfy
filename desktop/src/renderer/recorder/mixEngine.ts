@@ -131,6 +131,7 @@ export function startMixPlayback(
   reverbImpulse?: AudioBuffer,
   monitor?: AudioNode,
   curves?: MixCurves,
+  speed = 1,
 ): LiveMixHandle {
   const masterLimiter = ctx.createDynamicsCompressor()
   masterLimiter.threshold.value = -4
@@ -242,7 +243,8 @@ export function startMixPlayback(
     const src = ctx.createBufferSource()
     src.buffer = buffer
     src.connect(destination)
-    src.start(now + Math.max(0, -position), Math.max(0, position))
+    src.playbackRate.value = speed
+    src.start(now + Math.max(0, -position) / speed, Math.max(0, position))
     sources.push(src)
   }
   schedule(backingBuffer, musicGain, mixPosition)
