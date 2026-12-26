@@ -15,7 +15,8 @@ export function createBackingTap(ctx: AudioContext, url: string, emit: (block: B
   let processor: AudioWorkletNode | ScriptProcessorNode | undefined
   let stopped = false
   let origin: number | undefined
-  function resetClock() { origin = undefined }
+  let originFromTimestamp = false
+  function resetClock() { origin = undefined; originFromTimestamp = false }
   ctx.addEventListener('statechange', resetClock)
 
   function deliver(block: Block) {
@@ -24,10 +25,14 @@ export function createBackingTap(ctx: AudioContext, url: string, emit: (block: B
     const { contextTime = 0, performanceTime = 0 } = ctx.getOutputTimestamp?.() ?? {}
     const render = performance.now() - ctx.currentTime * 1000
     const output = performanceTime - contextTime * 1000
-    const fresh = contextTime > 0 && output >= render && output <= render + 1000
+    const hasTimestamp = contextTime > 0 && output >= render && output <= render + 1000
+    const fresh = hasTimestamp
       ? output : render + ((ctx.baseLatency || 0) + (ctx.outputLatency || 0)) * 1000
-    if (origin === undefined || Math.abs(fresh - origin) > 250) {
+    if (origin === undefined || (hasTimestamp && !originFromTimestamp) || Math.abs(fresh - origin) > 250) {
       origin = fresh
+      originFromTimestamp = hasTimestamp
+    } else if (hasTimestamp) {
+      origin += (fresh - origin) * 0.1
     }
     emit({ ...block, capturedAt: performance.timeOrigin + origin + end * 1000 })
   }
@@ -50,7 +55,7 @@ export function createBackingTap(ctx: AudioContext, url: string, emit: (block: B
       const node = ctx.createScriptProcessor(4096, 2, 2)
       node.onaudioprocess = ({ inputBuffer, playbackTime }) => {
         if (!stopped) deliver({
-          time: playbackTime - 2 * inputBuffer.duration,
+          time: playbackTime - inputBuffer.duration,
           left: inputBuffer.getChannelData(0).slice(), right: inputBuffer.getChannelData(1).slice(),
         })
       }

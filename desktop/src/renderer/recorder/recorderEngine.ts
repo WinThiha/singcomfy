@@ -4,7 +4,7 @@ import { concatStemChunks, renderMixedAudioBuffer, type AudioStem, type Listenin
 import { drawVisualizer, type VisualizerStyle } from './visualizers'
 
 import { cameraFilter, type CameraBackground, type CameraEffects } from './cameraEffects'
-import type { StudioStyle } from './mixEngine'
+import type { StyleSelection } from './mixEngine'
 import micModule from '../../dsp/capture.js?url&no-inline'
 
 export const RECORD_WIDTH = 1080
@@ -21,7 +21,7 @@ export interface EncodedVideoPacket {
 export interface RecordedTake {
   setup?: import('./profiles').CaptureSetup
   durationSec: number
-  style?: StudioStyle
+  style?: StyleSelection
   checkedLevel?: number
   audioGaps: number
   layout: RecorderLayout
@@ -537,6 +537,7 @@ export class RecorderSession {
     private readonly getFrameState: () => CompositorFrameState,
     private readonly micStream: MediaStream | null,
     private readonly previewCanvas: HTMLCanvasElement | null = null,
+    private readonly outputDeviceId = '',
   ) {
     this.canvas = document.createElement('canvas')
     this.canvas.width = RECORD_WIDTH
@@ -551,6 +552,10 @@ export class RecorderSession {
   async playReference(samples: Float32Array, tick: (ms: number) => void): Promise<number> {
     const ctx = this.micCtx
     if (!ctx) throw Error('Select a working microphone first.')
+    const routable = ctx as AudioContext & { setSinkId?(id: string): Promise<void> }
+    if (this.outputDeviceId && routable.setSinkId) {
+      await routable.setSinkId(this.outputDeviceId).catch(() => {})
+    }
     const source = ctx.createBufferSource()
     source.buffer = ctx.createBuffer(1, samples.length, 48000)
     source.buffer.getChannelData(0).set(samples)

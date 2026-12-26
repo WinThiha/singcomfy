@@ -1,13 +1,17 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import {
   createAudioBufferFromStem,
-  createReverbImpulse,
+  createReverbBank,
   preset,
   startMixPlayback,
   type LiveMixHandle,
   type MixSettings,
+  type ReverbBank,
 } from '../recorder/mixEngine'
+import { applyCustomPreset, suggest } from '../recorder/smartMix'
+import { findCustomPreset, isBuiltInStyle, isCustomStyle } from '../recorder/mixPresets'
 import { exportRecordedTake, type RecordedTake } from '../recorder/recorderEngine'
+import { cameraTiming } from '../recorder/profiles'
 import { StudioMixer, StemTimeline, useLevels } from './StudioMixer'
 import { Icon } from './Icons'
 import { RangeSlider } from './RangeSlider'
@@ -30,14 +34,42 @@ export function RecorderReviewModal({
   onToast,
 }: RecorderReviewModalProps): React.ReactElement {
   const levels = useLevels(take)
+  const resolvedSelection = (() => {
+    const raw = take.style ?? 'Studio Pop'
+    if (isCustomStyle(raw)) return findCustomPreset(raw) ? raw : 'Studio Pop'
+    return isBuiltInStyle(raw) ? raw : 'Studio Pop'
+  })()
+  const [initialAutoApplied] = useState(() => !checkResult && resolvedSelection !== 'Raw' && levels.voice.active > -52)
   const [mix, setMix] = useState<MixSettings>(() => {
-    const initial = preset(take.style ?? 'Natural', take.listeningMode)
-    if (take.checkedLevel !== undefined) initial.vocalVolume = take.checkedLevel
-    if (take.setup) {
-      const { profile, camera } = take.setup
-      initial.syncOffsetMs = profile.vocal?.ms ?? 0
-      initial.audioOffsetMs = camera ? profile.cameras[camera]?.ms ?? 0 : 0
+    const profile = take.setup?.profile
+    const camera = take.setup?.camera
+    const syncOffsetMs = profile?.vocal?.ms ?? (
+      !checkResult && resolvedSelection !== 'Raw' && take.listeningMode === 'headphones' && levels.sync != null
+        ? levels.sync
+        : 0
+    )
+    const audioOffsetMs = cameraTiming(profile, camera)?.ms ?? 0
+
+    if (!checkResult && resolvedSelection !== 'Raw' && levels.voice.active > -52) {
+      const custom = findCustomPreset(resolvedSelection)
+      const auto = custom
+        ? applyCustomPreset(custom, take.listeningMode, levels.voice, levels.music, undefined, syncOffsetMs)
+        : suggest(
+            isBuiltInStyle(resolvedSelection) ? resolvedSelection : 'Studio Pop',
+            take.listeningMode,
+            levels.voice,
+            levels.music,
+            undefined,
+            syncOffsetMs,
+          )
+      auto.syncOffsetMs = syncOffsetMs
+      auto.audioOffsetMs = audioOffsetMs
+      return auto
     }
+    const initial = preset(isBuiltInStyle(resolvedSelection) ? resolvedSelection : 'Raw', take.listeningMode)
+    if (take.checkedLevel !== undefined && checkResult === undefined) initial.vocalVolume = take.checkedLevel
+    initial.syncOffsetMs = syncOffsetMs
+    initial.audioOffsetMs = audioOffsetMs
     return initial
   })
   const [original, setOriginal] = useState(false)
@@ -50,7 +82,7 @@ export function RecorderReviewModal({
   const audioCtxRef = useRef<AudioContext | null>(null)
   const vocalBufRef = useRef<AudioBuffer | null>(null)
   const backingBufRef = useRef<AudioBuffer | null>(null)
-  const reverbBufRef = useRef<AudioBuffer | null>(null)
+  const reverbBankRef = useRef<ReverbBank | null>(null)
   const mixHandleRef = useRef<LiveMixHandle | null>(null)
   const speed = useRef(1)
   const [slow, setSlow] = useState(false)
@@ -59,20 +91,14 @@ export function RecorderReviewModal({
   const audioStartRef = useRef(0)
   const mixRef = useRef(mix)
   const audition = useRef(mix)
-  const compare = () => {
-    audition.current = original ? mix : preset('Raw', take.listeningMode)
-    setOriginal(!original)
-    stopAudio()
-    syncAudio()
-  }
 
-  // Prepare Web Audio context and decoded stem buffers once for this take
+  // Prepare Web Audio context, decoded stem buffers, and studio reverb bank once for this take
   useEffect(() => {
     const ctx = new AudioContext()
     audioCtxRef.current = ctx
     vocalBufRef.current = take.vocalStem ? createAudioBufferFromStem(ctx, take.vocalStem) : null
     backingBufRef.current = take.backingStem ? createAudioBufferFromStem(ctx, take.backingStem) : null
-    reverbBufRef.current = createReverbImpulse(ctx)
+    reverbBankRef.current = createReverbBank(ctx)
 
     return () => {
       mixHandleRef.current?.stop()
@@ -104,10 +130,26 @@ export function RecorderReviewModal({
       audition.current,
       ctx.destination,
       offsetSec,
-      reverbBufRef.current ?? undefined,
-      undefined, levels.voice.curve, speed.current,
+      reverbBankRef.current ?? undefined,
+      undefined,
+      levels.voice.curve,
+      speed.current,
     )
-  }, [stopAudio, levels.voice.curve])
+  }, [levels.voice.curve])
+
+  const compare = useCallback(() => {
+    const nextOriginal = !original
+    audition.current = nextOriginal
+      ? {
+          ...preset('Raw', take.listeningMode),
+          syncOffsetMs: mixRef.current.syncOffsetMs,
+          audioOffsetMs: mixRef.current.audioOffsetMs,
+        }
+      : mixRef.current
+    setOriginal(nextOriginal)
+    stopAudio()
+    syncAudio()
+  }, [original, stopAudio, syncAudio, take.listeningMode])
 
   const transport = useCallback(async (target: number, resume: boolean) => {
     const video = videoRef.current
@@ -168,7 +210,7 @@ export function RecorderReviewModal({
   const updateMix = useCallback((partial: Partial<MixSettings>, restartForSync = false) => {
     const next = { ...mixRef.current, ...partial }
     mixRef.current = next
-    const comparing = audition.current !== mix
+    const comparing = audition.current !== mixRef.current && original
     audition.current = next
     setOriginal(false)
     setMix(next)
@@ -176,9 +218,11 @@ export function RecorderReviewModal({
       if (restartForSync || comparing) {
         stopAudio()
         syncAudio()
-      } else mixHandleRef.current?.update(next)
+      } else {
+        mixHandleRef.current?.update(next)
+      }
     }
-  }, [mix, playing, stopAudio, syncAudio])
+  }, [original, playing, stopAudio, syncAudio])
 
   const handleExport = useCallback(async () => {
     if (exporting) return
@@ -252,9 +296,13 @@ export function RecorderReviewModal({
               />
             </div>
 
-            <StemTimeline levels={levels} mix={audition.current} durationSec={take.durationSec}
+            <StemTimeline
+              levels={levels}
+              mix={audition.current}
+              durationSec={take.durationSec}
               progress={Math.min(1, currentTime / take.durationSec)}
-              seek={fraction => handleSeek(fraction * take.durationSec)} />
+              seek={(fraction) => handleSeek(fraction * take.durationSec)}
+            />
             <div className="rec-review-transport">
               <button
                 type="button"
@@ -297,27 +345,35 @@ export function RecorderReviewModal({
               <button className="btn primary" onClick={() => checkResult(mix)}>Use timing</button>
               <button className="mini-chip" onClick={onClose}>Retry</button>
             </> : <>
-            <StudioMixer take={take} levels={levels} mix={mix} change={updateMix} original={original} compare={compare} />
-            {!take.backingStem ? (
-              <div className="rec-warn">
-                No backing track audio was captured (the song may have been paused or CORS-blocked). Your voice is still ready to export.
-              </div>
-            ) : null}
+              <StudioMixer
+                take={take}
+                levels={levels}
+                mix={mix}
+                change={updateMix}
+                original={original}
+                compare={compare}
+                autoApplied={initialAutoApplied}
+              />
+              {!take.backingStem ? (
+                <div className="rec-warn">
+                  No backing track audio was captured (the song may have been paused or CORS-blocked). Your voice is still ready to export.
+                </div>
+              ) : null}
 
-            <div className="rec-review-actions">
-              <button type="button" className="btn" disabled={exporting} onClick={onClose}>
-                Retake
-              </button>
-              <button
-                type="button"
-                className="btn primary"
-                disabled={exporting}
-                onClick={() => void handleExport()}
-              >
-                <Icon name="download" />
-                {exporting ? 'Choosing location…' : 'Save MP4'}
-              </button>
-            </div>
+              <div className="rec-review-actions">
+                <button type="button" className="btn" disabled={exporting} onClick={onClose}>
+                  Retake
+                </button>
+                <button
+                  type="button"
+                  className="btn primary"
+                  disabled={exporting}
+                  onClick={() => void handleExport()}
+                >
+                  <Icon name="download" />
+                  {exporting ? 'Choosing location…' : 'Save MP4'}
+                </button>
+              </div>
             </>}
           </div>
         </div>

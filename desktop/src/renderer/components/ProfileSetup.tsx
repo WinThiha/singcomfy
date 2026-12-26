@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { beats, manualBeats, reference, REFERENCE_DURATION_MS, residual } from '../recorder/calibration'
-import { newProfile, profiles, save, write, type Profile, type Route, type Timing } from '../recorder/profiles'
+import { cameraTiming, newProfile, profiles, save, write, type Profile, type Route, type Timing } from '../recorder/profiles'
 import type { ListeningMode } from '../recorder/mixEngine'
 import type { RecordedTake, RecorderSession } from '../recorder/recorderEngine'
 import { Icon } from './Icons'
@@ -216,14 +216,14 @@ export function ProfileSetup({ open, onClose, route, camera, mode, setMode, sess
         checkResult={mix => {
           const next = { ...draft }
           if (step === 1 || mix.syncOffsetMs !== (draft.vocal?.ms ?? 0)) next.vocal = { ms: mix.syncOffsetMs }
-          if (key && (step === 2 || mix.audioOffsetMs !== (draft.cameras[key]?.ms ?? 0))) {
+          if (key && (step === 2 || mix.audioOffsetMs !== (cameraTiming(draft, key)?.ms ?? 0))) {
             next.cameras = {
               ...draft.cameras,
               [key]: {
                 ms: mix.audioOffsetMs,
                 automatic:
                   clip.songTitle === 'Camera checked automatically' &&
-                  mix.audioOffsetMs === clip.setup?.profile.cameras[key]?.ms &&
+                  mix.audioOffsetMs === cameraTiming(clip.setup?.profile, key)?.ms &&
                   mix.syncOffsetMs === (draft.vocal?.ms ?? 0),
               },
             }
@@ -284,7 +284,7 @@ export function ProfileSetup({ open, onClose, route, camera, mode, setMode, sess
             <div className="profile-list">
               {data.rows.map(p => {
                 const isSelected = chosen?.id === p.id
-                const camTiming = camera ? p.cameras[camera] : undefined
+                const camTiming = cameraTiming(p, camera)
                 return (
                   <div key={p.id} className={`profile-row${isSelected ? ' active' : ''}`}>
                     <button
@@ -361,7 +361,7 @@ export function ProfileSetup({ open, onClose, route, camera, mode, setMode, sess
                       </div>
                       <div className="profile-metric-card">
                         <span className="rack-label">Camera Sync</span>
-                        <strong className="mono">{camera ? status(chosen.cameras[camera]) : 'Audio-only'}</strong>
+                        <strong className="mono">{camera ? status(cameraTiming(chosen, camera)) : 'Audio-only'}</strong>
                       </div>
                     </div>
 
@@ -478,7 +478,7 @@ export function ProfileSetup({ open, onClose, route, camera, mode, setMode, sess
                       {key ? (
                         <div className="profile-metric-card">
                           <span className="rack-label">Audio / Video Sync</span>
-                          <strong className="mono">{status(draft.cameras[key])}</strong>
+                          <strong className="mono">{status(cameraTiming(draft, key))}</strong>
                         </div>
                       ) : null}
                     </div>

@@ -1618,19 +1618,100 @@ dialog.sc-dialog::backdrop { background: rgba(6, 4, 12, 0.72); }
 .studio-smart details, .rec-review-mixer small { font-size: 0.76rem; color: var(--muted); }
 .studio-smart details > :not(summary) { margin-block-start: 6px; }
 .studio-apply {
-  padding: 7px 16px;
+  padding: 5px 12px;
   border-radius: var(--radius-sm);
+  font-size: 0.78rem;
   font-weight: 700;
   background: #d6b5ff;
   color: #281536;
 }
 .studio-apply:hover { background: #e4ceff; }
+.studio-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.studio-presets .mini-chip[aria-pressed="true"] {
+  background: var(--pink);
+  border-color: var(--pink);
+  color: #fff;
+}
+.studio-smart-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.studio-custom-pill {
+  display: inline-flex;
+  align-items: stretch;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  border: 1px solid rgba(214, 181, 255, 0.35);
+}
+.studio-custom-pill .mini-chip {
+  border: none;
+  border-radius: 0;
+}
+.studio-custom-del {
+  padding: 0 6px;
+  font-size: 0.8rem;
+  line-height: 1;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.04);
+  border-inline-start: 1px solid rgba(255, 255, 255, 0.08);
+}
+.studio-custom-del:hover {
+  color: #fff;
+  background: rgba(255, 75, 110, 0.45);
+}
+.studio-custom-pill.active {
+  border-color: var(--pink);
+}
+.studio-save-preset {
+  display: grid;
+  gap: 6px;
+  padding: 9px 10px;
+  border-radius: var(--radius-sm);
+  background: rgba(12, 10, 20, 0.45);
+  border: 1px solid rgba(214, 181, 255, 0.25);
+}
+.studio-save-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.studio-save-row input {
+  flex: 1;
+  min-inline-size: 140px;
+  margin-inline-start: 0;
+}
+.studio-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.studio-badge {
+  font-size: 0.68rem;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(214, 181, 255, 0.14);
+  border: 1px solid rgba(214, 181, 255, 0.28);
+  color: #e4d4ff;
+}
 .studio-tabs {
   display: flex;
   background: var(--bg);
   border-radius: var(--radius-md);
   padding: 4px;
   gap: 4px;
+}
+.studio-tabs-wrap {
+  flex-wrap: wrap;
+}
+.studio-tabs-wrap button {
+  min-inline-size: 56px;
+  padding-inline: 6px;
 }
 .studio-tabs button {
   flex: 1;

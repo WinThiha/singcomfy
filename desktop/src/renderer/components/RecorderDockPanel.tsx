@@ -1,10 +1,11 @@
 import { ProfileSetup } from './ProfileSetup'
-import { profiles, newProfile, type CaptureSetup } from '../recorder/profiles'
+import { cameraTiming, profiles, newProfile, type CaptureSetup } from '../recorder/profiles'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import brandIconUrl from '../../../build/icons/64x64.png'
 import type { FxParams, RecorderLayout, RecorderVideoRect } from '@shared/types'
 import type { LocalAudioEngine } from '../audio/localAudioEngine'
-import { formatVoiceGain, preset, startMixPlayback, styles, type ListeningMode, type StudioStyle } from '../recorder/mixEngine'
+import { formatVoiceGain, startMixPlayback, styles, type ListeningMode, type StyleSelection } from '../recorder/mixEngine'
+import { MIX_PRESETS_EVENT, isCustomStyle, loadCustomPresets, presetFromSelection, customPresetId } from '../recorder/mixPresets'
 import { cameraFilter, CameraBackground, defaultCamera, looks, type CameraEffects } from '../recorder/cameraEffects'
 import { RangeSlider } from './RangeSlider'
 import {
@@ -34,6 +35,8 @@ interface RecorderDockPanelProps {
   onUpdateFx: (partial: Partial<FxParams>) => void
   onStepPitch: (delta: number) => void
   activeTargetKind: 'web' | 'local'
+  outputDeviceId: string
+  outputDeviceLabel: string
   songTitle: string
   localVideoEl: HTMLVideoElement | null
   localEngine: LocalAudioEngine | null
@@ -63,6 +66,8 @@ export function RecorderDockPanel({
   onUpdateFx,
   onStepPitch,
   activeTargetKind,
+  outputDeviceId,
+  outputDeviceLabel,
   songTitle,
   localVideoEl,
   localEngine,
@@ -77,7 +82,8 @@ export function RecorderDockPanel({
 }: RecorderDockPanelProps): React.ReactElement {
   const [layout, setLayout] = useState<RecorderLayout>('split')
   const [fallbackMode, setListeningMode] = useState<ListeningMode>('headphones')
-  const [style, setStyle] = useState<StudioStyle>('Natural')
+  const [style, setStyle] = useState<StyleSelection>('Studio Pop')
+  const [customPresets, setCustomPresets] = useState(loadCustomPresets)
   const [effects, setEffects] = useState(defaultCamera)
   const [fineTuneOpen, setFineTuneOpen] = useState(false)
   const [personStatus, setPersonStatus] = useState('')
@@ -135,12 +141,14 @@ export function RecorderDockPanel({
   const layoutRef = useRef(layout)
   const mic = micStreamRef.current?.getAudioTracks()[0]
   const cam = cameraStreamRef.current?.getVideoTracks()[0]
+  const outputLabel = output?.label || (outputDeviceId ? outputDeviceLabel : 'System output')
   const route = {
-    key: JSON.stringify([output?.label || 'System output', mic?.label || 'Default microphone']),
-    output: output?.label || 'System output',
+    key: JSON.stringify([outputLabel, mic?.label || 'Default microphone']),
+    output: outputLabel,
     mic: mic?.label || 'Default microphone',
   }
-  const camera = layout === 'visualizer' ? undefined : JSON.stringify([cam?.label || selectedCameraId, effects])
+  const cameraLabel = cam?.label || cameras.find((c) => c.deviceId === selectedCameraId)?.label || selectedCameraId || 'Default camera'
+  const camera = layout === 'visualizer' ? undefined : cameraLabel
   const profile = saved.rows.find(p => p.id === saved.selected)
   const listeningMode = profile?.mode ?? fallbackMode
   const setupRef = useRef({ profile, route, camera })
@@ -153,10 +161,20 @@ export function RecorderDockPanel({
     return () => window.removeEventListener('recorder-profiles', reload)
   }, [])
 
+  useEffect(() => {
+    const reloadPresets = () => {
+      const next = loadCustomPresets()
+      setCustomPresets(next)
+      setStyle((curr) => (isCustomStyle(curr) && !next.some((p) => p.id === customPresetId(curr)) ? 'Studio Pop' : curr))
+    }
+    window.addEventListener(MIX_PRESETS_EVENT, reloadPresets)
+    return () => window.removeEventListener(MIX_PRESETS_EVENT, reloadPresets)
+  }, [])
+
   // Sync top-bar hardware profile pill
   useEffect(() => {
     const first = !saved.rows.length
-    const ready = Boolean(profile && (profile.vocal || (camera && profile.cameras[camera])))
+    const ready = Boolean(profile && (profile.vocal || cameraTiming(profile, camera)))
     const label = profile
       ? `${profile.name}${profile.vocal ? ` · ${profile.vocal.ms > 0 ? '+' : ''}${Math.round(profile.vocal.ms)}ms` : ''}`
       : first
@@ -233,13 +251,16 @@ export function RecorderDockPanel({
       const list = await navigator.mediaDevices.enumerateDevices()
       const cams = list.filter((d) => d.kind === 'videoinput')
       const audioIns = list.filter((d) => d.kind === 'audioinput')
-      setOutput(list.find(d => d.kind === 'audiooutput' && d.deviceId === 'default'))
+      const audioOuts = list.filter((d) => d.kind === 'audiooutput')
+      const activeOutput = (outputDeviceId ? audioOuts.find((d) => d.deviceId === outputDeviceId) : undefined)
+        ?? audioOuts.find((d) => d.deviceId === 'default')
+      setOutput(activeOutput)
       setCameras(cams)
       setMics(audioIns)
     } catch {
       // ignore enumeration errors
     }
-  }, [])
+  }, [outputDeviceId])
 
   useEffect(() => {
     if (!needsDevices) return
@@ -316,7 +337,7 @@ export function RecorderDockPanel({
       setFeedback('Wait for a microphone signal before monitoring.')
       return
     }
-    const settings = preset(style, listeningMode)
+    const settings = presetFromSelection(style, listeningMode)
     settings.vocalVolume = (level ?? 1) * 0.6
     const handle = startMixPlayback(ctx, null, null, settings, ctx.destination, 0, undefined, micNode)
     return () => handle.stop()
@@ -902,9 +923,24 @@ export function RecorderDockPanel({
                   aria-label="Vocal style"
                   value={style}
                   disabled={checking}
-                  onChange={(e) => setStyle(e.target.value as StudioStyle)}
+                  onChange={(e) => setStyle(e.target.value as StyleSelection)}
                 >
-                  {styles.map(name => <option key={name}>{name}</option>)}
+                  {customPresets.length > 0 ? (
+                    <>
+                      <optgroup label="My Presets">
+                        {customPresets.map((p) => (
+                          <option key={p.id} value={`custom:${p.id}`}>
+                            ★ {p.name}
+                          </option>
+                        ))}
+                      </optgroup>
+                      <optgroup label="Built-in">
+                        {styles.map((name) => <option key={name} value={name}>{name}</option>)}
+                      </optgroup>
+                    </>
+                  ) : (
+                    styles.map((name) => <option key={name} value={name}>{name}</option>)
+                  )}
                 </select>
               </div>
 
@@ -1220,7 +1256,7 @@ export function RecorderDockPanel({
           const format = video ? 'camera' : 'visualizer'
           return new RecorderSession(format, mode, 'Timing check', () => ({
             ...getFrameState(), layout: format, karaokeVideo: null, cameraVideo: video ? cameraVideoRef.current : null,
-          }), micStreamRef.current, previewCanvasRef.current)
+          }), micStreamRef.current, previewCanvasRef.current, outputDeviceId)
         }}
       />
 

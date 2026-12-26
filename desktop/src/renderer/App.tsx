@@ -597,6 +597,8 @@ export function App(): React.ReactElement {
         onUpdateFx={(partial) => void window.singcomfy.fx.update(partial)}
         onStepPitch={(delta) => void window.singcomfy.fx.stepPitch(delta)}
         activeTargetKind={appState.activeTarget.kind}
+        outputDeviceId={appState.settings.outputDeviceId}
+        outputDeviceLabel={appState.settings.outputDeviceLabel}
         songTitle={
           appState.activeTarget.kind === 'local'
             ? activeLocalTrack?.title || directStreamTitle || 'Local Track'

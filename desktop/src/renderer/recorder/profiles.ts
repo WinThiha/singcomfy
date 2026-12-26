@@ -33,12 +33,29 @@ export function save(p: Profile) {
 export function newProfile(route: Route, mode: ListeningMode): Profile {
   return { id: crypto.randomUUID(), revision: 0, name: route.output, mode, route, cameras: {} }
 }
+export function cameraTiming(profile: Profile | undefined, camera?: string): Timing | undefined {
+  if (!profile || !camera) return undefined
+  if (profile.cameras[camera]) return profile.cameras[camera]
+  // Backward compatibility: older profiles keyed cameras by JSON.stringify([label, effects]).
+  let fallback: Timing | undefined
+  for (const [key, timing] of Object.entries(profile.cameras)) {
+    if (!key.startsWith('[')) continue
+    try {
+      const parsed = JSON.parse(key)
+      if (!Array.isArray(parsed) || typeof parsed[0] !== 'string') continue
+      if (parsed[0] === camera) return timing
+      if (!parsed[0] && !fallback) fallback = timing
+    } catch { /* ignore malformed legacy key */ }
+  }
+  return fallback
+}
+
 export function manualChanges({ profile, camera, changed }: CaptureSetup, edits: Partial<MixSettings>, mix: MixSettings) {
   if (changed) return profile
   let next = profile
   if (edits.syncOffsetMs === mix.syncOffsetMs && mix.syncOffsetMs !== (profile.vocal?.ms ?? 0))
     next = { ...next, vocal: { ms: mix.syncOffsetMs } }
-  if (camera && edits.audioOffsetMs === mix.audioOffsetMs && mix.audioOffsetMs !== (profile.cameras[camera]?.ms ?? 0))
+  if (camera && edits.audioOffsetMs === mix.audioOffsetMs && mix.audioOffsetMs !== (cameraTiming(profile, camera)?.ms ?? 0))
     next = { ...next, cameras: { ...profile.cameras, [camera]: { ms: mix.audioOffsetMs } } }
   return next
 }
