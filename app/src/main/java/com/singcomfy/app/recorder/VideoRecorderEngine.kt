@@ -269,7 +269,8 @@ class VideoRecorderEngine(private val context: Context) {
     @Volatile var micPeakLevel: Float = 0f
         private set
     @Volatile var monitorEnabled: Boolean = false
-    @Volatile var monitorStyle: VocalStyle = VocalStyle.Natural
+    @Volatile var monitorStyle: StyleSelection = StyleSelection.Default
+    @Volatile var monitorMix: MixSettings = VocalStyle.StudioPop.preset(ListeningMode.HEADPHONES)
     @Volatile var monitorGain: Float = 1f
     @Volatile var onMonitorAutoDisabled: (() -> Unit)? = null
     @Volatile private var headphoneRouteConnected: Boolean = false
@@ -295,7 +296,7 @@ class VideoRecorderEngine(private val context: Context) {
     @Volatile private var activeSongTitle = ""
     @Volatile private var activeShowWatermark = true
     @Volatile private var activePreferCameraLayout = false
-    @Volatile private var activeStyle = VocalStyle.Natural
+    @Volatile private var activeStyle: StyleSelection = StyleSelection.Default
     @Volatile private var activeCheckedGain: Float? = null
 
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -442,7 +443,7 @@ class VideoRecorderEngine(private val context: Context) {
                         }
                         val track = monTrack
                         if (track != null && track.routedDevice?.id == mediaOutput(context)?.id && hasHeadphoneOutputRoute(context)) {
-                            val monSettings = monitorStyle.preset(ListeningMode.HEADPHONES)
+                            val monSettings = monitorMix
                                 .copy(vocalVolume = monitorGain * 0.6f)
                             for (i in 0 until count) {
                                 monProc.processVocalOnly(readBuf[i] / 32768f, monSettings, monOut)
@@ -564,7 +565,7 @@ class VideoRecorderEngine(private val context: Context) {
         listeningMode: ListeningMode,
         songTitle: String,
         showWatermark: Boolean,
-        style: VocalStyle = VocalStyle.Natural,
+        style: StyleSelection = StyleSelection.Default,
         checkedGain: Float? = null,
         preferCameraLayout: Boolean = false,
         snapshotProvider: () -> FrameSnapshot,
