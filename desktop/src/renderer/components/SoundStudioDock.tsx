@@ -8,7 +8,6 @@ interface SoundStudioDockProps {
   fx: FxParams
   loop: AbLoop
   hasMedia: boolean
-  liveRunning: boolean
   wsolaFallbackActive: boolean
   eqOpen: boolean
   customEqPresets: EqPreset[]
@@ -48,7 +47,6 @@ export function SoundStudioDock({
   fx,
   loop,
   hasMedia,
-  liveRunning,
   wsolaFallbackActive,
   eqOpen,
   customEqPresets,
@@ -409,7 +407,6 @@ export function SoundStudioDock({
                 max={150}
                 step={5}
                 value={tempoPct}
-                disabled={liveRunning}
                 ariaValueText={`${tempoPct} percent playback speed`}
                 onChange={(v) => onUpdateFx({ tempo: v / 100 })}
               />

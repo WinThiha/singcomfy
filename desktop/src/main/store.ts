@@ -133,7 +133,6 @@ function sanitizeSettings(value: unknown, defaults: AppSettings): AppSettings {
       ? settings.outputDeviceLabel : defaults.outputDeviceLabel,
     globalHotkeysEnabled: bool(settings.globalHotkeysEnabled, defaults.globalHotkeysEnabled),
     watchedFolders: defaults.watchedFolders,
-    dockOpen: bool(settings.dockOpen, defaults.dockOpen),
     customEqPresets: Array.isArray(settings.customEqPresets) ? sanitizePresets(settings.customEqPresets) : defaults.customEqPresets,
   }
 }
@@ -460,7 +459,6 @@ export class StateStore {
         outputDeviceLabel: 'System Default Output',
         globalHotkeysEnabled: true,
         watchedFolders,
-        dockOpen: true,
         customEqPresets: [],
       }),
       windowBounds: normalizeBounds(saved.windowBounds),
