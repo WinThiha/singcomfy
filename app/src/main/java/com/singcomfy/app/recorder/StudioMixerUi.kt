@@ -2,6 +2,7 @@ package com.singcomfy.app.recorder
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -9,34 +10,53 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.VideoSettings
+import androidx.compose.material.icons.filled.ViewCarousel
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -47,16 +67,26 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.singcomfy.app.ui.Bg
+import com.singcomfy.app.ui.Gold
 import com.singcomfy.app.ui.Pink
 import com.singcomfy.app.ui.Surface1
 import com.singcomfy.app.ui.Surface2
+import com.singcomfy.app.ui.Violet
 import kotlinx.coroutines.delay
 import kotlin.math.max
 import kotlin.math.min
@@ -64,103 +94,190 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 internal enum class MixParam(val label: String) {
+    INPUT_GAIN("Input trim"),
     VOCAL_VOLUME("Voice"),
     MUSIC_VOLUME("Music"),
-    WARMTH("Warmth"),
-    CLARITY("Clarity"),
-    LEVELING("Vocal leveling"),
-    COMPRESSION("Compression"),
+    GATE("Noise gate"),
+    DEESS("De-esser"),
     HIGHPASS("Low cut"),
     HUM("Hum filter"),
+    MUD_CUT("Mud cut"),
+    WARMTH("Warmth"),
+    CLARITY("Presence"),
+    AIR("Air / shine"),
+    SATURATION("Tube warmth"),
+    LEVELING("Vocal rider"),
+    COMPRESSION("Compression"),
+    REVERB_SPACE("Reverb space"),
     REVERB("Reverb"),
-    DELAY("Delay"),
-    DUCKING("Music ducking"),
+    DELAY_STYLE("Delay time"),
+    DELAY("Stereo delay"),
+    DOUBLER("Stereo width"),
+    POCKET("Center pocket"),
+    DUCKING("Music duck"),
     BASS("Music bass"),
-    OUTPUT("Output"),
+    MASTER_GLUE("Master glue"),
+    OUTPUT("Output trim"),
     SYNC_OFFSET("Vocal sync"),
-    AUDIO_OFFSET("Audio/video sync");
+    AUDIO_OFFSET("Audio/video");
 
     val isTiming: Boolean get() = this == SYNC_OFFSET || this == AUDIO_OFFSET
+    val isLinearGain: Boolean get() = this == VOCAL_VOLUME || this == MUSIC_VOLUME || this == OUTPUT || this == INPUT_GAIN
+    val isVioletAccent: Boolean
+        get() = this == MUSIC_VOLUME || this == REVERB || this == DELAY || this == DOUBLER ||
+            this == POCKET || this == DUCKING || this == BASS
 }
 
-private enum class MixGroup(val label: String, val params: List<MixParam>) {
-    VOICE("Voice", listOf(MixParam.VOCAL_VOLUME, MixParam.WARMTH, MixParam.CLARITY, MixParam.LEVELING, MixParam.COMPRESSION, MixParam.HIGHPASS, MixParam.HUM)),
-    SPACE("Space", listOf(MixParam.REVERB, MixParam.DELAY)),
-    MUSIC("Music", listOf(MixParam.MUSIC_VOLUME, MixParam.DUCKING, MixParam.BASS, MixParam.OUTPUT)),
+internal enum class MixGroup(val label: String, val params: List<MixParam>) {
+    CLEAN("Clean", listOf(MixParam.GATE, MixParam.DEESS, MixParam.MUD_CUT, MixParam.HIGHPASS, MixParam.HUM)),
+    TONE("Tone", listOf(MixParam.WARMTH, MixParam.CLARITY, MixParam.AIR, MixParam.SATURATION)),
+    DYNAMICS("Dynamics", listOf(MixParam.VOCAL_VOLUME, MixParam.INPUT_GAIN, MixParam.LEVELING, MixParam.COMPRESSION)),
+    SPACE("Space", listOf(MixParam.REVERB_SPACE, MixParam.REVERB, MixParam.DELAY_STYLE, MixParam.DELAY, MixParam.DOUBLER)),
+    MASTER("Master", listOf(MixParam.MUSIC_VOLUME, MixParam.POCKET, MixParam.DUCKING, MixParam.BASS, MixParam.MASTER_GLUE, MixParam.OUTPUT)),
     TIMING("Timing", listOf(MixParam.SYNC_OFFSET, MixParam.AUDIO_OFFSET)),
 }
 
-private val BASIC_PARAMS = listOf(
+internal val BASIC_HEADPHONES_PARAMS = listOf(
     MixParam.VOCAL_VOLUME,
     MixParam.MUSIC_VOLUME,
-    MixParam.WARMTH,
-    MixParam.CLARITY,
     MixParam.REVERB,
+    MixParam.GATE,
+    MixParam.CLARITY,
+    MixParam.AIR,
+    MixParam.DOUBLER,
 )
 
-private fun MixSettings.getParam(p: MixParam): Float = when (p) {
+internal val BASIC_SPEAKERS_PARAMS = listOf(
+    MixParam.VOCAL_VOLUME,
+    MixParam.MUD_CUT,
+    MixParam.DEESS,
+    MixParam.CLARITY,
+    MixParam.AIR,
+    MixParam.COMPRESSION,
+    MixParam.MASTER_GLUE,
+)
+
+internal enum class ReviewDockTab(val label: String, val icon: ImageVector) {
+    STYLE("Style", Icons.Default.AutoAwesome),
+    LEVELS("Levels", Icons.Default.Tune),
+    FINE_TUNE("Fine-tune", Icons.Default.VideoSettings),
+    LAYOUT("Layout", Icons.Default.ViewCarousel),
+}
+
+internal fun MixSettings.getNumericParam(p: MixParam): Float = when (p) {
+    MixParam.INPUT_GAIN -> inputGain
     MixParam.VOCAL_VOLUME -> vocalVolume
     MixParam.MUSIC_VOLUME -> musicVolume
-    MixParam.WARMTH -> warmth
-    MixParam.CLARITY -> clarity
-    MixParam.LEVELING -> leveling
-    MixParam.COMPRESSION -> compression
+    MixParam.GATE -> gate
+    MixParam.DEESS -> deess
     MixParam.HIGHPASS -> highpass
     MixParam.HUM -> hum
+    MixParam.MUD_CUT -> mudCut
+    MixParam.WARMTH -> warmth
+    MixParam.CLARITY -> clarity
+    MixParam.AIR -> air
+    MixParam.SATURATION -> saturation
+    MixParam.LEVELING -> leveling
+    MixParam.COMPRESSION -> compression
     MixParam.REVERB -> reverb
     MixParam.DELAY -> delay
+    MixParam.DOUBLER -> doubler
+    MixParam.POCKET -> pocket
     MixParam.DUCKING -> ducking
     MixParam.BASS -> bass
+    MixParam.MASTER_GLUE -> masterGlue
     MixParam.OUTPUT -> output
     MixParam.SYNC_OFFSET -> syncOffsetMs.toFloat()
     MixParam.AUDIO_OFFSET -> audioOffsetMs.toFloat()
+    MixParam.REVERB_SPACE -> reverbSpace.ordinal.toFloat()
+    MixParam.DELAY_STYLE -> delayStyle.ordinal.toFloat()
 }
 
-private fun MixSettings.withParam(p: MixParam, v: Float): MixSettings = when (p) {
-    MixParam.VOCAL_VOLUME -> copy(vocalVolume = v.coerceIn(0f, 4f))
-    MixParam.MUSIC_VOLUME -> copy(musicVolume = v.coerceIn(0f, 2f))
-    MixParam.WARMTH -> copy(warmth = v.coerceIn(0f, 100f))
-    MixParam.CLARITY -> copy(clarity = v.coerceIn(0f, 100f))
-    MixParam.LEVELING -> copy(leveling = v.coerceIn(0f, 100f))
-    MixParam.COMPRESSION -> copy(compression = v.coerceIn(0f, 100f))
+internal fun MixSettings.withNumericParam(p: MixParam, v: Float): MixSettings = when (p) {
+    MixParam.INPUT_GAIN -> copy(inputGain = v.coerceIn(0.35f, 6.0f))
+    MixParam.VOCAL_VOLUME -> copy(vocalVolume = v.coerceIn(0f, 4.0f))
+    MixParam.MUSIC_VOLUME -> copy(musicVolume = v.coerceIn(0f, 2.0f))
+    MixParam.GATE -> copy(gate = v.coerceIn(0f, 100f))
+    MixParam.DEESS -> copy(deess = v.coerceIn(0f, 100f))
     MixParam.HIGHPASS -> copy(highpass = v.coerceIn(0f, 180f))
     MixParam.HUM -> copy(hum = if (v == 50f || v == 60f) v else 0f)
+    MixParam.MUD_CUT -> copy(mudCut = v.coerceIn(0f, 100f))
+    MixParam.WARMTH -> copy(warmth = v.coerceIn(0f, 100f))
+    MixParam.CLARITY -> copy(clarity = v.coerceIn(0f, 100f))
+    MixParam.AIR -> copy(air = v.coerceIn(0f, 100f))
+    MixParam.SATURATION -> copy(saturation = v.coerceIn(0f, 100f))
+    MixParam.LEVELING -> copy(leveling = v.coerceIn(0f, 100f))
+    MixParam.COMPRESSION -> copy(compression = v.coerceIn(0f, 100f))
     MixParam.REVERB -> copy(reverb = v.coerceIn(0f, 100f))
     MixParam.DELAY -> copy(delay = v.coerceIn(0f, 100f))
+    MixParam.DOUBLER -> copy(doubler = v.coerceIn(0f, 100f))
+    MixParam.POCKET -> copy(pocket = v.coerceIn(0f, 100f))
     MixParam.DUCKING -> copy(ducking = v.coerceIn(0f, 100f))
     MixParam.BASS -> copy(bass = v.coerceIn(0f, 100f))
-    MixParam.OUTPUT -> copy(output = v.coerceIn(0.5f, 1f))
+    MixParam.MASTER_GLUE -> copy(masterGlue = v.coerceIn(0f, 100f))
+    MixParam.OUTPUT -> copy(output = v.coerceIn(0.3f, 2.0f))
     MixParam.SYNC_OFFSET -> copy(syncOffsetMs = v.roundToInt().coerceIn(-VOCAL_SYNC_LIMIT_MS, VOCAL_SYNC_LIMIT_MS))
     MixParam.AUDIO_OFFSET -> copy(audioOffsetMs = v.roundToInt().coerceIn(-1000, 1000))
+    MixParam.REVERB_SPACE -> copy(reverbSpace = ReverbSpace.entries.getOrElse(v.roundToInt()) { ReverbSpace.Plate })
+    MixParam.DELAY_STYLE -> copy(delayStyle = DelayStyle.entries.getOrElse(v.roundToInt()) { DelayStyle.Eighth })
 }
 
-private fun displayParam(p: MixParam, v: Float): String = when (p) {
-    MixParam.VOCAL_VOLUME -> voiceLabel(v)
-    MixParam.MUSIC_VOLUME, MixParam.OUTPUT -> "${(v * 100f).roundToInt()}%"
-    MixParam.HIGHPASS, MixParam.HUM -> if (v > 0.5f) "${v.roundToInt()} Hz" else "Off"
+internal fun MixSettings.copyParamFrom(other: MixSettings, p: MixParam): MixSettings = when (p) {
+    MixParam.REVERB_SPACE -> copy(reverbSpace = other.reverbSpace)
+    MixParam.DELAY_STYLE -> copy(delayStyle = other.delayStyle)
+    else -> withNumericParam(p, other.getNumericParam(p))
+}
+
+internal fun MixSettings.displayParam(p: MixParam): String = when (p) {
+    MixParam.REVERB_SPACE -> reverbSpace.label
+    MixParam.DELAY_STYLE -> delayStyle.label
+    MixParam.VOCAL_VOLUME, MixParam.INPUT_GAIN -> voiceLabel(getNumericParam(p))
+    MixParam.MUSIC_VOLUME, MixParam.OUTPUT -> "${(getNumericParam(p) * 100f).roundToInt()}%"
+    MixParam.HIGHPASS, MixParam.HUM -> {
+        val v = getNumericParam(p)
+        if (v > 0.5f) "${v.roundToInt()} Hz" else "Off"
+    }
     MixParam.SYNC_OFFSET, MixParam.AUDIO_OFFSET -> {
-        val ms = v.roundToInt()
+        val ms = getNumericParam(p).roundToInt()
         "${if (ms > 0) "+" else ""}$ms ms"
     }
-    else -> "${v.roundToInt()}%"
+    else -> "${getNumericParam(p).roundToInt()}%"
 }
 
-private fun formatTimeMs(ms: Long): String {
+internal fun paramRange(p: MixParam): ClosedFloatingPointRange<Float> = when (p) {
+    MixParam.INPUT_GAIN -> 0.35f..6.0f
+    MixParam.VOCAL_VOLUME -> 0f..4.0f
+    MixParam.MUSIC_VOLUME -> 0f..2.0f
+    MixParam.HIGHPASS -> 0f..180f
+    MixParam.OUTPUT -> 0.3f..2.0f
+    MixParam.SYNC_OFFSET -> -VOCAL_SYNC_LIMIT_MS.toFloat()..VOCAL_SYNC_LIMIT_MS.toFloat()
+    MixParam.AUDIO_OFFSET -> -1000f..1000f
+    else -> 0f..100f
+}
+
+private fun snapParam(p: MixParam, raw: Float): Float = when {
+    p.isTiming -> (raw / 5f).roundToInt() * 5f
+    p.isLinearGain -> (raw * 100f).roundToInt() / 100f
+    else -> raw.roundToInt().toFloat()
+}
+
+internal fun formatTimeMs(ms: Long): String {
     val sec = (ms / 1000L).coerceAtLeast(0L)
     return "%02d:%02d".format(sec / 60, sec % 60)
 }
 
 /**
- * Pre-record audio studio controls (inserted AFTER Listening Mode in the options sheet):
- * - Vocal style (editable after recording)
+ * Pre-record audio studio controls (inside Recorder Options sheet):
+ * - 6 Built-in Vocal Styles + saved Custom Adaptive Presets
  * - 5-second Smart Sound Check using live mic peak
  * - Optional headphone voice monitoring
  */
 @Composable
 internal fun PreRecordAudioSection(
     listeningMode: ListeningMode,
-    style: VocalStyle,
-    onStyleChange: (VocalStyle) -> Unit,
+    style: StyleSelection,
+    customPresets: List<CustomMixPreset>,
+    onStyleChange: (StyleSelection) -> Unit,
     checkedGain: Float?,
     onCheckedGainChange: (Float?) -> Unit,
     monitorEnabled: Boolean,
@@ -189,7 +306,7 @@ internal fun PreRecordAudioSection(
             val elapsed = System.currentTimeMillis() - startMs
             val remaining = (5 - (elapsed / 1000L).toInt()).coerceAtLeast(0)
             if (remaining > 0) {
-                feedback = "Sing your loudest line · ${remaining}s"
+                feedback = "Sing your loudest line Â· ${remaining}s"
                 delay(40L)
             } else {
                 checking = false
@@ -211,7 +328,7 @@ internal fun PreRecordAudioSection(
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
-            "Vocal Style · editable after recording",
+            "Vocal Style Â· auto-applied after recording",
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -220,20 +337,35 @@ internal fun PreRecordAudioSection(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             VocalStyle.entries.forEach { s ->
+                val sel = StyleSelection.BuiltIn(s)
                 FilterChip(
-                    selected = style == s,
-                    onClick = { if (!checking && !isRecording) onStyleChange(s) },
+                    selected = style == sel,
+                    onClick = { if (!checking && !isRecording) onStyleChange(sel) },
                     enabled = !checking && !isRecording,
-                    label = { Text(s.name) },
+                    label = { Text(s.label) },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = Pink.copy(alpha = 0.25f),
                         selectedLabelColor = Color.White,
                     ),
                 )
             }
+            customPresets.forEach { custom ->
+                val sel = StyleSelection.Custom(custom.id)
+                FilterChip(
+                    selected = style == sel,
+                    onClick = { if (!checking && !isRecording) onStyleChange(sel) },
+                    enabled = !checking && !isRecording,
+                    label = { Text("â˜… ${custom.name}") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = Gold.copy(alpha = 0.24f),
+                        selectedLabelColor = Color(0xFFFFF6CF),
+                        labelColor = Gold,
+                    ),
+                )
+            }
         }
 
-        if (style != VocalStyle.Raw) {
+        if (!style.isRaw) {
             OutlinedButton(
                 onClick = {
                     if (!hasMicPermission) {
@@ -246,7 +378,7 @@ internal fun PreRecordAudioSection(
                 enabled = !isRecording,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(if (checking) "Cancel check" else "✦ Smart Sound Check · 5s")
+                Text(if (checking) "Cancel check" else "âœ¦ Smart Sound Check Â· 5s")
             }
             if (feedback.isNotEmpty()) {
                 Text(
@@ -284,19 +416,21 @@ internal fun PreRecordAudioSection(
 }
 
 /**
- * Dual-stem waveform timeline (voice + music) with tap/drag seek, playhead, and transport (-5s / Loop / +5s).
+ * Slim musical waveform scrub bar (4A Studio Gloss):
+ * Play/Pause + interactive pink/muted waveform bars + A/B Original toggle + Loop toggle.
  */
 @Composable
-internal fun StemWaveformTimeline(
+internal fun SlimWaveformScrubBar(
     analysis: StudioAnalysis?,
-    mix: MixSettings,
     durationMs: Long,
     currentPosMs: Long,
     playing: Boolean,
+    original: Boolean,
     loop: Boolean,
     enabled: Boolean,
     onTogglePlay: () -> Unit,
     onSeek: (Long) -> Unit,
+    onToggleCompare: () -> Unit,
     onToggleLoop: () -> Unit,
 ) {
     val safeDur = durationMs.coerceAtLeast(100L)
@@ -304,511 +438,1461 @@ internal fun StemWaveformTimeline(
     val voiceWave = analysis?.voice?.wave
     val musicWave = analysis?.music?.wave
 
-    Surface(shape = RoundedCornerShape(14.dp), color = Surface1) {
-        Column(
-            Modifier.fillMaxWidth().padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Surface(
+            shape = CircleShape,
+            color = Surface2,
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .clickable(enabled = enabled) { onTogglePlay() },
         ) {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(68.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Surface2)
-                    .pointerInput(safeDur, enabled) {
-                        if (!enabled) return@pointerInput
-                        detectTapGestures { offset ->
-                            val frac = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                            onSeek((frac * safeDur).toLong())
-                        }
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    contentDescription = if (playing) "Pause preview" else "Play preview",
+                    tint = Color.White,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+
+        Box(
+            Modifier
+                .weight(1f)
+                .height(32.dp)
+                .pointerInput(safeDur, enabled) {
+                    if (!enabled) return@pointerInput
+                    detectTapGestures { offset ->
+                        val frac = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        onSeek((frac * safeDur).toLong())
                     }
-                    .pointerInput(safeDur, enabled) {
-                        if (!enabled) return@pointerInput
-                        detectHorizontalDragGestures { change, _ ->
-                            change.consume()
-                            val frac = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
-                            onSeek((frac * safeDur).toLong())
-                        }
-                    },
-            ) {
-                Canvas(Modifier.fillMaxWidth().height(68.dp)) {
-                    val w = size.width
-                    val h = size.height
-                    val halfH = h * 0.5f
-
-                    fun drawLane(wave: FloatArray?, centerY: Float, color: Color, offsetMs: Int) {
-                        if (wave == null || wave.isEmpty()) return
-                        val step = w / wave.size
-                        val shift = w * offsetMs / safeDur
-                        val maxAmp = (halfH * 0.42f)
-                        for (i in wave.indices) {
-                            val amp = max(1.5f, sqrt(wave[i].coerceIn(0f, 1f)) * maxAmp)
-                            val x = i * step + step * 0.5f + shift
-                            drawLine(
-                                color = color,
-                                start = Offset(x, centerY - amp),
-                                end = Offset(x, centerY + amp),
-                                strokeWidth = max(1.5f, step * 0.6f),
-                            )
-                        }
+                }
+                .pointerInput(safeDur, enabled) {
+                    if (!enabled) return@pointerInput
+                    detectHorizontalDragGestures { change, _ ->
+                        change.consume()
+                        val frac = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                        onSeek((frac * safeDur).toLong())
                     }
+                },
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                val w = size.width
+                val h = size.height
+                val midY = h * 0.5f
+                val bars = 44
+                val step = w / bars
+                val playedX = progress * w
 
-                    // Subtle lane divider
+                for (i in 0 until bars) {
+                    val x = i * step + step * 0.5f
+                    val frac = i.toFloat() / bars
+                    val vSample = voiceWave?.let { it[(frac * it.size).toInt().coerceIn(0, it.lastIndex)] } ?: 0f
+                    val mSample = musicWave?.let { it[(frac * it.size).toInt().coerceIn(0, it.lastIndex)] } ?: 0f
+                    val level = max(vSample, mSample * 0.72f)
+                    val amp = if (voiceWave != null || musicWave != null) {
+                        max(3f, sqrt(level.coerceIn(0f, 1f)) * (h * 0.44f))
+                    } else {
+                        // Gentle placeholder pattern while analyzing
+                        val fallback = 0.25f + 0.45f * (((i * 7 + 3) % 11) / 10f)
+                        fallback * (h * 0.4f)
+                    }
+                    val color = if (x <= playedX) Pink else Color(0xFF5A4E78)
                     drawLine(
-                        color = Color.White.copy(alpha = 0.08f),
-                        start = Offset(0f, halfH),
-                        end = Offset(w, halfH),
-                        strokeWidth = 1f,
-                    )
-                    drawLane(voiceWave, halfH * 0.5f, Pink.copy(alpha = 0.85f), mix.syncOffsetMs + mix.audioOffsetMs)
-                    drawLane(musicWave, halfH * 1.5f, Color(0xFF8B5CF6).copy(alpha = 0.75f), mix.audioOffsetMs)
-
-                    // Playhead
-                    val px = progress * w
-                    drawLine(
-                        color = Color.White,
-                        start = Offset(px, 0f),
-                        end = Offset(px, h),
-                        strokeWidth = 2.5f,
+                        color = color,
+                        start = Offset(x, midY - amp),
+                        end = Offset(x, midY + amp),
+                        strokeWidth = max(2.2f, step * 0.42f),
+                        cap = StrokeCap.Round,
                     )
                 }
-            }
 
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                IconButton(onClick = onTogglePlay, enabled = enabled) {
-                    Icon(
-                        if (playing) Icons.Default.Pause else Icons.Default.PlayArrow,
-                        contentDescription = if (playing) "Pause preview" else "Play preview",
-                        tint = Color.White,
-                    )
-                }
-                Text(formatTimeMs(currentPosMs), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Slider(
-                    value = progress,
-                    onValueChange = { onSeek((it * safeDur).toLong()) },
-                    enabled = enabled,
-                    modifier = Modifier.weight(1f),
-                    colors = SliderDefaults.colors(thumbColor = Pink, activeTrackColor = Pink),
+                // Crisp playhead line
+                drawLine(
+                    color = Color.White,
+                    start = Offset(playedX, 2f),
+                    end = Offset(playedX, h - 2f),
+                    strokeWidth = 2.4f,
+                    cap = StrokeCap.Round,
                 )
-                Text(formatTimeMs(safeDur), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+        }
 
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                OutlinedButton(
-                    onClick = { onSeek((currentPosMs - 5000L).coerceAtLeast(0L)) },
-                    enabled = enabled,
-                    modifier = Modifier.weight(1f),
-                ) { Text("−5s", fontSize = 12.sp) }
-
-                FilterChip(
-                    selected = loop,
-                    onClick = onToggleLoop,
-                    enabled = enabled,
-                    leadingIcon = { Icon(Icons.Default.Repeat, null, modifier = Modifier.size(16.dp)) },
-                    label = { Text("Loop take", fontSize = 12.sp) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = Pink.copy(alpha = 0.25f),
-                        selectedLabelColor = Color.White,
-                    ),
+        Surface(
+            shape = RoundedCornerShape(99.dp),
+            color = if (original) Pink.copy(alpha = 0.28f) else Surface2,
+            modifier = Modifier
+                .border(
+                    1.dp,
+                    if (original) Pink else Color.White.copy(alpha = 0.12f),
+                    RoundedCornerShape(99.dp),
                 )
+                .clip(RoundedCornerShape(99.dp))
+                .clickable(enabled = enabled) { onToggleCompare() },
+        ) {
+            Text(
+                if (original) "Orig" else "A/B",
+                color = if (original) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            )
+        }
 
-                OutlinedButton(
-                    onClick = { onSeek((currentPosMs + 5000L).coerceAtMost(safeDur)) },
-                    enabled = enabled,
-                    modifier = Modifier.weight(1f),
-                ) { Text("+5s", fontSize = 12.sp) }
+        Surface(
+            shape = CircleShape,
+            color = if (loop) Pink.copy(alpha = 0.28f) else Surface2,
+            modifier = Modifier
+                .size(32.dp)
+                .border(
+                    1.dp,
+                    if (loop) Pink else Color.White.copy(alpha = 0.12f),
+                    CircleShape,
+                )
+                .clip(CircleShape)
+                .clickable(enabled = enabled) { onToggleLoop() },
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    Icons.Default.Repeat,
+                    contentDescription = "Loop take",
+                    tint = if (loop) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp),
+                )
             }
         }
     }
 }
 
 /**
- * Full post-recording Studio Mixer:
- * Smart Mix + styles, Basic / Advanced grouped controls, per-control locks,
- * Undo mix, Reset all, Compare original, sync offsets, dB voice display, and warnings.
+ * Dual-stem voice (pink) + music (violet) alignment waveform used inside Fine-tune -> Timing.
  */
 @Composable
-internal fun StudioMixerPanel(
+internal fun DualStemAlignmentWaveform(
+    analysis: StudioAnalysis?,
+    mix: MixSettings,
+    durationMs: Long,
+    currentPosMs: Long,
+    enabled: Boolean,
+    onSeek: (Long) -> Unit,
+) {
+    val safeDur = durationMs.coerceAtLeast(100L)
+    val progress = (currentPosMs.toFloat() / safeDur).coerceIn(0f, 1f)
+    val voiceWave = analysis?.voice?.wave
+    val musicWave = analysis?.music?.wave
+
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(54.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Surface2)
+            .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(10.dp))
+            .pointerInput(safeDur, enabled) {
+                if (!enabled) return@pointerInput
+                detectTapGestures { offset ->
+                    val frac = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    onSeek((frac * safeDur).toLong())
+                }
+            }
+            .pointerInput(safeDur, enabled) {
+                if (!enabled) return@pointerInput
+                detectHorizontalDragGestures { change, _ ->
+                    change.consume()
+                    val frac = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    onSeek((frac * safeDur).toLong())
+                }
+            },
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+            val halfH = h * 0.5f
+
+            fun drawLane(wave: FloatArray?, centerY: Float, color: Color, offsetMs: Int) {
+                if (wave == null || wave.isEmpty()) return
+                val step = w / wave.size
+                val shift = w * offsetMs / safeDur
+                val maxAmp = halfH * 0.42f
+                for (i in wave.indices) {
+                    val amp = max(1.5f, sqrt(wave[i].coerceIn(0f, 1f)) * maxAmp)
+                    val x = i * step + step * 0.5f + shift
+                    drawLine(
+                        color = color,
+                        start = Offset(x, centerY - amp),
+                        end = Offset(x, centerY + amp),
+                        strokeWidth = max(1.5f, step * 0.6f),
+                    )
+                }
+            }
+
+            drawLine(
+                color = Color.White.copy(alpha = 0.08f),
+                start = Offset(0f, halfH),
+                end = Offset(w, halfH),
+                strokeWidth = 1f,
+            )
+            drawLane(voiceWave, halfH * 0.5f, Pink.copy(alpha = 0.9f), mix.syncOffsetMs + mix.audioOffsetMs)
+            drawLane(musicWave, halfH * 1.5f, Violet.copy(alpha = 0.8f), mix.audioOffsetMs)
+
+            val px = progress * w
+            drawLine(
+                color = Color.White,
+                start = Offset(px, 0f),
+                end = Offset(px, h),
+                strokeWidth = 2.2f,
+            )
+        }
+    }
+}
+
+/**
+ * Tactile 40dp fill-bar fader: drag anywhere on the bar for smooth one-thumb precision.
+ */
+@Composable
+internal fun TactileFillFader(
+    label: String,
+    valueText: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    accent: Color,
+    enabled: Boolean,
+    onValueChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val span = (range.endInclusive - range.start).coerceAtLeast(1e-5f)
+    val fraction = ((value - range.start) / span).coerceIn(0f, 1f)
+
+    Box(
+        modifier
+            .height(40.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Surface2)
+            .border(1.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(12.dp))
+            .semantics {
+                contentDescription = label
+                progressBarRangeInfo = ProgressBarRangeInfo(value.coerceIn(range.start, range.endInclusive), range)
+                setProgress { target ->
+                    if (!enabled) false else {
+                        onValueChange(target.coerceIn(range.start, range.endInclusive))
+                        true
+                    }
+                }
+            }
+            .pointerInput(range, enabled) {
+                if (!enabled) return@pointerInput
+                detectTapGestures { offset ->
+                    val f = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    onValueChange(range.start + f * span)
+                }
+            }
+            .pointerInput(range, enabled) {
+                if (!enabled) return@pointerInput
+                detectHorizontalDragGestures { change, _ ->
+                    change.consume()
+                    val f = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                    onValueChange(range.start + f * span)
+                }
+            },
+    ) {
+        Box(
+            Modifier
+                .fillMaxHeight()
+                .fillMaxWidth(fraction)
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(accent.copy(alpha = 0.28f), accent.copy(alpha = 0.56f)),
+                    ),
+                ),
+        )
+        Row(
+            Modifier
+                .fillMaxSize()
+                .padding(horizontal = 13.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+            Text(valueText, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = Color.White)
+        }
+    }
+}
+
+/**
+ * Clean 4-item bottom dock for 4A Review & Mix.
+ */
+@Composable
+internal fun StudioDockBar(
+    activeTab: ReviewDockTab?,
+    fineTuneOpen: Boolean,
+    enabled: Boolean,
+    onSelect: (ReviewDockTab) -> Unit,
+) {
+    Surface(color = Color(0xFF130F1E)) {
+        Column {
+            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                ReviewDockTab.entries.forEach { tab ->
+                    val selected = if (tab == ReviewDockTab.FINE_TUNE) fineTuneOpen else activeTab == tab
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (selected) Pink.copy(alpha = 0.22f) else Color.Transparent)
+                            .clickable(enabled = enabled) { onSelect(tab) }
+                            .padding(vertical = 7.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Icon(
+                            tab.icon,
+                            contentDescription = tab.label,
+                            tint = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(19.dp),
+                        )
+                        Text(
+                            tab.label,
+                            fontSize = 11.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Style Tray (default on open in 4A):
+ * 1-tap built-in & custom adaptive presets, Re-analyze, + Save preset inline drawer.
+ */
+@Composable
+internal fun StudioStyleTray(
+    style: StyleSelection,
+    customPresets: List<CustomMixPreset>,
+    statusMessage: String,
+    warnings: List<String>,
+    enabled: Boolean,
+    analyzing: Boolean,
+    onSelectStyle: (StyleSelection) -> Unit,
+    onReanalyze: () -> Unit,
+    onSavePreset: (name: String, updateExisting: Boolean) -> Unit,
+    onDeletePreset: (CustomMixPreset) -> Unit,
+) {
+    val activeCustom = remember(style, customPresets) {
+        (style as? StyleSelection.Custom)?.let { sel -> customPresets.firstOrNull { it.id == sel.id } }
+    }
+    var savingOpen by remember { mutableStateOf(false) }
+    var presetName by remember { mutableStateOf("") }
+    var deletingPreset by remember { mutableStateOf<CustomMixPreset?>(null) }
+
+    val titleText = when {
+        activeCustom != null -> "âœ¦ â˜… ${activeCustom.name}"
+        style is StyleSelection.BuiltIn -> "âœ¦ ${style.style.label}"
+        else -> "âœ¦ Studio Pop"
+    }
+    val subtitleText = when {
+        analyzing -> "Analyzing tracksâ€¦"
+        statusMessage.isNotBlank() -> statusMessage
+        activeCustom != null -> "Saved adaptive Â· ${if (activeCustom.leadDb >= 0f) "+" else ""}${"%.1f".format(activeCustom.leadDb)} dB lead"
+        style is StyleSelection.BuiltIn -> style.style.subtitle
+        else -> ""
+    }
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(titleText, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                Text(
+                    subtitleText,
+                    fontSize = 11.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Surface(
+                    shape = CircleShape,
+                    color = Surface2,
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .clickable(enabled = enabled && !analyzing) { onReanalyze() },
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            Icons.Default.Refresh,
+                            contentDescription = "Re-analyze mix",
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+                Surface(
+                    shape = RoundedCornerShape(99.dp),
+                    color = if (savingOpen) Gold.copy(alpha = 0.25f) else Surface2,
+                    modifier = Modifier
+                        .border(1.dp, Gold.copy(alpha = 0.45f), RoundedCornerShape(99.dp))
+                        .clip(RoundedCornerShape(99.dp))
+                        .clickable(enabled = enabled) {
+                            presetName = activeCustom?.name ?: ""
+                            savingOpen = !savingOpen
+                        },
+                ) {
+                    Text(
+                        if (activeCustom != null) "Save / Edit" else "+ Save",
+                        color = Gold,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                    )
+                }
+            }
+        }
+
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            VocalStyle.entries.forEach { s ->
+                val sel = StyleSelection.BuiltIn(s)
+                val selected = style == sel
+                Surface(
+                    shape = RoundedCornerShape(99.dp),
+                    color = if (selected) Pink else Surface2,
+                    modifier = Modifier
+                        .border(
+                            1.dp,
+                            if (selected) Pink else Color.White.copy(alpha = 0.1f),
+                            RoundedCornerShape(99.dp),
+                        )
+                        .clip(RoundedCornerShape(99.dp))
+                        .clickable(enabled = enabled) { onSelectStyle(sel) },
+                ) {
+                    Text(
+                        s.label,
+                        color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
+                    )
+                }
+            }
+
+            customPresets.forEach { custom ->
+                val sel = StyleSelection.Custom(custom.id)
+                val selected = style == sel
+                Row(
+                    Modifier
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(if (selected) Gold.copy(alpha = 0.24f) else Surface2)
+                        .border(
+                            1.dp,
+                            if (selected) Gold else Gold.copy(alpha = 0.36f),
+                            RoundedCornerShape(99.dp),
+                        ),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "â˜… ${custom.name}",
+                        color = if (selected) Color(0xFFFFF7D1) else Gold,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clickable(enabled = enabled) { onSelectStyle(sel) }
+                            .padding(start = 12.dp, top = 7.dp, bottom = 7.dp, end = 6.dp),
+                    )
+                    Icon(
+                        Icons.Default.Close,
+                        contentDescription = "Delete preset ${custom.name}",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .size(26.dp)
+                            .clickable(enabled = enabled) { deletingPreset = custom }
+                            .padding(end = 6.dp, start = 2.dp),
+                    )
+                }
+            }
+        }
+
+        if (savingOpen) {
+            SaveCustomPresetCard(
+                presetName = presetName,
+                onNameChange = { presetName = it },
+                hasActiveCustom = activeCustom != null,
+                onSave = { updateExisting ->
+                    onSavePreset(presetName, updateExisting)
+                    savingOpen = false
+                },
+                onCancel = { savingOpen = false },
+            )
+        }
+
+        warnings.forEach { warn ->
+            Text(warn, fontSize = 11.sp, color = Pink)
+        }
+    }
+
+    deletingPreset?.let { target ->
+        AlertDialog(
+            onDismissRequest = { deletingPreset = null },
+            title = { Text("Delete preset?") },
+            text = { Text("Delete custom preset \"${target.name}\"?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    onDeletePreset(target)
+                    deletingPreset = null
+                }) { Text("Delete", color = Pink) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deletingPreset = null }) { Text("Cancel") }
+            },
+        )
+    }
+}
+
+@Composable
+internal fun SaveCustomPresetCard(
+    presetName: String,
+    onNameChange: (String) -> Unit,
+    hasActiveCustom: Boolean,
+    onSave: (updateExisting: Boolean) -> Unit,
+    onCancel: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = Gold.copy(alpha = 0.08f),
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, Gold.copy(alpha = 0.38f), RoundedCornerShape(12.dp)),
+    ) {
+        Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = presetName,
+                onValueChange = { if (it.length <= 40) onNameChange(it) },
+                placeholder = { Text("Preset name (e.g. My Warm Vocal)", fontSize = 12.sp) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Text(
+                "Saves your FX & vocal balance. Input trim, hum notch & loudness adapt automatically to each new song.",
+                fontSize = 11.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            ) {
+                TextButton(onClick = onCancel) { Text("Cancel") }
+                if (hasActiveCustom) {
+                    OutlinedButton(
+                        onClick = { onSave(false) },
+                        enabled = presetName.isNotBlank(),
+                    ) { Text("Save new", fontSize = 12.sp) }
+                    Button(
+                        onClick = { onSave(true) },
+                        enabled = presetName.isNotBlank(),
+                        colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Color(0xFF15101F)),
+                    ) { Text("Update", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                } else {
+                    Button(
+                        onClick = { onSave(false) },
+                        enabled = presetName.isNotBlank(),
+                        colors = ButtonDefaults.buttonColors(containerColor = Gold, contentColor = Color(0xFF15101F)),
+                    ) { Text("Save", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Levels Tray (Quick Basic Mix):
+ * Shows top 3 mode-aware fill-bar sliders immediately, with "+ 4 More" expanding all 7.
+ */
+@Composable
+internal fun StudioLevelsTray(
+    listeningMode: ListeningMode,
+    mix: MixSettings,
+    enabled: Boolean,
+    onParamChange: (MixParam, Float) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val params = if (listeningMode == ListeningMode.SPEAKERS) BASIC_SPEAKERS_PARAMS else BASIC_HEADPHONES_PARAMS
+    val visible = if (expanded) params else params.take(3)
+
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(max = 310.dp)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp),
+    ) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                if (listeningMode == ListeningMode.SPEAKERS) "Quick Levels Â· Speakers" else "Quick Levels",
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = Color.White,
+            )
+            Surface(
+                shape = RoundedCornerShape(99.dp),
+                color = if (expanded) Pink.copy(alpha = 0.24f) else Surface2,
+                modifier = Modifier
+                    .border(
+                        1.dp,
+                        if (expanded) Pink else Color.White.copy(alpha = 0.12f),
+                        RoundedCornerShape(99.dp),
+                    )
+                    .clip(RoundedCornerShape(99.dp))
+                    .clickable(enabled = enabled) { expanded = !expanded },
+            ) {
+                Text(
+                    if (expanded) "Show 3" else "+ ${params.size - 3} More",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (expanded) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                )
+            }
+        }
+
+        visible.forEach { p ->
+            TactileFillFader(
+                label = p.label,
+                valueText = mix.displayParam(p),
+                value = mix.getNumericParam(p),
+                range = paramRange(p),
+                accent = if (p.isVioletAccent) Violet else Pink,
+                enabled = enabled,
+                onValueChange = { onParamChange(p, snapParam(p, it)) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+/**
+ * Option A â€” Tall 85% Studio Fine-tune ModalBottomSheet:
+ * Strictly ONE category bar (Clean / Tone / Dynamics / Space / Master / Timing),
+ * built-in live playback scrub + A/B, live lip-sync video + dual waveform on Timing,
+ * roomy 40dp fill-bars, single-tap Reverb Space / Delay Time / Hum pills, Locks, Undo, Reset, Save Preset.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun StudioFineTuneSheet(
     take: RecordedTake,
+    style: StyleSelection,
+    customPresets: List<CustomMixPreset>,
     analysis: StudioAnalysis?,
     mix: MixSettings,
     original: Boolean,
+    playing: Boolean,
+    loop: Boolean,
+    currentPosMs: Long,
+    locked: Set<MixParam>,
+    changes: List<String>,
+    canUndo: Boolean,
     enabled: Boolean,
-    onMixChange: (MixSettings) -> Unit,
+    timing: ReviewTiming?,
+    profiles: Profiles?,
+    initialGroup: MixGroup,
+    onGroupChange: (MixGroup) -> Unit,
+    onDismiss: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onSeek: (Long) -> Unit,
     onToggleCompare: () -> Unit,
-    profiles: Profiles? = null,
+    onToggleLoop: () -> Unit,
+    onParamChange: (MixParam, Float) -> Unit,
+    onReverbSpaceChange: (ReverbSpace) -> Unit,
+    onDelayStyleChange: (DelayStyle) -> Unit,
+    onToggleLock: (MixParam) -> Unit,
+    onReanalyze: () -> Unit,
+    onUndo: () -> Unit,
+    onResetRaw: () -> Unit,
+    onSavePreset: (name: String, updateExisting: Boolean) -> Unit,
+    timingVideoPreview: @Composable () -> Unit,
 ) {
-    var style by remember(take) { mutableStateOf(take.style) }
-    var advanced by remember(take) { mutableStateOf(false) }
-    var group by remember(take) { mutableStateOf(MixGroup.VOICE) }
-    var locked by remember(take) { mutableStateOf(setOf<MixParam>()) }
-    var changes by remember(take) { mutableStateOf<List<String>>(emptyList()) }
-    var showChanges by remember(take) { mutableStateOf(false) }
-    var before by remember(take) { mutableStateOf<MixSettings?>(null) }
-    var message by remember(take) { mutableStateOf("") }
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var group by remember { mutableStateOf(initialGroup) }
+    var showChanges by remember { mutableStateOf(false) }
+    var savingOpen by remember { mutableStateOf(false) }
+    val activeCustom = remember(style, customPresets) {
+        (style as? StyleSelection.Custom)?.let { sel -> customPresets.firstOrNull { it.id == sel.id } }
+    }
+    var presetName by remember(activeCustom) { mutableStateOf(activeCustom?.name ?: "") }
 
-    val room = take.listeningMode == ListeningMode.SPEAKERS
-
-    val timing = remember(take) { take.setup?.let { ReviewTiming(it, profiles?.previous(it)) } }
-
-    fun applySmartMix() {
-        val a = analysis
-        if (a == null) {
-            message = "Analyzing tracks…"
-            return
-        }
-        if (style != VocalStyle.Raw && a.voice.active <= -50f) {
-            message = "No clear mic signal. Your mix is unchanged."
-            return
-        }
-        val heldVoice = if (MixParam.VOCAL_VOLUME in locked) mix.vocalVolume else null
-        val heldMusic = if (MixParam.MUSIC_VOLUME in locked) mix.musicVolume else null
-        val autoSync = timing?.base?.vocal == null && timing?.voice == null && !room && style != VocalStyle.Raw && MixParam.SYNC_OFFSET !in locked
-        val sync = if (autoSync) a.vocalSyncMs ?: mix.syncOffsetMs else mix.syncOffsetMs
-        var next = a.suggest(style, take.listeningMode, sync, heldVoice, heldMusic)
-        next = next.copy(syncOffsetMs = sync, audioOffsetMs = mix.audioOffsetMs)
-        for (p in locked) {
-            next = next.withParam(p, mix.getParam(p))
-        }
-        val diffs = MixParam.entries.filter { p ->
-            displayParam(p, mix.getParam(p)) != displayParam(p, next.getParam(p))
-        }
-        changes = diffs.map { p -> "${p.label} ${displayParam(p, mix.getParam(p))} → ${displayParam(p, next.getParam(p))}" }
-        if (diffs.isNotEmpty()) before = mix
-        onMixChange(next)
-        message = if (diffs.isNotEmpty()) {
-            "${style.name} · ${diffs.size} settings changed"
-        } else {
-            "Your settings already match."
-        }
-        if (autoSync) message += if (a.vocalSyncMs == null) " No reliable timing match. Vocal sync unchanged."
-            else " Vocal sync ${displayParam(MixParam.SYNC_OFFSET, sync.toFloat())}."
+    val styleLabel = when {
+        activeCustom != null -> "â˜… ${activeCustom.name}"
+        style is StyleSelection.BuiltIn -> style.style.label
+        else -> "Studio Pop"
     }
 
-    Surface(shape = RoundedCornerShape(14.dp), color = Surface1) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = Color(0xFF161122),
+        scrimColor = Color.Black.copy(alpha = 0.65f),
+    ) {
         Column(
-            Modifier.fillMaxWidth().padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            Modifier
+                .fillMaxWidth()
+                .heightIn(max = 640.dp)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(13.dp),
         ) {
-            // Header + Compare Original
+            // Sheet Header
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text(
-                    if (room) "Speaker mix" else "Headphone mix",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                )
-                FilterChip(
-                    selected = original,
-                    onClick = onToggleCompare,
-                    enabled = enabled,
-                    label = { Text(if (original) "Return to mix" else "Compare original", fontSize = 12.sp) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = Pink.copy(alpha = 0.25f),
-                        selectedLabelColor = Color.White,
-                    ),
-                )
-            }
-            if (original) {
-                Text(
-                    "Original audio · Save MP4 uses your edited mix.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Pink,
-                )
-            }
-
-            // Smart Mix Card
-            Surface(shape = RoundedCornerShape(12.dp), color = Surface2) {
-                Column(
-                    Modifier.fillMaxWidth().padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text("✦ Smart Mix", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                        Button(
-                            onClick = { applySmartMix() },
-                            enabled = enabled && analysis != null,
-                            colors = ButtonDefaults.buttonColors(containerColor = Pink),
-                        ) {
-                            Text(if (analysis == null) "Analyzing…" else "Apply", color = Color.White, fontSize = 12.sp)
-                        }
-                    }
-
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        VocalStyle.entries.forEach { s ->
-                            FilterChip(
-                                selected = style == s,
-                                onClick = { style = s },
-                                enabled = enabled,
-                                label = { Text(s.name, fontSize = 12.sp) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = Pink.copy(alpha = 0.25f),
-                                    selectedLabelColor = Color.White,
-                                ),
-                            )
-                        }
-                    }
-
+                Column(Modifier.weight(1f)) {
+                    Text("Studio Fine-tune", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(
-                        message.ifEmpty { "Balance the original tracks on this device. Adjust anything afterwards." },
+                        "$styleLabel Â· ${if (locked.isNotEmpty()) "${locked.size} locked" else "Original stems kept"}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-
-                    if (changes.isNotEmpty()) {
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        shape = RoundedCornerShape(99.dp),
+                        color = if (savingOpen) Gold.copy(alpha = 0.24f) else Surface2,
+                        modifier = Modifier
+                            .border(1.dp, Gold.copy(alpha = 0.45f), RoundedCornerShape(99.dp))
+                            .clip(RoundedCornerShape(99.dp))
+                            .clickable(enabled = enabled) {
+                                presetName = activeCustom?.name ?: ""
+                                savingOpen = !savingOpen
+                            },
+                    ) {
                         Text(
-                            if (showChanges) "Hide changes ▲" else "What changed? (${changes.size}) ▼",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Pink,
-                            modifier = Modifier.clickable { showChanges = !showChanges },
+                            "+ Save",
+                            color = Gold,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
                         )
-                        if (showChanges) {
-                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    }
+                    Button(
+                        onClick = onDismiss,
+                        colors = ButtonDefaults.buttonColors(containerColor = Pink),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                    ) {
+                        Text("Done", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            if (savingOpen) {
+                SaveCustomPresetCard(
+                    presetName = presetName,
+                    onNameChange = { presetName = it },
+                    hasActiveCustom = activeCustom != null,
+                    onSave = { updateExisting ->
+                        onSavePreset(presetName, updateExisting)
+                        savingOpen = false
+                    },
+                    onCancel = { savingOpen = false },
+                )
+            }
+
+            // Live playback strip (shows compact video + dual-stem waveform on Timing tab!)
+            if (group == MixGroup.TIMING) {
+                Surface(shape = RoundedCornerShape(14.dp), color = Surface1) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        if (take.hasSplitVideo || take.hasCameraVideo) {
+                            Box(
+                                Modifier
+                                    .height(104.dp)
+                                    .aspectRatio(9f / 16f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(Color.Black)
+                                    .clickable(enabled = enabled) { onTogglePlay() },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                timingVideoPreview()
+                                if (!playing) {
+                                    Surface(shape = CircleShape, color = Color(0xAA0C0A12)) {
+                                        Icon(
+                                            Icons.Default.PlayArrow,
+                                            "Play",
+                                            tint = Color.White,
+                                            modifier = Modifier.padding(6.dp).size(18.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Column(
+                            Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(7.dp),
+                        ) {
+                            Text(
+                                "Align voice (pink) with music (violet)",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            DualStemAlignmentWaveform(
+                                analysis = analysis,
+                                mix = mix,
+                                durationMs = take.durationMs,
+                                currentPosMs = currentPosMs,
+                                enabled = enabled,
+                                onSeek = onSeek,
+                            )
+                            Row(
+                                Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                OutlinedButton(
+                                    onClick = { onSeek((currentPosMs - 5000L).coerceAtLeast(0L)) },
+                                    enabled = enabled,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) { Text("âˆ’5s", fontSize = 11.sp) }
+                                FilterChip(
+                                    selected = loop,
+                                    onClick = onToggleLoop,
+                                    enabled = enabled,
+                                    label = { Text("Loop", fontSize = 11.sp) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = Pink.copy(alpha = 0.25f),
+                                        selectedLabelColor = Color.White,
+                                    ),
+                                )
+                                OutlinedButton(
+                                    onClick = { onSeek((currentPosMs + 5000L).coerceAtMost(take.durationMs)) },
+                                    enabled = enabled,
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) { Text("+5s", fontSize = 11.sp) }
+                            }
+                        }
+                    }
+                }
+            } else {
+                Surface(shape = RoundedCornerShape(14.dp), color = Surface1) {
+                    Box(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp)) {
+                        SlimWaveformScrubBar(
+                            analysis = analysis,
+                            durationMs = take.durationMs,
+                            currentPosMs = currentPosMs,
+                            playing = playing,
+                            original = original,
+                            loop = loop,
+                            enabled = enabled,
+                            onTogglePlay = onTogglePlay,
+                            onSeek = onSeek,
+                            onToggleCompare = onToggleCompare,
+                            onToggleLoop = onToggleLoop,
+                        )
+                    }
+                }
+            }
+
+            // Strictly ONE category navigation bar
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+            ) {
+                MixGroup.entries.forEach { g ->
+                    val selected = group == g
+                    Surface(
+                        shape = RoundedCornerShape(99.dp),
+                        color = if (selected) Violet.copy(alpha = 0.28f) else Surface2,
+                        modifier = Modifier
+                            .border(
+                                1.dp,
+                                if (selected) Violet else Color.White.copy(alpha = 0.1f),
+                                RoundedCornerShape(99.dp),
+                            )
+                            .clip(RoundedCornerShape(99.dp))
+                            .clickable {
+                                group = g
+                                onGroupChange(g)
+                            },
+                    ) {
+                        Text(
+                            g.label,
+                            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 12.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 13.dp, vertical = 7.dp),
+                        )
+                    }
+                }
+            }
+
+            // Device Profile "Remember timing" card inside Timing group
+            if (group == MixGroup.TIMING && timing != null && profiles != null) {
+                Surface(shape = RoundedCornerShape(12.dp), color = Surface1) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        RememberTiming(timing, mix, profiles)
+                    }
+                }
+            }
+
+            // Roomy group controls
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                group.params.forEach { param ->
+                    FineTuneParamControl(
+                        param = param,
+                        mix = mix,
+                        isLocked = param in locked,
+                        enabled = enabled,
+                        onToggleLock = { onToggleLock(param) },
+                        onNumericChange = { onParamChange(param, it) },
+                        onReverbSpaceChange = onReverbSpaceChange,
+                        onDelayStyleChange = onDelayStyleChange,
+                    )
+                }
+            }
+
+            // Contextual tip
+            Text(
+                when (group) {
+                    MixGroup.TIMING -> "Voice late? Move Vocal sync left. Voice early? Move it right. Audio/video moves both tracks together."
+                    MixGroup.SPACE -> "Reverb & stereo ping-pong delay auto-duck during active lyrics and bloom cleanly on held notes."
+                    MixGroup.MASTER -> "Center pocket carves 2.5 kHz out of the middle of the beat while keeping stereo instruments wide."
+                    else -> "Lock any control to keep its value when switching presets or re-analyzing."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            // Expandable "What changed?" diff list
+            if (changes.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        if (showChanges) "Hide changes â–²" else "What changed? (${changes.size}) â–¼",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = Pink,
+                        modifier = Modifier.clickable { showChanges = !showChanges },
+                    )
+                    if (showChanges) {
+                        Surface(shape = RoundedCornerShape(10.dp), color = Surface1) {
+                            Column(Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 changes.forEach { line ->
-                                    Text(line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Text(line, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             }
                         }
                     }
-
-                    if (mix.ducking > 0f && !room) {
-                        Text(
-                            "Music dips while you sing and returns during breaks. Adjust in Advanced → Music.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-
-                    analysis?.voice?.warnings?.forEach { warn ->
-                        Text(warn, style = MaterialTheme.typography.bodySmall, color = Pink)
-                    }
                 }
             }
 
-            if (take.vocalPcmFile == null) Text("No microphone audio was captured.", color = Pink, style = MaterialTheme.typography.bodySmall)
-            if (take.backingPcmFile == null) Text("No separate music track was captured.", color = Pink, style = MaterialTheme.typography.bodySmall)
+            HorizontalDivider(color = Color.White.copy(alpha = 0.08f))
 
-            // Basic / Advanced Tabs
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = !advanced,
-                    onClick = { advanced = false },
-                    label = { Text("Basic") },
-                    modifier = Modifier.weight(1f),
-                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Pink.copy(alpha = 0.25f), selectedLabelColor = Color.White),
-                )
-                FilterChip(
-                    selected = advanced,
-                    onClick = { advanced = true },
-                    label = { Text("Advanced") },
-                    modifier = Modifier.weight(1f),
-                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Pink.copy(alpha = 0.25f), selectedLabelColor = Color.White),
-                )
-            }
-
-            // Advanced Group Tabs
-            if (advanced) {
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    MixGroup.entries.forEach { g ->
-                        FilterChip(
-                            selected = group == g,
-                            onClick = { group = g },
-                            label = { Text(g.label, fontSize = 12.sp) },
-                            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Pink.copy(alpha = 0.25f), selectedLabelColor = Color.White),
-                        )
-                    }
-                }
-            }
-
-            // Parameter Controls
-            if (advanced && group == MixGroup.TIMING && timing != null && profiles != null) {
-                RememberTiming(timing, mix, profiles)
-            }
-            val visibleParams = if (advanced) group.params else BASIC_PARAMS
-            visibleParams.forEach { param ->
-                ParamControlRow(
-                    param = param,
-                    value = mix.getParam(param),
-                    showLock = advanced && param != MixParam.AUDIO_OFFSET,
-                    isLocked = param in locked,
-                    enabled = enabled,
-                    onToggleLock = {
-                        locked = if (param in locked) locked - param else locked + param
-                    },
-                    onValueChange = { v ->
-                        if (param == MixParam.SYNC_OFFSET) locked = locked + param
-                        val updated = mix.withParam(param, v)
-                        if (param == MixParam.SYNC_OFFSET) timing?.voice = updated.syncOffsetMs
-                        if (param == MixParam.AUDIO_OFFSET) timing?.picture = updated.audioOffsetMs
-                        onMixChange(updated)
-                    },
-                )
-            }
-
-            if (advanced) {
-                Text(
-                    if (group == MixGroup.TIMING) {
-                        "Voice late? Move Vocal sync left. Voice early? Move it right. Unlock for Smart Mix. Audio/video moves both tracks together."
-                    } else {
-                        "Lock a setting to keep it when you apply Smart Mix."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            // Footer: Locked count + Undo mix + Reset all
+            // Footer actions: Re-analyze, Undo, Reset raw
             Row(
-                Modifier.fillMaxWidth(),
+                Modifier.fillMaxWidth().padding(bottom = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
-                    if (locked.isNotEmpty()) "${locked.size} locked" else "Original tracks kept",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                )
-                if (before != null) {
+                OutlinedButton(
+                    onClick = onReanalyze,
+                    enabled = enabled && analysis != null,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                ) {
+                    Icon(Icons.Default.Refresh, null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Re-analyze", fontSize = 11.5.sp)
+                }
+                Spacer(Modifier.weight(1f))
+                if (canUndo) {
                     OutlinedButton(
-                        onClick = {
-                            val prev = before ?: return@OutlinedButton
-                            val sync = if (MixParam.SYNC_OFFSET in locked) mix.syncOffsetMs else prev.syncOffsetMs
-                            onMixChange(prev.copy(syncOffsetMs = sync, audioOffsetMs = mix.audioOffsetMs))
-                            before = null
-                            changes = emptyList()
-                            message = "Smart Mix undone."
-                        },
+                        onClick = onUndo,
                         enabled = enabled,
-                    ) { Text("Undo mix", fontSize = 12.sp) }
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    ) { Text("Undo", fontSize = 11.5.sp) }
                 }
                 OutlinedButton(
-                    onClick = {
-                        locked = emptySet()
-                        before = null
-                        changes = emptyList()
-                        style = VocalStyle.Raw
-                        message = "Reset to original."
-                        timing?.voice = null
-                        timing?.picture = null
-                        onMixChange(VocalStyle.Raw.preset(take.listeningMode).copy(curves = analysis?.curves))
-                    },
+                    onClick = onResetRaw,
                     enabled = enabled,
-                ) { Text("Reset all", fontSize = 12.sp) }
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                ) { Text("Reset raw", fontSize = 11.5.sp) }
             }
         }
     }
 }
 
 @Composable
-private fun ParamControlRow(
+private fun FineTuneParamControl(
     param: MixParam,
-    value: Float,
-    showLock: Boolean,
+    mix: MixSettings,
     isLocked: Boolean,
     enabled: Boolean,
     onToggleLock: () -> Unit,
-    onValueChange: (Float) -> Unit,
+    onNumericChange: (Float) -> Unit,
+    onReverbSpaceChange: (ReverbSpace) -> Unit,
+    onDelayStyleChange: (DelayStyle) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+    val showLock = param != MixParam.AUDIO_OFFSET
+
+    @Composable
+    fun LockButton() {
+        if (!showLock) return
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = if (isLocked) Pink.copy(alpha = 0.24f) else Surface2,
+            modifier = Modifier
+                .size(40.dp)
+                .border(
+                    1.dp,
+                    if (isLocked) Pink else Color.White.copy(alpha = 0.1f),
+                    RoundedCornerShape(10.dp),
+                )
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(enabled = enabled) { onToggleLock() },
         ) {
-            Text(param.label, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(displayParam(param, value), style = MaterialTheme.typography.bodySmall, color = Pink)
-                if (showLock) {
-                    IconButton(onClick = onToggleLock, enabled = enabled, modifier = Modifier.size(28.dp)) {
-                        Icon(
-                            if (isLocked) Icons.Default.Lock else Icons.Default.LockOpen,
-                            contentDescription = if (isLocked) "Unlock ${param.label}" else "Lock ${param.label}",
-                            tint = if (isLocked) Pink else MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(16.dp),
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    if (isLocked) Icons.Default.Lock else Icons.Default.LockOpen,
+                    contentDescription = if (isLocked) "Unlock ${param.label}" else "Lock ${param.label}",
+                    tint = if (isLocked) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+    }
+
+    when (param) {
+        MixParam.REVERB_SPACE -> {
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(param.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    LockButton()
+                }
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    ReverbSpace.entries.forEach { sp ->
+                        val selected = mix.reverbSpace == sp
+                        Surface(
+                            shape = RoundedCornerShape(99.dp),
+                            color = if (selected) Pink.copy(alpha = 0.26f) else Surface2,
+                            modifier = Modifier
+                                .border(1.dp, if (selected) Pink else Color.White.copy(alpha = 0.1f), RoundedCornerShape(99.dp))
+                                .clip(RoundedCornerShape(99.dp))
+                                .clickable(enabled = enabled) { onReverbSpaceChange(sp) },
+                        ) {
+                            Text(
+                                sp.label,
+                                color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        MixParam.DELAY_STYLE -> {
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(param.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    LockButton()
+                }
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    DelayStyle.entries.forEach { ds ->
+                        val selected = mix.delayStyle == ds
+                        Surface(
+                            shape = RoundedCornerShape(99.dp),
+                            color = if (selected) Pink.copy(alpha = 0.26f) else Surface2,
+                            modifier = Modifier
+                                .border(1.dp, if (selected) Pink else Color.White.copy(alpha = 0.1f), RoundedCornerShape(99.dp))
+                                .clip(RoundedCornerShape(99.dp))
+                                .clickable(enabled = enabled) { onDelayStyleChange(ds) },
+                        ) {
+                            Text(
+                                ds.label,
+                                color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        MixParam.HUM -> {
+            val currentHum = mix.hum.roundToInt()
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(param.label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    LockButton()
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0, 50, 60).forEach { hz ->
+                        val selected = currentHum == hz
+                        Surface(
+                            shape = RoundedCornerShape(99.dp),
+                            color = if (selected) Pink.copy(alpha = 0.26f) else Surface2,
+                            modifier = Modifier
+                                .border(1.dp, if (selected) Pink else Color.White.copy(alpha = 0.1f), RoundedCornerShape(99.dp))
+                                .clip(RoundedCornerShape(99.dp))
+                                .clickable(enabled = enabled) { onNumericChange(hz.toFloat()) },
+                        ) {
+                            Text(
+                                if (hz == 0) "Off" else "$hz Hz",
+                                color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        else -> {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TactileFillFader(
+                        label = param.label,
+                        valueText = mix.displayParam(param),
+                        value = mix.getNumericParam(param),
+                        range = paramRange(param),
+                        accent = if (param.isVioletAccent) Violet else Pink,
+                        enabled = enabled,
+                        onValueChange = { onNumericChange(snapParam(param, it)) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    LockButton()
+                }
+                if (param.isTiming) {
+                    val limit = if (param == MixParam.SYNC_OFFSET) VOCAL_SYNC_LIMIT_MS else 1000
+                    val current = mix.getNumericParam(param).roundToInt()
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf(-20, 0, 20).forEach { step ->
+                            OutlinedButton(
+                                onClick = {
+                                    val next = if (step == 0) 0 else (current + step).coerceIn(-limit, limit)
+                                    onNumericChange(next.toFloat())
+                                },
+                                enabled = enabled,
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            ) {
+                                Text(if (step == 0) "Reset" else "${if (step > 0) "+" else ""}$step ms", fontSize = 11.5.sp)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Spacious Layout Tray (Split / Selfie / Audio) + 1-tap open into the roomy Audio Output Sheet.
+ */
+@Composable
+internal fun StudioLayoutTray(
+    outputLayout: RecorderLayout,
+    take: RecordedTake,
+    audioConfig: AudioOutputConfig,
+    enabled: Boolean,
+    onSelectLayout: (RecorderLayout) -> Unit,
+    onSelectVisualizer: (VisualizerStyle) -> Unit,
+    onOpenAudioCustomize: () -> Unit,
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            RecorderLayout.entries.forEach { mode ->
+                val available = when (mode) {
+                    RecorderLayout.SPLIT -> take.hasSplitVideo || (take.hasCameraVideo && take.hasKaraokeVideo)
+                    RecorderLayout.FLOATING_CARD, RecorderLayout.CORNER_PIP -> take.hasCameraVideo || take.hasKaraokeVideo
+                    RecorderLayout.CAMERA -> take.hasCameraVideo
+                    RecorderLayout.DEPTH_LAYER -> take.hasDepthVideo || take.hasCameraVideo
+                    RecorderLayout.VISUALIZER, RecorderLayout.VINYL_CARD -> true
+                }
+                val selected = outputLayout == mode
+                Surface(
+                    shape = RoundedCornerShape(99.dp),
+                    color = if (selected) Pink.copy(alpha = 0.26f) else Surface2,
+                    modifier = Modifier
+                        .width(78.dp)
+                        .border(
+                            1.dp,
+                            if (selected) Pink else Color.White.copy(alpha = if (available) 0.12f else 0.05f),
+                            RoundedCornerShape(99.dp),
+                        )
+                        .clip(RoundedCornerShape(99.dp))
+                        .clickable(enabled = available && enabled) { onSelectLayout(mode) },
+                ) {
+                    Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                        Text(
+                            mode.label,
+                            fontSize = 12.5.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            color = when {
+                                selected -> Color.White
+                                available -> MaterialTheme.colorScheme.onSurfaceVariant
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                            },
                         )
                     }
                 }
             }
         }
 
-        if (param == MixParam.HUM) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(0f, 50f, 60f).forEach { hz ->
+        if (outputLayout == RecorderLayout.VISUALIZER) {
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                VisualizerStyle.entries.forEach { style ->
+                    val selected = audioConfig.visualizerStyle == style
+                    Surface(
+                        shape = RoundedCornerShape(99.dp),
+                        color = if (selected) Pink.copy(alpha = 0.24f) else Surface2,
+                        modifier = Modifier
+                            .border(1.dp, if (selected) Pink else Color.White.copy(alpha = 0.1f), RoundedCornerShape(99.dp))
+                            .clip(RoundedCornerShape(99.dp))
+                            .clickable(enabled = enabled) { onSelectVisualizer(style) },
+                    ) {
+                        Text(
+                            style.label,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+            }
+        }
+        OutlinedButton(onClick = onOpenAudioCustomize, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+            Text("Customize output · ${audioConfig.aspect.label}", fontSize = 12.sp)
+        }
+    }
+}
+
+/**
+ * Roomy Option A ModalBottomSheet for Audio Reel customization (Backdrop, 12 Visualizers, Badge, Title).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun AudioOutputStyleSheet(
+    outputLayout: RecorderLayout,
+    audioConfig: AudioOutputConfig,
+    backdropLabel: String?,
+    enabled: Boolean,
+    onDismiss: () -> Unit,
+    onPickBackdrop: () -> Unit,
+    onClearBackdrop: () -> Unit,
+    onConfigChange: (AudioOutputConfig) -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = Color(0xFF161122),
+        scrimColor = Color.Black.copy(alpha = 0.65f),
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 18.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text("Audio Output Style", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Button(
+                    onClick = onDismiss,
+                    colors = ButtonDefaults.buttonColors(containerColor = Pink),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                ) { Text("Done", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+            }
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ExportAspect.entries.forEach { value ->
                     FilterChip(
-                        selected = value.roundToInt() == hz.roundToInt(),
-                        onClick = { onValueChange(hz) },
+                        selected = audioConfig.aspect == value,
+                        onClick = { onConfigChange(audioConfig.copy(aspect = value)) },
                         enabled = enabled,
-                        label = { Text(if (hz == 0f) "Off" else "${hz.roundToInt()} Hz", fontSize = 12.sp) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = Pink.copy(alpha = 0.25f),
-                            selectedLabelColor = Color.White,
-                        ),
+                        label = { Text(value.label) },
                     )
                 }
             }
-        } else {
-            val range = when (param) {
-                MixParam.VOCAL_VOLUME -> 0f..4f
-                MixParam.MUSIC_VOLUME -> 0f..2f
-                MixParam.HIGHPASS -> 0f..180f
-                MixParam.OUTPUT -> 0.5f..1f
-                MixParam.SYNC_OFFSET -> -VOCAL_SYNC_LIMIT_MS.toFloat()..VOCAL_SYNC_LIMIT_MS.toFloat()
-                MixParam.AUDIO_OFFSET -> -1000f..1000f
-                else -> 0f..100f
-            }
-            Slider(
-                modifier = Modifier.semantics { contentDescription = param.label },
-                value = value.coerceIn(range.start, range.endInclusive),
-                onValueChange = { raw ->
-                    val snapped = when {
-                        param.isTiming -> (raw / 5f).roundToInt() * 5f
-                        param == MixParam.VOCAL_VOLUME || param == MixParam.MUSIC_VOLUME || param == MixParam.OUTPUT ->
-                            (raw * 100f).roundToInt() / 100f
-                        else -> raw.roundToInt().toFloat()
-                    }
-                    onValueChange(snapped)
-                },
-                valueRange = range,
-                enabled = enabled,
-                colors = SliderDefaults.colors(thumbColor = Pink, activeTrackColor = Pink),
-            )
-            if (param.isTiming) {
-                val limit = if (param == MixParam.SYNC_OFFSET) VOCAL_SYNC_LIMIT_MS else 1000
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (step in listOf(-20, 0, 20)) {
-                        OutlinedButton(
-                            onClick = {
-                                val next = if (step == 0) 0 else (value.roundToInt() + step).coerceIn(-limit, limit)
-                                onValueChange(next.toFloat())
-                            },
+            if (outputLayout in listOf(RecorderLayout.VISUALIZER, RecorderLayout.VINYL_CARD, RecorderLayout.FLOATING_CARD, RecorderLayout.CORNER_PIP)) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    VisualizerPalette.entries.forEach { value ->
+                        FilterChip(
+                            selected = audioConfig.visualizerPalette == value,
+                            onClick = { onConfigChange(audioConfig.copy(visualizerPalette = value)) },
                             enabled = enabled,
-                        ) {
-                            Text(if (step == 0) "Reset" else "${if (step > 0) "+" else ""}$step ms", fontSize = 12.sp)
-                        }
+                            label = { Text(value.label) },
+                        )
                     }
                 }
             }
+            if (outputLayout == RecorderLayout.CORNER_PIP) {
+                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    PipCorner.entries.forEach { value ->
+                        FilterChip(
+                            selected = audioConfig.pipCorner == value,
+                            onClick = { onConfigChange(audioConfig.copy(pipCorner = value)) },
+                            enabled = enabled,
+                            label = { Text(value.label) },
+                        )
+                    }
+                }
+            }
+
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedButton(
+                    onClick = onPickBackdrop,
+                    enabled = enabled,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(Icons.Default.Image, null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(backdropLabel ?: "Upload Image / Video", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (audioConfig.backdropUri != null) {
+                    OutlinedButton(onClick = onClearBackdrop, enabled = enabled) {
+                        Text("Clear")
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Visualizer", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    VisualizerStyle.entries.forEach { style ->
+                        FilterChip(
+                            selected = audioConfig.visualizerStyle == style,
+                            onClick = { onConfigChange(audioConfig.copy(visualizerStyle = style)) },
+                            enabled = enabled,
+                            label = { Text(style.label, fontSize = 12.sp) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = Pink.copy(alpha = 0.25f),
+                                selectedLabelColor = Color.White,
+                            ),
+                        )
+                    }
+                }
+            }
+
+            Surface(shape = RoundedCornerShape(14.dp), color = Surface1) {
+                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("SingComfy badge", style = MaterialTheme.typography.bodyMedium)
+                        Switch(
+                            checked = audioConfig.showWatermark,
+                            onCheckedChange = { onConfigChange(audioConfig.copy(showWatermark = it)) },
+                            enabled = enabled,
+                        )
+                    }
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Show song title", style = MaterialTheme.typography.bodyMedium)
+                        Switch(
+                            checked = audioConfig.showTitle,
+                            onCheckedChange = { onConfigChange(audioConfig.copy(showTitle = it)) },
+                            enabled = enabled,
+                        )
+                    }
+                    if (audioConfig.showTitle) {
+                        OutlinedTextField(
+                            value = audioConfig.songTitle,
+                            onValueChange = { onConfigChange(audioConfig.copy(songTitle = it)) },
+                            label = { Text("Song title") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
         }
     }
 }

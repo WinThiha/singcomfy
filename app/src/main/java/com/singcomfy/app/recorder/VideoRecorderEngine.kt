@@ -269,7 +269,8 @@ class VideoRecorderEngine(private val context: Context) {
     @Volatile var micPeakLevel: Float = 0f
         private set
     @Volatile var monitorEnabled: Boolean = false
-    @Volatile var monitorStyle: VocalStyle = VocalStyle.Natural
+    @Volatile var monitorStyle: StyleSelection = StyleSelection.Default
+    @Volatile var monitorMix: MixSettings = VocalStyle.StudioPop.preset(ListeningMode.HEADPHONES)
     @Volatile var monitorGain: Float = 1f
     @Volatile var onMonitorAutoDisabled: (() -> Unit)? = null
     @Volatile private var headphoneRouteConnected: Boolean = false
@@ -304,7 +305,7 @@ class VideoRecorderEngine(private val context: Context) {
     @Volatile private var activePalette = VisualizerPalette.NEON
     @Volatile private var activePipCorner = PipCorner.BOTTOM_RIGHT
     @Volatile private var activeAspect = ExportAspect.PORTRAIT_9_16
-    @Volatile private var activeStyle = VocalStyle.Natural
+    @Volatile private var activeStyle: StyleSelection = StyleSelection.Default
     @Volatile private var activeCheckedGain: Float? = null
 
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -448,7 +449,7 @@ class VideoRecorderEngine(private val context: Context) {
                         }
                         val track = monTrack
                         if (track != null && track.routedDevice?.id == mediaOutput(context)?.id && hasHeadphoneOutputRoute(context)) {
-                            val monSettings = monitorStyle.preset(ListeningMode.HEADPHONES)
+                            val monSettings = monitorMix
                                 .copy(vocalVolume = monitorGain * 0.6f)
                             for (i in 0 until count) {
                                 monProc.processVocalOnly(readBuf[i] / 32768f, monSettings, monOut)
@@ -574,7 +575,7 @@ class VideoRecorderEngine(private val context: Context) {
         listeningMode: ListeningMode,
         songTitle: String,
         showWatermark: Boolean,
-        style: VocalStyle = VocalStyle.Natural,
+        style: StyleSelection = StyleSelection.Default,
         checkedGain: Float? = null,
         preferCameraLayout: Boolean = false,
         initialLayout: RecorderLayout? = null,
@@ -863,7 +864,7 @@ class VideoRecorderEngine(private val context: Context) {
             textAlign = Paint.Align.CENTER
         }
         val maxChars = 34
-        val displayTitle = if (cleanTitle.length > maxChars) cleanTitle.take(maxChars - 1) + "…" else cleanTitle
+        val displayTitle = if (cleanTitle.length > maxChars) cleanTitle.take(maxChars - 1) + "â€¦" else cleanTitle
         canvas.drawText(displayTitle, w * 0.5f, artRect.bottom + w * 0.075f, titlePaint)
         canvas.restore()
     }

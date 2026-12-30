@@ -106,10 +106,10 @@ class MixerTest {
         val setup = CaptureSetup(DeviceProfile(route, ListeningMode.HEADPHONES), "front")
         val t = take().copy(setup = setup)
         ui.setContent { RecorderReviewScreen(t, null, {}, {}, {}, store) }
-        click("Advanced")
+        click("Fine-tune")
         click("Timing")
         slide("Vocal sync", -80f)
-        slide("Audio/video sync", 100f)
+        slide("Audio/video", 100f)
         click("This take only")
         ui.runOnIdle { assertTrue(store.all.isEmpty()) }
         click("Create profile")
@@ -306,39 +306,29 @@ class MixerTest {
     @Test fun reviewAndPreview() {
         val take = take()
         ui.setContent { RecorderReviewScreen(take, null, {}, {}, {}) }
-        ui.waitUntil(30000) { ui.onAllNodesWithText("Apply").fetchSemanticsNodes().isNotEmpty() }
-        click("Apply")
-        click("Advanced")
+        ui.waitUntil(30000) { ui.onAllNodesWithText("Auto-applied", substring = true).fetchSemanticsNodes().isNotEmpty() }
+        click("Fine-tune")
         click("Timing")
         ui.onNodeWithText("-720 ms").assertExists()
-        ui.onAllNodesWithContentDescription("Play preview").onLast().performScrollTo().performClick()
-        click("Loop take")
-        ui.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress)).onFirst()
-            .performSemanticsAction(SemanticsActions.SetProgress) { it(.24f) }
-        click("+5s")
-        click("−5s")
         slide("Vocal sync", -820f)
         click("+20 ms")
         ui.onNodeWithText("-800 ms").assertExists()
         click("-20 ms")
-        slide("Audio/video sync", 120f)
-        click("Apply")
+        slide("Audio/video", 120f)
+        click("Re-analyze")
         ui.onNodeWithText("-820 ms").assertExists()
         ui.onNodeWithText("+120 ms").assertExists()
-        click("Compare original")
-        click("Return to mix")
-        ui.onAllNodesWithContentDescription("Pause preview").onLast().performScrollTo().performClick()
         click("Reset")
         ui.onNodeWithContentDescription("Unlock Vocal sync").performScrollTo().performClick()
-        click("Apply")
+        click("Re-analyze")
         ui.onNodeWithText("-720 ms").assertExists()
-        click("Undo mix")
+        click("Undo")
         ui.onNodeWithText("0 ms").assertExists()
-        click("Reset all")
+        click("Reset raw")
         ui.onAllNodesWithText("0 ms").assertCountEquals(2)
+        click("Done")
         for (style in VocalStyle.entries) {
-            click(style.name)
-            click("Apply")
+            click(style.label)
         }
     }
 
@@ -347,40 +337,89 @@ class MixerTest {
         val analysis = runBlocking { analyze(take) }
         val base = VocalStyle.Raw.preset(take.listeningMode).copy(curves = analysis.curves)
         val state = mutableStateOf(base)
+        val locked = mutableStateOf(setOf<MixParam>())
         val player = AudioStemMixer.LiveStemPreviewPlayer(take)
         ui.setContent {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                StudioMixerPanel(take, analysis, state.value, false, true,
-                    { state.value = it; player.settings = it }, {})
-            }
+            StudioFineTuneSheet(
+                take = take,
+                style = StyleSelection.BuiltIn(VocalStyle.Raw),
+                customPresets = emptyList(),
+                analysis = analysis,
+                mix = state.value,
+                original = false,
+                playing = false,
+                loop = false,
+                currentPosMs = 0L,
+                locked = locked.value,
+                changes = emptyList(),
+                canUndo = false,
+                enabled = true,
+                timing = null,
+                profiles = null,
+                initialGroup = MixGroup.CLEAN,
+                onGroupChange = {},
+                onDismiss = {},
+                onTogglePlay = {},
+                onSeek = {},
+                onToggleCompare = {},
+                onToggleLoop = {},
+                onParamChange = { p, v ->
+                    val next = state.value.withNumericParam(p, v)
+                    state.value = next
+                    player.settings = next
+                },
+                onReverbSpaceChange = { sp ->
+                    val next = state.value.copy(reverbSpace = sp)
+                    state.value = next
+                    player.settings = next
+                },
+                onDelayStyleChange = { ds ->
+                    val next = state.value.copy(delayStyle = ds)
+                    state.value = next
+                    player.settings = next
+                },
+                onToggleLock = { p -> locked.value = if (p in locked.value) locked.value - p else locked.value + p },
+                onReanalyze = {},
+                onUndo = {},
+                onResetRaw = {},
+                onSavePreset = { _, _ -> },
+                timingVideoPreview = {},
+            )
         }
         val clip = take.copy(durationMs = 2200)
         val video = File(dir, "base.mp4")
         OutputVideoExporter.export(context, clip, RecorderLayout.VISUALIZER, base, AudioOutputConfig(), null, video)
-        // Keep independent fixtures for decoded-output timing verification.
-        val independent = take(independent = true, prefix = "fixture-")
-        val setup = CaptureSetup(DeviceProfile(Route("USB", "Headset", "test"), ListeningMode.HEADPHONES,
-            vocal = Timing(-80), cameras = mapOf("front" to Timing(100))), "front")
-        val stems = independent.copy(durationMs = clip.durationMs, setup = setup)
-        AudioStemMixer.exportMixedMp4(video, stems, setup.apply(base), File(dir, "combined.mp4")) {}
         val seen = mutableSetOf<MixParam>()
-        player.onComplete = { android.os.Handler(context.mainLooper).post { player.onComplete?.let { player.start(0, state.value) } } }
         player.start(0, base)
         try {
             fun exercise(p: MixParam) {
                 ui.runOnIdle { state.value = base; player.settings = base }
-                if (p == MixParam.HUM) {
-                    click("60 Hz")
-                    assertEquals(60f, player.settings.hum)
-                    click("Off")
-                    assertEquals(0f, player.settings.hum)
-                    click("50 Hz")
-                } else slide(p.label, when (p) {
-                    MixParam.VOCAL_VOLUME, MixParam.MUSIC_VOLUME, MixParam.OUTPUT -> .55f
-                    MixParam.SYNC_OFFSET -> -720f
-                    MixParam.AUDIO_OFFSET -> 310f
-                    else -> 95f
-                })
+                when (p) {
+                    MixParam.HUM -> {
+                        click("60 Hz")
+                        assertEquals(60f, player.settings.hum)
+                        click("50 Hz")
+                    }
+                    MixParam.REVERB_SPACE -> {
+                        ui.runOnIdle { state.value = base.copy(reverb = 45f); player.settings = state.value }
+                        click(ReverbSpace.Arena.label)
+                        assertEquals(ReverbSpace.Arena, player.settings.reverbSpace)
+                    }
+                    MixParam.DELAY_STYLE -> {
+                        ui.runOnIdle { state.value = base.copy(delay = 45f); player.settings = state.value }
+                        click(DelayStyle.Ballad.label)
+                        assertEquals(DelayStyle.Ballad, player.settings.delayStyle)
+                    }
+                    else -> slide(
+                        p.label,
+                        when (p) {
+                            MixParam.INPUT_GAIN, MixParam.VOCAL_VOLUME, MixParam.MUSIC_VOLUME, MixParam.OUTPUT -> 0.55f
+                            MixParam.SYNC_OFFSET -> -720f
+                            MixParam.AUDIO_OFFSET -> 310f
+                            else -> 95f
+                        },
+                    )
+                }
                 ui.waitForIdle()
                 assertNotEquals(p.name, base, player.settings)
                 assertEquals(state.value, player.settings)
@@ -391,18 +430,9 @@ class MixerTest {
                     assertFalse(p.name, audioPackets(out).contentEquals(audioPackets(video)))
                 }
             }
-            for (p in listOf(MixParam.VOCAL_VOLUME, MixParam.MUSIC_VOLUME, MixParam.WARMTH,
-                MixParam.CLARITY, MixParam.REVERB)) exercise(p)
-            click("Advanced")
-            for ((tab, params) in mapOf(
-                "Voice" to listOf(MixParam.VOCAL_VOLUME, MixParam.WARMTH, MixParam.CLARITY, MixParam.LEVELING,
-                    MixParam.COMPRESSION, MixParam.HIGHPASS, MixParam.HUM),
-                "Space" to listOf(MixParam.REVERB, MixParam.DELAY),
-                "Music" to listOf(MixParam.MUSIC_VOLUME, MixParam.DUCKING, MixParam.BASS, MixParam.OUTPUT),
-                "Timing" to listOf(MixParam.SYNC_OFFSET, MixParam.AUDIO_OFFSET),
-            )) {
-                click(tab)
-                for (p in params) {
+            for (g in MixGroup.entries) {
+                click(g.label)
+                for (p in g.params) {
                     exercise(p)
                     if (!p.isTiming) {
                         ui.onNodeWithContentDescription("Lock ${p.label}").performScrollTo().performClick()

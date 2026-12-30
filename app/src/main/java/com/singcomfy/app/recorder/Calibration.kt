@@ -184,7 +184,7 @@ internal fun ProfileSetup(initial: DeviceProfile, store: Profiles, route: Route,
             }
             engine.checking = true
             engine.startRecording(video, draft.mode, if (step == 2) "Camera check" else "Timing check",
-                false, VocalStyle.Raw, preferCameraLayout = true) {
+                false, StyleSelection.BuiltIn(VocalStyle.Raw), preferCameraLayout = true) {
                 val bitmap = if (video) frame() else null
                 if (step == 2 && bitmap != null && frames.size < 180) {
                     val ms = ((System.nanoTime() - engine.captureStartNs) / 1_000_000).toInt()

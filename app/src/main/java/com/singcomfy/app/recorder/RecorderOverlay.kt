@@ -195,7 +195,9 @@ fun RecorderOverlay(
 
     var cameraEnabled by remember { mutableStateOf(true) }
     var useFrontCamera by remember { mutableStateOf(true) }
-    var vocalStyle by remember { mutableStateOf(VocalStyle.Natural) }
+    val presetStore = remember(ctx) { MixPresetStore(ctx) }
+    var customPresets by remember(ctx) { mutableStateOf(presetStore.loadAll()) }
+    var vocalStyle by remember { mutableStateOf<StyleSelection>(StyleSelection.Default) }
     var checkedGain by remember { mutableStateOf<Float?>(null) }
     var monitorVoice by remember { mutableStateOf(false) }
     var showWatermark by remember { mutableStateOf(true) }
@@ -411,6 +413,18 @@ fun RecorderOverlay(
             lastCheckedMode = listeningMode
             checkedGain = null
             engine.monitorGain = 1f
+        }
+    }
+
+    // Reload custom presets whenever returning from Review & Mix
+    LaunchedEffect(recordedTake) {
+        if (recordedTake == null) {
+            customPresets = presetStore.loadAll()
+            if (vocalStyle is StyleSelection.Custom && presetStore.find(vocalStyle) == null) {
+                vocalStyle = StyleSelection.Default
+            }
+            engine.monitorStyle = vocalStyle
+            engine.monitorMix = presetStore.staticPreset(vocalStyle, ListeningMode.HEADPHONES)
         }
     }
 
@@ -713,7 +727,7 @@ fun RecorderOverlay(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    if (isRecording) "Recording audio track" else "Audio track · Selfie & Audio ready",
+                                    if (isRecording) "Recording audio track" else "Audio track Â· Selfie & Audio ready",
                                     color = Color.White.copy(alpha = 0.65f),
                                     fontSize = 11.sp,
                                 )
@@ -819,7 +833,7 @@ fun RecorderOverlay(
                                 modifier = Modifier.padding(horizontal = 16.dp),
                             ) {
                                 Text(
-                                    cameraError ?: "Applying effect…",
+                                    cameraError ?: "Applying effectâ€¦",
                                     color = if (cameraError != null) Pink else Color.White,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
@@ -851,7 +865,7 @@ fun RecorderOverlay(
                         modifier = Modifier.align(Alignment.TopCenter).padding(top = 14.dp),
                     ) {
                         Text(
-                            if (hasCameraPermission) "Camera off · Audio output ready" else "Audio-only mode",
+                            if (hasCameraPermission) "Camera off Â· Audio output ready" else "Audio-only mode",
                             color = Color.White.copy(alpha = 0.85f),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
@@ -1173,10 +1187,10 @@ fun RecorderOverlay(
 
                 Text(
                     text = when {
-                        isFinishing -> "Preparing Review & Mix…"
-                        isRecording -> if (listeningMode == ListeningMode.SPEAKERS) "Recording · Speakers Room Mode" else "Recording · Tap stop to mix"
+                        isFinishing -> "Preparing Review & Mixâ€¦"
+                        isRecording -> if (listeningMode == ListeningMode.SPEAKERS) "Recording Â· Speakers Room Mode" else "Recording Â· Tap stop to mix"
                         effectiveCameraOn -> "Pick Split, Selfie, or Audio after recording"
-                        else -> "Audio-only · Pick visualizer or upload media after recording"
+                        else -> "Audio-only Â· Pick visualizer or upload media after recording"
                     },
                     color = Color.White.copy(alpha = 0.72f),
                     fontSize = 11.sp,
@@ -1230,14 +1244,14 @@ fun RecorderOverlay(
                             Icon(Icons.Default.AutoAwesome, null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                if (cameraFx.active) "Camera effects · Active (Live preview)" else "Camera effects (Live preview)",
+                                if (cameraFx.active) "Camera effects Â· Active (Live preview)" else "Camera effects (Live preview)",
                             )
                         }
                         cameraError?.let { Text(it, color = Pink) }
                     }
 
                     OutlinedButton(onClick = { showOptionsSheet = false; choose = true }) {
-                        Text("Device profile · ${selected?.name ?: listeningMode.label}")
+                        Text("Device profile Â· ${selected?.name ?: listeningMode.label}")
                     }
                     Text(
                         if (listeningMode == ListeningMode.HEADPHONES) {
@@ -1252,9 +1266,11 @@ fun RecorderOverlay(
                     PreRecordAudioSection(
                         listeningMode = listeningMode,
                         style = vocalStyle,
+                        customPresets = customPresets,
                         onStyleChange = {
                             vocalStyle = it
                             engine.monitorStyle = it
+                            engine.monitorMix = presetStore.staticPreset(it, ListeningMode.HEADPHONES)
                         },
                         checkedGain = checkedGain,
                         onCheckedGainChange = {
@@ -1270,6 +1286,7 @@ fun RecorderOverlay(
                             }
                             monitorVoice = allow
                             engine.monitorStyle = vocalStyle
+                            engine.monitorMix = presetStore.staticPreset(vocalStyle, ListeningMode.HEADPHONES)
                             engine.monitorGain = checkedGain ?: 1f
                             engine.monitorEnabled = allow
                         },
@@ -1517,18 +1534,36 @@ internal fun RecorderReviewScreen(
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
 
+    val presetStore = remember(ctx) { MixPresetStore(ctx) }
+    var customPresets by remember(take) { mutableStateOf(presetStore.loadAll()) }
+    var activeStyle by remember(take) {
+        val raw = take.style
+        val resolved = if (raw is StyleSelection.Custom && presetStore.find(raw) == null) {
+            StyleSelection.Default
+        } else raw
+        mutableStateOf(resolved)
+    }
     var outputLayout by remember(take) { mutableStateOf(take.defaultOutputLayout) }
     var mix by remember(take) {
-        val base = take.style.preset(take.listeningMode)
+        val base = presetStore.staticPreset(activeStyle, take.listeningMode)
         val initial = take.setup?.apply(base) ?: base
         mutableStateOf(
-            if (take.checkedGain != null) initial.copy(vocalVolume = take.checkedGain) else initial,
+            if (take.checkedGain != null && checkResult == null) initial.copy(vocalVolume = take.checkedGain) else initial,
         )
     }
     var analysis by remember(take) { mutableStateOf<StudioAnalysis?>(null) }
     var original by remember(take) { mutableStateOf(false) }
     var loop by remember(take) { mutableStateOf(checkResult != null) }
     var currentPosMs by remember(take) { mutableLongStateOf(0L) }
+    var locked by remember(take) { mutableStateOf(setOf<MixParam>()) }
+    var beforeMix by remember(take) { mutableStateOf<MixSettings?>(null) }
+    var mixChanges by remember(take) { mutableStateOf<List<String>>(emptyList()) }
+    var mixMessage by remember(take) { mutableStateOf("") }
+    var activeDockTab by remember(take) { mutableStateOf<ReviewDockTab?>(ReviewDockTab.STYLE) }
+    var fineTuneOpen by remember(take) { mutableStateOf(false) }
+    var fineTuneGroup by remember(take) { mutableStateOf(MixGroup.CLEAN) }
+    var audioSheetOpen by remember(take) { mutableStateOf(false) }
+    val timing = remember(take) { take.setup?.let { ReviewTiming(it, profiles?.previous(it)) } }
     var audioConfig by remember(take) {
         mutableStateOf(
             AudioOutputConfig(
@@ -1601,12 +1636,32 @@ internal fun RecorderReviewScreen(
         }
     }
 
-    // Analyze stems off the UI thread (streaming from disk) for waveforms, Smart Mix, and automation curves
+    // Analyze stems off the UI thread (streaming from disk) and auto-apply Studio Vocal Mix on open
     LaunchedEffect(take) {
         if (checkResult != null) return@LaunchedEffect
         val result = withContext(Dispatchers.IO) { analyze(take) }
         analysis = result
-        mix = mix.copy(curves = result.curves)
+        val room = take.listeningMode == ListeningMode.SPEAKERS
+        if (!activeStyle.isRaw && result.voice.active > -52f) {
+            val profileVocal = take.setup?.profile?.vocal?.ms
+            val autoSync = profileVocal == null && !room
+            val sync = profileVocal ?: if (autoSync) result.vocalSyncMs ?: mix.syncOffsetMs else mix.syncOffsetMs
+            val custom = presetStore.find(activeStyle)
+            val computed = if (custom != null) {
+                result.applyCustomPreset(custom, take.listeningMode, sync)
+            } else {
+                val builtIn = (activeStyle as? StyleSelection.BuiltIn)?.style ?: VocalStyle.StudioPop
+                result.suggest(builtIn, take.listeningMode, sync)
+            }.copy(syncOffsetMs = sync, audioOffsetMs = mix.audioOffsetMs)
+            mix = computed
+            mixMessage = if (custom != null) {
+                "Adaptive Â· ${if (custom.leadDb >= 0f) "+" else ""}${"%.1f".format(custom.leadDb)} dB lead auto-applied"
+            } else {
+                "Auto-applied Â· gate, de-ess, dual comp & -14 LUFS"
+            }
+        } else {
+            mix = mix.copy(curves = result.curves)
+        }
         if (!original) stemPlayer.settings = mix
     }
 
@@ -1624,7 +1679,13 @@ internal fun RecorderReviewScreen(
     }
 
     fun activeAuditionMix(): MixSettings =
-        if (original) VocalStyle.Raw.preset(take.listeningMode) else mix
+        if (original) {
+            VocalStyle.Raw.preset(take.listeningMode).copy(
+                syncOffsetMs = mix.syncOffsetMs,
+                audioOffsetMs = mix.audioOffsetMs,
+                curves = analysis?.curves,
+            )
+        } else mix
 
     fun stopPreview() {
         playbackGen.incrementAndGet()
@@ -1880,7 +1941,7 @@ internal fun RecorderReviewScreen(
                     if (take.hasCameraVideo) FilterChip(slow, {
                         slow = !slow
                         seekPreview(currentPosMs)
-                    }, { Text(if (slow) "Slow motion · 0.5×" else "Normal speed · 1×") })
+                    }, { Text(if (slow) "Slow motion Â· 0.5Ã—" else "Normal speed Â· 1Ã—") })
                 }
                 CheckControls(take, mix, ::updateMix)
             }
@@ -1891,449 +1952,149 @@ internal fun RecorderReviewScreen(
         return
     }
 
+    val room = take.listeningMode == ListeningMode.SPEAKERS
+
+    fun applyStyleSelection(target: StyleSelection, customOverride: CustomMixPreset? = null) {
+        activeStyle = target
+        val a = analysis
+        if (a == null) {
+            val base = customOverride?.toStaticMix(take.listeningMode) ?: presetStore.staticPreset(target, take.listeningMode)
+            var next = base.copy(syncOffsetMs = mix.syncOffsetMs, audioOffsetMs = mix.audioOffsetMs)
+            for (p in locked) next = next.copyParamFrom(mix, p)
+            updateMix(next)
+            return
+        }
+        if (!target.isRaw && a.voice.active <= -52f) {
+            mixMessage = "No clear mic signal. Your mix is unchanged."
+            return
+        }
+        val heldVoice = if (MixParam.VOCAL_VOLUME in locked) mix.vocalVolume else null
+        val heldMusic = if (MixParam.MUSIC_VOLUME in locked) mix.musicVolume else null
+        val autoSync = timing?.base?.vocal == null && timing?.voice == null && !room && !target.isRaw && MixParam.SYNC_OFFSET !in locked
+        val sync = if (autoSync) a.vocalSyncMs ?: mix.syncOffsetMs else mix.syncOffsetMs
+        val custom = customOverride ?: presetStore.find(target)
+        var computed = if (custom != null) {
+            a.applyCustomPreset(custom, take.listeningMode, sync, heldVoice, heldMusic)
+        } else {
+            val builtIn = (target as? StyleSelection.BuiltIn)?.style ?: VocalStyle.StudioPop
+            a.suggest(builtIn, take.listeningMode, sync, heldVoice, heldMusic)
+        }.copy(syncOffsetMs = sync, audioOffsetMs = mix.audioOffsetMs)
+        for (p in locked) {
+            computed = computed.copyParamFrom(mix, p)
+        }
+        val diffs = MixParam.entries.filter { p -> mix.displayParam(p) != computed.displayParam(p) }
+        mixChanges = diffs.map { p -> "${p.label} ${mix.displayParam(p)} â†’ ${computed.displayParam(p)}" }
+        if (diffs.isNotEmpty()) beforeMix = mix
+        updateMix(computed)
+        val syncNote = if (!autoSync || a.vocalSyncMs == null) "" else " Â· Sync ${computed.displayParam(MixParam.SYNC_OFFSET)}"
+        mixMessage = when {
+            custom != null -> "Adaptive Â· ${if (custom.leadDb >= 0f) "+" else ""}${"%.1f".format(custom.leadDb)} dB lead$syncNote"
+            target.isRaw -> "Raw capture (timing offsets kept)"
+            else -> "${(target as? StyleSelection.BuiltIn)?.style?.label ?: "Studio Pop"} Â· ${diffs.size} tuned$syncNote"
+        }
+    }
+
+    fun applyParamChange(param: MixParam, value: Float) {
+        if (param == MixParam.SYNC_OFFSET) locked = locked + param
+        val updated = mix.withNumericParam(param, value)
+        if (param == MixParam.SYNC_OFFSET) timing?.voice = updated.syncOffsetMs
+        if (param == MixParam.AUDIO_OFFSET) timing?.picture = updated.audioOffsetMs
+        updateMix(updated)
+    }
+
+    fun handleSavePreset(name: String, updateExisting: Boolean) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        val existingId = if (updateExisting) (activeStyle as? StyleSelection.Custom)?.id else null
+        val captured = captureCustomPreset(
+            name = trimmed,
+            mix = mix,
+            mode = take.listeningMode,
+            voice = analysis?.voice,
+            music = analysis?.music,
+            syncOffsetMs = mix.syncOffsetMs,
+            existingId = existingId,
+        )
+        val saved = presetStore.save(captured)
+        customPresets = presetStore.loadAll()
+        activeStyle = StyleSelection.Custom(saved.id)
+        mixMessage = "${if (existingId != null) "Updated" else "Saved"} \"${saved.name}\" Â· ${if (saved.leadDb >= 0f) "+" else ""}${"%.1f".format(saved.leadDb)} dB adaptive"
+    }
+
+    fun handleDeletePreset(target: CustomMixPreset) {
+        presetStore.delete(target.id)
+        customPresets = presetStore.loadAll()
+        if (activeStyle == StyleSelection.Custom(target.id)) {
+            activeStyle = StyleSelection.Default
+        }
+        mixMessage = "Deleted preset \"${target.name}\""
+    }
+
+    fun handleUndo() {
+        val prev = beforeMix ?: return
+        val sync = if (MixParam.SYNC_OFFSET in locked) mix.syncOffsetMs else prev.syncOffsetMs
+        updateMix(prev.copy(syncOffsetMs = sync, audioOffsetMs = mix.audioOffsetMs))
+        beforeMix = null
+        mixChanges = emptyList()
+        mixMessage = "Auto Mix undone"
+    }
+
+    fun handleResetRaw() {
+        locked = emptySet()
+        beforeMix = null
+        mixChanges = emptyList()
+        activeStyle = StyleSelection.BuiltIn(VocalStyle.Raw)
+        timing?.voice = null
+        timing?.picture = null
+        val base = VocalStyle.Raw.preset(take.listeningMode).copy(curves = analysis?.curves)
+        val withProfile = take.setup?.apply(base) ?: base
+        updateMix(withProfile)
+        mixMessage = "Reset to raw capture"
+    }
+
+    val warnings = buildList {
+        if (take.vocalPcmFile == null) add("No microphone audio was captured.")
+        if (take.backingPcmFile == null) add("No separate music track was captured.")
+        analysis?.voice?.warnings?.let { addAll(it) }
+    }
+
+    // 4A Studio Gloss Review & Mix Layout (fixed viewport â€” preview never scrolls off-screen)
     Column(
         Modifier
             .fillMaxSize()
             .background(Bg)
-            .safeDrawingPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .safeDrawingPadding(),
     ) {
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Review & Mix", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Text(
-                    "${take.songTitle.ifBlank { "SingComfy Cover" }} · ${formatElapsed(take.durationMs)}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            IconButton(onClick = onDone, enabled = !exporting) {
-                Icon(Icons.Default.Close, "Close")
-            }
-        }
-
-        // Output Style Selector (choose Split / Card / PiP / Selfie / Depth / Audio / Vinyl after recording!)
+        // Clean Top Bar: Close (âœ•), Retake, Song Title, Share (â†—), Save
         Row(
             Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            RecorderLayout.entries.forEach { mode ->
-                val available = when (mode) {
-                    RecorderLayout.SPLIT -> take.hasSplitVideo || (take.hasCameraVideo && take.hasKaraokeVideo)
-                    RecorderLayout.FLOATING_CARD, RecorderLayout.CORNER_PIP -> take.hasCameraVideo || take.hasKaraokeVideo
-                    RecorderLayout.CAMERA -> take.hasCameraVideo
-                    RecorderLayout.DEPTH_LAYER -> take.hasDepthVideo || take.hasCameraVideo
-                    RecorderLayout.VISUALIZER, RecorderLayout.VINYL_CARD -> true
-                }
-                FilterChip(
-                    selected = outputLayout == mode,
-                    onClick = { if (available) switchOutputLayout(mode) },
-                    enabled = available && !exporting,
-                    label = {
-                        Text(mode.label, fontSize = 12.sp, fontWeight = if (outputLayout == mode) FontWeight.Bold else FontWeight.Medium)
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = Pink.copy(alpha = 0.28f),
-                        selectedLabelColor = Color.White,
-                    ),
-                )
-            }
-        }
-
-        // Aspect Ratio Selector (9:16 default, 4:5, 1:1, 16:9)
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            ExportAspect.entries.forEach { ratio ->
-                FilterChip(
-                    selected = audioConfig.aspect == ratio,
-                    onClick = {
-                        exportedFile = null
-                        audioConfig = audioConfig.copy(aspect = ratio)
-                    },
-                    enabled = !exporting,
-                    label = {
-                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            Text(ratio.label, fontSize = 11.sp, fontWeight = if (audioConfig.aspect == ratio) FontWeight.Bold else FontWeight.Normal)
-                        }
-                    },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = Pink.copy(alpha = 0.24f),
-                        selectedLabelColor = Color.White,
-                    ),
-                    modifier = Modifier.weight(1f),
-                )
+            IconButton(onClick = onDone, enabled = !exporting, modifier = Modifier.size(36.dp)) {
+                Icon(Icons.Default.Close, "Close", tint = Color.White, modifier = Modifier.size(20.dp))
             }
-        }
-
-        // Live Preview (adapts cleanly to chosen aspect ratio)
-        val previewRatio = audioConfig.aspect.width.toFloat() / audioConfig.aspect.height.toFloat()
-        Box(
-            Modifier
-                .align(Alignment.CenterHorizontally)
-                .width(if (previewRatio > 1.2f) 290.dp else if (previewRatio > 0.9f) 230.dp else 196.dp)
-                .aspectRatio(previewRatio)
-                .clip(RoundedCornerShape(14.dp))
-                .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(14.dp))
-                .background(Color(0xFF0C0A12))
-                .clickable(enabled = !exporting) { togglePreview() },
-            contentAlignment = Alignment.Center,
-        ) {
-            if (outputLayout == RecorderLayout.VISUALIZER || outputLayout == RecorderLayout.VINYL_CARD) {
-                // Optional looping uploaded video behind visualizer / vinyl
-                if (audioConfig.backdropType == BackdropMediaType.VIDEO && audioConfig.backdropUri != null) {
-                    key(audioConfig.backdropUri) {
-                        AndroidView(
-                            factory = { c ->
-                                VideoView(c).apply {
-                                    setVideoURI(audioConfig.backdropUri)
-                                    setOnPreparedListener { mp ->
-                                        mp.setVolume(0f, 0f)
-                                        mp.isLooping = true
-                                        seekTo(1)
-                                        if (playing) start()
-                                    }
-                                    bgVideoViewRef.set(this)
-                                }
-                            },
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-                }
-                val tick = vizTick
-                val bmp = previewImageBmp
-                val cfg = audioConfig
-                val titlePaint = remember { OutputVideoExporter.titlePaint() }
-                Canvas(Modifier.fillMaxSize()) {
-                    val c = drawContext.canvas.nativeCanvas
-                    val w = size.width
-                    val h = size.height
-                    if (outputLayout == RecorderLayout.VINYL_CARD) {
-                        RecordingStyles.drawVinylCard(
-                            c, w, h,
-                            if (cfg.backdropType == BackdropMediaType.IMAGE) bmp else null,
-                            stemPlayer.visualizerBins,
-                            stemPlayer.bassEnergy,
-                            (currentPosMs / 1000f).coerceAtLeast(tick / 30f),
-                            take.durationMs / 1000f,
-                            cfg.songTitle.ifBlank { take.songTitle },
-                            cfg.visualizerPalette,
-                        )
-                    } else {
-                        if (cfg.backdropType == BackdropMediaType.IMAGE && bmp != null && !bmp.isRecycled) {
-                            val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
-                            VideoRecorderEngine.drawCover(c, bmp, 0f, 0f, w, h, false, paint)
-                            c.drawColor(android.graphics.Color.argb(104, 10, 8, 16))
-                        } else if (cfg.backdropType == BackdropMediaType.VIDEO) {
-                            c.drawColor(android.graphics.Color.argb(104, 10, 8, 16))
-                        }
-                        RecorderVisualizers.draw(
-                            c, cfg.visualizerStyle, stemPlayer.visualizerBins, w, h, tick / 30f,
-                            cfg.visualizerPalette, stemPlayer.visualizerPeaks, stemPlayer.bassEnergy,
-                        )
-                        OutputVideoExporter.drawTitle(c, cfg, w, h, titlePaint)
-                    }
-                    if (cfg.showWatermark) {
-                        VideoRecorderEngine.drawWatermark(c, w, brandIcon)
-                    }
-                }
-            } else if (outputLayout == RecorderLayout.FLOATING_CARD || outputLayout == RecorderLayout.CORNER_PIP) {
-                val tick = vizTick
-                val cfg = audioConfig
-                Canvas(Modifier.fillMaxSize()) {
-                    val c = drawContext.canvas.nativeCanvas
-                    val w = size.width
-                    val h = size.height
-                    if (outputLayout == RecorderLayout.FLOATING_CARD) {
-                        RecordingStyles.drawFloatingCard(
-                            c, w, h, null, false, null, stemPlayer.visualizerBins,
-                            cfg.songTitle.ifBlank { take.songTitle }, cfg.showTitle, cfg.showWatermark, cfg.visualizerPalette,
-                        )
-                    } else {
-                        RecordingStyles.drawCornerPip(
-                            c, w, h, null, null, false, cfg.pipCorner, stemPlayer.visualizerBins,
-                            stemPlayer.bassEnergy, tick / 30f, cfg.songTitle.ifBlank { take.songTitle },
-                            cfg.showWatermark, cfg.visualizerPalette,
-                        )
-                    }
-                    if (cfg.showWatermark) VideoRecorderEngine.drawWatermark(c, w, brandIcon)
-                }
-            } else {
-                CameraPlayback()
-            }
-
-            if (!playing) {
-                Surface(shape = CircleShape, color = Color(0xAA0C0A12)) {
-                    Icon(
-                        Icons.Default.PlayArrow,
-                        "Play preview",
-                        tint = Color.White,
-                        modifier = Modifier.padding(12.dp).size(32.dp),
-                    )
-                }
-            }
-        }
-
-        // Style Customization (Palette, Visualizer, Corner, Upload, Title, Badge)
-        if (checkResult == null && (outputLayout == RecorderLayout.VISUALIZER ||
-                outputLayout == RecorderLayout.VINYL_CARD ||
-                outputLayout == RecorderLayout.FLOATING_CARD ||
-                outputLayout == RecorderLayout.CORNER_PIP ||
-                audioConfig.aspect != ExportAspect.PORTRAIT_9_16)) {
-            Surface(shape = RoundedCornerShape(14.dp), color = Surface1) {
-                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            if (outputLayout == RecorderLayout.VINYL_CARD) "Vinyl Card Style" else "Output Style",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            VisualizerPalette.entries.forEach { pal ->
-                                val colors = RecorderVisualizers.colorsFor(pal)
-                                val active = audioConfig.visualizerPalette == pal
-                                Box(
-                                    Modifier
-                                        .size(if (active) 24.dp else 20.dp)
-                                        .clip(CircleShape)
-                                        .background(Brush.linearGradient(listOf(Color(colors.accent), Color(colors.primary), Color(colors.secondary))))
-                                        .border(if (active) 2.dp else 1.dp, if (active) Color.White else Color.White.copy(alpha = 0.24f), CircleShape)
-                                        .clickable(enabled = !exporting) {
-                                            exportedFile = null
-                                            audioConfig = audioConfig.copy(visualizerPalette = pal)
-                                        },
-                                )
-                            }
-                        }
-                    }
-
-                    if (outputLayout == RecorderLayout.CORNER_PIP) {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            PipCorner.entries.forEach { corner ->
-                                FilterChip(
-                                    selected = audioConfig.pipCorner == corner,
-                                    onClick = {
-                                        exportedFile = null
-                                        audioConfig = audioConfig.copy(pipCorner = corner)
-                                    },
-                                    label = { Text(corner.label.replace("Bottom ", "B").replace("Top ", "T").replace("right", "R").replace("left", "L"), fontSize = 11.sp) },
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                        }
-                    }
-
-                    if (outputLayout == RecorderLayout.VISUALIZER || outputLayout == RecorderLayout.VINYL_CARD) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            OutlinedButton(
-                                onClick = { mediaPicker.launch(arrayOf("image/*", "video/*")) },
-                                enabled = !exporting,
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                Icon(Icons.Default.Image, null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    backdropLabel ?: if (outputLayout == RecorderLayout.VINYL_CARD) "Cover Art / Video" else "Upload Image / Video",
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            if (audioConfig.backdropUri != null) {
-                                OutlinedButton(
-                                    onClick = {
-                                        previewImageBmp = null
-                                        backdropLabel = null
-                                        exportedFile = null
-                                        audioConfig = audioConfig.copy(backdropUri = null, backdropType = BackdropMediaType.NONE)
-                                    },
-                                    enabled = !exporting,
-                                ) {
-                                    Text("Clear")
-                                }
-                            }
-                        }
-                    }
-
-                    if (outputLayout == RecorderLayout.VISUALIZER) {
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            VisualizerStyle.entries.forEach { style ->
-                                FilterChip(
-                                    selected = audioConfig.visualizerStyle == style,
-                                    onClick = {
-                                        exportedFile = null
-                                        audioConfig = audioConfig.copy(visualizerStyle = style)
-                                    },
-                                    label = { Text(style.label, fontSize = 12.sp) },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = Pink.copy(alpha = 0.25f),
-                                        selectedLabelColor = Color.White,
-                                    ),
-                                )
-                            }
-                        }
-                    }
-
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text("SingComfy badge", style = MaterialTheme.typography.bodySmall)
-                        Switch(
-                            checked = audioConfig.showWatermark,
-                            onCheckedChange = {
-                                exportedFile = null
-                                audioConfig = audioConfig.copy(showWatermark = it)
-                            },
-                        )
-                    }
-
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text("Show song title", style = MaterialTheme.typography.bodySmall)
-                        Switch(
-                            checked = if (outputLayout == RecorderLayout.VINYL_CARD) true else audioConfig.showTitle,
-                            enabled = outputLayout != RecorderLayout.VINYL_CARD,
-                            onCheckedChange = {
-                                exportedFile = null
-                                audioConfig = audioConfig.copy(showTitle = it)
-                            },
-                        )
-                    }
-
-                    if (audioConfig.showTitle || outputLayout == RecorderLayout.VINYL_CARD) {
-                        OutlinedTextField(
-                            value = audioConfig.songTitle,
-                            onValueChange = {
-                                exportedFile = null
-                                audioConfig = audioConfig.copy(songTitle = it)
-                            },
-                            label = { Text("Song title") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-
-                    if (outputLayout == RecorderLayout.FLOATING_CARD || outputLayout == RecorderLayout.CORNER_PIP) {
-                        Text(
-                            "Preview shows layout guide; camera & karaoke clips composite cleanly on export.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-            }
-        }
-
-        // Waveform seek & loop transport
-        StemWaveformTimeline(
-            analysis = analysis,
-            mix = activeAuditionMix(),
-            durationMs = take.durationMs,
-            currentPosMs = currentPosMs,
-            playing = playing,
-            loop = loop,
-            enabled = !exporting,
-            onTogglePlay = { togglePreview() },
-            onSeek = { seekPreview(it) },
-            onToggleLoop = {
-                loop = !loop
-            },
-        )
-
-        // Studio Mixer (Smart Mix, styles, Basic/Advanced grouped controls, locks, undo, reset, compare)
-        StudioMixerPanel(
-            take = take,
-            analysis = analysis,
-            mix = mix,
-            original = original,
-            enabled = !exporting,
-            profiles = profiles,
-            onMixChange = { updateMix(it) },
-            onToggleCompare = { toggleCompare() },
-        )
-
-        if (exporting) {
-            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    if (outputLayout == RecorderLayout.VISUALIZER || outputLayout == RecorderLayout.VINYL_CARD ||
-                        outputLayout == RecorderLayout.FLOATING_CARD || outputLayout == RecorderLayout.CORNER_PIP ||
-                        audioConfig.aspect != ExportAspect.PORTRAIT_9_16) {
-                        "Rendering ${outputLayout.label} (${audioConfig.aspect.label})… ${(exportProgress * 100).roundToInt()}%"
-                    } else {
-                        "Exporting MP4…"
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Pink,
-                )
-                LinearProgressIndicator(
-                    progress = { exportProgress.coerceIn(0.05f, 1f) },
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(99.dp)),
-                    color = Pink,
-                )
-            }
-        }
-
-        Row(
-            Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            OutlinedButton(
-                onClick = onRetake,
-                enabled = !exporting,
-                modifier = Modifier.weight(1f),
-            ) {
-                Text("Retake")
-            }
-            Button(
-                onClick = {
-                    if (android.os.Build.VERSION.SDK_INT >= 33 &&
-                        ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                    ) {
-                        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    } else queueSave()
-                },
-                enabled = !exporting,
-                colors = ButtonDefaults.buttonColors(containerColor = Pink),
-                modifier = Modifier.weight(1.2f),
-            ) {
-                if (exporting) {
-                    CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(16.dp))
-                } else {
-                    Icon(Icons.Default.SaveAlt, null, tint = Color.White, modifier = Modifier.size(18.dp))
-                }
-                Spacer(Modifier.width(6.dp))
-                Text(if (exporting) "Exporting…" else "Save", color = Color.White)
-            }
-            OutlinedButton(
+            Text(
+                "Retake",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(enabled = !exporting) { onRetake() }
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+            )
+            Text(
+                take.songTitle.ifBlank { "SingComfy Cover" },
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
+            )
+            IconButton(
                 onClick = {
                     val existing = exportedFile
                     val shareFile: (File) -> Unit = { file ->
@@ -2348,11 +2109,321 @@ internal fun RecorderReviewScreen(
                     if (existing != null && existing.exists()) shareFile(existing) else ensureExported(shareFile)
                 },
                 enabled = !exporting,
+                modifier = Modifier.size(36.dp),
             ) {
-                Icon(Icons.Default.Share, "Share", modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.Share, "Share", tint = Color.White, modifier = Modifier.size(19.dp))
+            }
+            Button(
+                onClick = {
+                    if (android.os.Build.VERSION.SDK_INT >= 33 &&
+                        ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                    ) {
+                        notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    } else queueSave()
+                },
+                enabled = !exporting,
+                colors = ButtonDefaults.buttonColors(containerColor = Pink),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                modifier = Modifier.height(34.dp),
+            ) {
+                if (exporting) {
+                    CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
+                } else {
+                    Text("Save", color = Color.White, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                }
             }
         }
+
+        if (exporting) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    if (outputLayout == RecorderLayout.VISUALIZER || outputLayout == RecorderLayout.VINYL_CARD ||
+                        outputLayout == RecorderLayout.FLOATING_CARD || outputLayout == RecorderLayout.CORNER_PIP ||
+                        audioConfig.aspect != ExportAspect.PORTRAIT_9_16) {
+                        "Rendering ${outputLayout.label} (${audioConfig.aspect.label})â€¦ ${(exportProgress * 100).roundToInt()}%"
+                    } else {
+                        "Exporting MP4â€¦"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Pink,
+                )
+                LinearProgressIndicator(
+                    progress = { exportProgress.coerceIn(0.05f, 1f) },
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(99.dp)),
+                    color = Pink,
+                )
+            }
+        }
+
+        if (original) {
+            Surface(
+                color = Pink.copy(alpha = 0.16f),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 2.dp)
+                    .border(1.dp, Pink.copy(alpha = 0.45f), RoundedCornerShape(8.dp)),
+            ) {
+                Text(
+                    "Hearing raw original audio (timing kept) Â· Save uses your studio mix",
+                    fontSize = 11.sp,
+                    color = Color(0xFFFFD6E8),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                )
+            }
+        }
+
+        Column(
+            Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(
+                Modifier
+                    .weight(1f)
+                    .aspectRatio(audioConfig.aspect.width.toFloat() / audioConfig.aspect.height)
+                    .clip(RoundedCornerShape(16.dp))
+                    .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(16.dp))
+                    .background(Color(0xFF0C0A12))
+                    .clickable(enabled = !exporting) { togglePreview() },
+                contentAlignment = Alignment.Center,
+            ) {
+                    if (outputLayout == RecorderLayout.VISUALIZER || outputLayout == RecorderLayout.VINYL_CARD) {
+                        // Optional looping uploaded video behind visualizer / vinyl
+                        if (audioConfig.backdropType == BackdropMediaType.VIDEO && audioConfig.backdropUri != null) {
+                            key(audioConfig.backdropUri) {
+                                AndroidView(
+                                    factory = { c ->
+                                        VideoView(c).apply {
+                                            setVideoURI(audioConfig.backdropUri)
+                                            setOnPreparedListener { mp ->
+                                                mp.setVolume(0f, 0f)
+                                                mp.isLooping = true
+                                                seekTo(1)
+                                                if (playing) start()
+                                            }
+                                            bgVideoViewRef.set(this)
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                        }
+                        val tick = vizTick
+                        val bmp = previewImageBmp
+                        val cfg = audioConfig
+                        val titlePaint = remember { OutputVideoExporter.titlePaint() }
+                        Canvas(Modifier.fillMaxSize()) {
+                            val c = drawContext.canvas.nativeCanvas
+                            val w = size.width
+                            val h = size.height
+                            if (outputLayout == RecorderLayout.VINYL_CARD) {
+                                RecordingStyles.drawVinylCard(
+                                    c, w, h,
+                                    if (cfg.backdropType == BackdropMediaType.IMAGE) bmp else null,
+                                    stemPlayer.visualizerBins,
+                                    stemPlayer.bassEnergy,
+                                    (currentPosMs / 1000f).coerceAtLeast(tick / 30f),
+                                    take.durationMs / 1000f,
+                                    cfg.songTitle.ifBlank { take.songTitle },
+                                    cfg.visualizerPalette,
+                                )
+                            } else {
+                                if (cfg.backdropType == BackdropMediaType.IMAGE && bmp != null && !bmp.isRecycled) {
+                                    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
+                                    VideoRecorderEngine.drawCover(c, bmp, 0f, 0f, w, h, false, paint)
+                                    c.drawColor(android.graphics.Color.argb(104, 10, 8, 16))
+                                } else if (cfg.backdropType == BackdropMediaType.VIDEO) {
+                                    c.drawColor(android.graphics.Color.argb(104, 10, 8, 16))
+                                }
+                                RecorderVisualizers.draw(
+                                    c, cfg.visualizerStyle, stemPlayer.visualizerBins, w, h, tick / 30f,
+                                    cfg.visualizerPalette, stemPlayer.visualizerPeaks, stemPlayer.bassEnergy,
+                                )
+                                OutputVideoExporter.drawTitle(c, cfg, w, h, titlePaint)
+                            }
+                            if (cfg.showWatermark) {
+                                VideoRecorderEngine.drawWatermark(c, w, brandIcon)
+                            }
+                        }
+                    } else if (outputLayout == RecorderLayout.FLOATING_CARD || outputLayout == RecorderLayout.CORNER_PIP) {
+                        val tick = vizTick
+                        val cfg = audioConfig
+                        Canvas(Modifier.fillMaxSize()) {
+                            val c = drawContext.canvas.nativeCanvas
+                            val w = size.width
+                            val h = size.height
+                            if (outputLayout == RecorderLayout.FLOATING_CARD) {
+                                RecordingStyles.drawFloatingCard(
+                                    c, w, h, null, false, null, stemPlayer.visualizerBins,
+                                    cfg.songTitle.ifBlank { take.songTitle }, cfg.showTitle, cfg.showWatermark, cfg.visualizerPalette,
+                                )
+                            } else {
+                                RecordingStyles.drawCornerPip(
+                                    c, w, h, null, null, false, cfg.pipCorner, stemPlayer.visualizerBins,
+                                    stemPlayer.bassEnergy, tick / 30f, cfg.songTitle.ifBlank { take.songTitle },
+                                    cfg.showWatermark, cfg.visualizerPalette,
+                                )
+                            }
+                            if (cfg.showWatermark) VideoRecorderEngine.drawWatermark(c, w, brandIcon)
+                        }
+                } else if (!(fineTuneOpen && fineTuneGroup == MixGroup.TIMING)) {
+                    CameraPlayback()
+                }
+
+                if (!playing) {
+                    Surface(shape = CircleShape, color = Color(0xAA0C0A12)) {
+                        Icon(
+                            Icons.Default.PlayArrow,
+                            "Play preview",
+                            tint = Color.White,
+                            modifier = Modifier.padding(12.dp).size(30.dp),
+                        )
+                    }
+                }
+            }
+
+            SlimWaveformScrubBar(
+                analysis = analysis,
+                durationMs = take.durationMs,
+                currentPosMs = currentPosMs,
+                playing = playing,
+                original = original,
+                loop = loop,
+                enabled = !exporting,
+                onTogglePlay = { togglePreview() },
+                onSeek = { seekPreview(it) },
+                onToggleCompare = { toggleCompare() },
+                onToggleLoop = { loop = !loop },
+            )
+        }
+
+        // Single Collapsible Bottom Tray (Style / Levels / Layout)
+        if (activeDockTab != null) {
+            Surface(
+                color = Surface1,
+                shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                when (activeDockTab) {
+                    ReviewDockTab.STYLE -> StudioStyleTray(
+                        style = activeStyle,
+                        customPresets = customPresets,
+                        statusMessage = mixMessage,
+                        warnings = warnings,
+                        enabled = !exporting,
+                        analyzing = analysis == null,
+                        onSelectStyle = { applyStyleSelection(it) },
+                        onReanalyze = { applyStyleSelection(activeStyle) },
+                        onSavePreset = ::handleSavePreset,
+                        onDeletePreset = ::handleDeletePreset,
+                    )
+
+                    ReviewDockTab.LEVELS -> StudioLevelsTray(
+                        listeningMode = take.listeningMode,
+                        mix = mix,
+                        enabled = !exporting,
+                        onParamChange = ::applyParamChange,
+                    )
+
+                    ReviewDockTab.LAYOUT -> StudioLayoutTray(
+                        outputLayout = outputLayout,
+                        take = take,
+                        audioConfig = audioConfig,
+                        enabled = !exporting,
+                        onSelectLayout = { switchOutputLayout(it) },
+                        onSelectVisualizer = { vis ->
+                            exportedFile = null
+                            audioConfig = audioConfig.copy(visualizerStyle = vis)
+                        },
+                        onOpenAudioCustomize = { audioSheetOpen = true },
+                    )
+
+                    ReviewDockTab.FINE_TUNE, null -> Unit
+                }
+            }
+        }
+
+        // 4-Item Bottom Editor Dock
+        StudioDockBar(
+            activeTab = activeDockTab,
+            fineTuneOpen = fineTuneOpen,
+            enabled = !exporting,
+            onSelect = { tab ->
+                if (tab == ReviewDockTab.FINE_TUNE) {
+                    fineTuneOpen = true
+                } else {
+                    activeDockTab = if (activeDockTab == tab) null else tab
+                }
+            },
+        )
+    }
+
+    // Option A â€” Tall 85% Studio Fine-tune ModalBottomSheet (all 6 DSP groups / 26 controls + live Timing)
+    if (fineTuneOpen) {
+        StudioFineTuneSheet(
+            take = take,
+            style = activeStyle,
+            customPresets = customPresets,
+            analysis = analysis,
+            mix = mix,
+            original = original,
+            playing = playing,
+            loop = loop,
+            currentPosMs = currentPosMs,
+            locked = locked,
+            changes = mixChanges,
+            canUndo = beforeMix != null,
+            enabled = !exporting,
+            timing = timing,
+            profiles = profiles,
+            initialGroup = fineTuneGroup,
+            onGroupChange = { fineTuneGroup = it },
+            onDismiss = { fineTuneOpen = false },
+            onTogglePlay = { togglePreview() },
+            onSeek = { seekPreview(it) },
+            onToggleCompare = { toggleCompare() },
+            onToggleLoop = { loop = !loop },
+            onParamChange = ::applyParamChange,
+            onReverbSpaceChange = { updateMix(mix.copy(reverbSpace = it)) },
+            onDelayStyleChange = { updateMix(mix.copy(delayStyle = it)) },
+            onToggleLock = { p -> locked = if (p in locked) locked - p else locked + p },
+            onReanalyze = { applyStyleSelection(activeStyle) },
+            onUndo = ::handleUndo,
+            onResetRaw = ::handleResetRaw,
+            onSavePreset = ::handleSavePreset,
+            timingVideoPreview = { CameraPlayback() },
+        )
+    }
+
+    // Option A â€” Roomy Audio Output Style Sheet (Backdrop, 12 Visualizers, Badge, Song Title)
+    if (audioSheetOpen) {
+        AudioOutputStyleSheet(
+            outputLayout = outputLayout,
+            audioConfig = audioConfig,
+            backdropLabel = backdropLabel,
+            enabled = !exporting,
+            onDismiss = { audioSheetOpen = false },
+            onPickBackdrop = { mediaPicker.launch(arrayOf("image/*", "video/*")) },
+            onClearBackdrop = {
+                previewImageBmp = null
+                backdropLabel = null
+                exportedFile = null
+                audioConfig = audioConfig.copy(backdropUri = null, backdropType = BackdropMediaType.NONE)
+            },
+            onConfigChange = { nextCfg ->
+                exportedFile = null
+                audioConfig = nextCfg
+            },
+        )
     }
 }
+
 
 

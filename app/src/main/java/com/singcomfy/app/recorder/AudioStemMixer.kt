@@ -18,17 +18,25 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.floor
 import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.sign
 import kotlin.math.sin
 import kotlin.math.sqrt
 import kotlin.math.tanh
 
 /**
- * Native Kotlin DSP stem mixer for Android Recorder Mode.
- * Supports real-time AudioTrack preview and fast offline AAC encoding + MP4 muxing.
+ * Native Kotlin Studio Vocal Mix DSP Engine for Android Recorder Mode.
+ * Full parity with Desktop v0.8.0 mixEngine.ts:
+ * - Vocal: Input Trim -> Smart Gate -> Vocal Rider -> 24dB/oct HPF -> 50/60Hz Hum + 2nd Harmonic
+ *   -> Mud Cut -> Dynamic De-Esser -> Warmth -> Presence -> Air Shelf -> Parallel Tube Saturation
+ *   -> Dual-Stage Compression (Fast Peak + Opto Leveler) -> Vocal Fader
+ * - Vocal Sends: Modulated Stereo Doubler, 4-Space Auto-Ducked Reverb, 4-Timing Auto-Ducked Ping-Pong Delay
+ * - Backing: Music Fader -> Music Bass -> Backing Duck -> Mid-Side 2.5kHz Center Vocal Pocket
+ * - Master: Bus Glue Compressor -> Output Trim -> Master Limiter -> Smooth Soft-Clipper
  */
 object AudioStemMixer {
     const val OUT_SAMPLE_RATE = 48000
@@ -56,6 +64,19 @@ object AudioStemMixer {
             a2 = (1f - alpha) / a0
         }
 
+        fun setLowPass(sr: Int, freq: Float, q: Float = 0.7071f) {
+            if (freq >= sr * 0.48f) { setBypass(); return }
+            val w0 = (2.0 * PI * freq.coerceIn(20f, sr * 0.45f) / sr).toFloat()
+            val cw = cos(w0)
+            val alpha = sin(w0) / (2f * q)
+            val a0 = 1f + alpha
+            b0 = ((1f - cw) * 0.5f) / a0
+            b1 = (1f - cw) / a0
+            b2 = ((1f - cw) * 0.5f) / a0
+            a1 = (-2f * cw) / a0
+            a2 = (1f - alpha) / a0
+        }
+
         fun setPeaking(sr: Int, freq: Float, gainDb: Float, q: Float = 1.0f) {
             if (abs(gainDb) < 0.01f) { setBypass(); return }
             val a = 10.0.pow(gainDb / 40.0).toFloat()
@@ -75,8 +96,7 @@ object AudioStemMixer {
             val a = 10.0.pow(gainDb / 40.0).toFloat()
             val w0 = (2.0 * PI * freq.coerceIn(5f, sr * 0.45f) / sr).toFloat()
             val cw = cos(w0)
-            val sw = sin(w0)
-            val alpha = sw / (2f * q)
+            val alpha = sin(w0) / (2f * q)
             val twoSqrtAAlpha = 2f * sqrt(a) * alpha
             val a0 = (a + 1f) + (a - 1f) * cw + twoSqrtAAlpha
             b0 = (a * ((a + 1f) - (a - 1f) * cw + twoSqrtAAlpha)) / a0
@@ -84,6 +104,21 @@ object AudioStemMixer {
             b2 = (a * ((a + 1f) - (a - 1f) * cw - twoSqrtAAlpha)) / a0
             a1 = (-2f * ((a - 1f) + (a + 1f) * cw)) / a0
             a2 = ((a + 1f) + (a - 1f) * cw - twoSqrtAAlpha) / a0
+        }
+
+        fun setHighShelf(sr: Int, freq: Float, gainDb: Float, q: Float = 0.7071f) {
+            if (abs(gainDb) < 0.01f) { setBypass(); return }
+            val a = 10.0.pow(gainDb / 40.0).toFloat()
+            val w0 = (2.0 * PI * freq.coerceIn(5f, sr * 0.45f) / sr).toFloat()
+            val cw = cos(w0)
+            val alpha = sin(w0) / (2f * q)
+            val twoSqrtAAlpha = 2f * sqrt(a) * alpha
+            val a0 = (a + 1f) - (a - 1f) * cw + twoSqrtAAlpha
+            b0 = (a * ((a + 1f) + (a - 1f) * cw + twoSqrtAAlpha)) / a0
+            b1 = (-2f * a * ((a - 1f) + (a + 1f) * cw)) / a0
+            b2 = (a * ((a + 1f) + (a - 1f) * cw - twoSqrtAAlpha)) / a0
+            a1 = (2f * ((a - 1f) - (a + 1f) * cw)) / a0
+            a2 = ((a + 1f) - (a - 1f) * cw - twoSqrtAAlpha) / a0
         }
 
         fun process(x: Float): Float {
@@ -94,52 +129,102 @@ object AudioStemMixer {
         }
     }
 
-    /** Lightweight stereo Schroeder reverb (4 combs + 2 allpasses per channel). */
-    private class StereoReverb(sr: Int) {
+    /**
+     * 4-space sculpted stereo studio reverb (Room / Plate / Hall / Arena):
+     * pre-delay -> 4 stereo damped combs + 2 allpasses -> M/S width -> 320 Hz HPF & space LPF.
+     */
+    private class StereoReverb(private val sr: Int) {
         private val scale = sr / 44100f
-        private val combL = intArrayOf(1116, 1188, 1277, 1356).map { FloatArray((it * scale).toInt().coerceAtLeast(32)) }
-        private val combR = intArrayOf(1139, 1211, 1300, 1379).map { FloatArray((it * scale).toInt().coerceAtLeast(32)) }
+        private val baseL = intArrayOf(1116, 1188, 1277, 1356)
+        private val baseR = intArrayOf(1139, 1211, 1300, 1379)
+        private val maxCombL = baseL.map { FloatArray((it * scale * 1.45f).toInt().coerceAtLeast(64)) }
+        private val maxCombR = baseR.map { FloatArray((it * scale * 1.45f).toInt().coerceAtLeast(64)) }
+        private val combLenL = IntArray(4) { (baseL[it] * scale).toInt().coerceAtLeast(32) }
+        private val combLenR = IntArray(4) { (baseR[it] * scale).toInt().coerceAtLeast(32) }
         private val combIdxL = IntArray(4)
         private val combIdxR = IntArray(4)
         private val combLpL = FloatArray(4)
         private val combLpR = FloatArray(4)
+
         private val apL = intArrayOf(556, 441).map { FloatArray((it * scale).toInt().coerceAtLeast(16)) }
         private val apR = intArrayOf(579, 464).map { FloatArray((it * scale).toInt().coerceAtLeast(16)) }
         private val apIdxL = IntArray(2)
         private val apIdxR = IntArray(2)
 
+        private val preBuf = FloatArray((sr * 0.08f).toInt().coerceAtLeast(64))
+        private var preIdx = 0
+        private var preDelaySamples = (sr * 0.024f).toInt()
+
+        private val hpL = Biquad()
+        private val hpR = Biquad()
+        private val lpL = Biquad()
+        private val lpR = Biquad()
+
+        private var activeSpace: ReverbSpace? = null
+        private var fb = 0.80f
+        private var damp = 0.28f
+        private var width = 0.96f
+
+        init {
+            configure(ReverbSpace.Plate)
+        }
+
+        fun configure(space: ReverbSpace) {
+            if (activeSpace == space) return
+            activeSpace = space
+            fb = space.feedback
+            damp = space.damp
+            width = space.width
+            preDelaySamples = (sr * space.preDelaySec).toInt().coerceIn(1, preBuf.size - 1)
+            for (i in 0 until 4) {
+                combLenL[i] = (baseL[i] * scale * space.combScale).toInt().coerceIn(32, maxCombL[i].size)
+                combLenR[i] = (baseR[i] * scale * space.combScale).toInt().coerceIn(32, maxCombR[i].size)
+                if (combIdxL[i] >= combLenL[i]) combIdxL[i] = 0
+                if (combIdxR[i] >= combLenR[i]) combIdxR[i] = 0
+            }
+            hpL.setHighPass(sr, space.hpfHz)
+            hpR.setHighPass(sr, space.hpfHz)
+            lpL.setLowPass(sr, space.lpfHz)
+            lpR.setLowPass(sr, space.lpfHz)
+        }
+
         fun reset() {
-            combL.forEach { it.fill(0f) }; combR.forEach { it.fill(0f) }
+            maxCombL.forEach { it.fill(0f) }; maxCombR.forEach { it.fill(0f) }
             combIdxL.fill(0); combIdxR.fill(0)
             combLpL.fill(0f); combLpR.fill(0f)
             apL.forEach { it.fill(0f) }; apR.forEach { it.fill(0f) }
             apIdxL.fill(0); apIdxR.fill(0)
+            preBuf.fill(0f); preIdx = 0
+            hpL.reset(); hpR.reset(); lpL.reset(); lpR.reset()
         }
 
-        fun process(x: Float, outLR: FloatArray) {
-            val fb = 0.78f
-            val damp = 0.35f
+        fun process(input: Float, outLR: FloatArray) {
+            val readPre = (preIdx - preDelaySamples + preBuf.size) % preBuf.size
+            val x = preBuf[readPre]
+            preBuf[preIdx] = input
+            preIdx = (preIdx + 1) % preBuf.size
+
             var sumL = 0f
             var sumR = 0f
             for (i in 0 until 4) {
-                val bufL = combL[i]
+                val bufL = maxCombL[i]
                 val idxL = combIdxL[i]
                 val oL = bufL[idxL]
                 combLpL[i] = oL * (1f - damp) + combLpL[i] * damp
                 bufL[idxL] = x + combLpL[i] * fb
-                combIdxL[i] = (idxL + 1) % bufL.size
+                combIdxL[i] = (idxL + 1) % combLenL[i]
                 sumL += oL
 
-                val bufR = combR[i]
+                val bufR = maxCombR[i]
                 val idxR = combIdxR[i]
                 val oR = bufR[idxR]
                 combLpR[i] = oR * (1f - damp) + combLpR[i] * damp
                 bufR[idxR] = x + combLpR[i] * fb
-                combIdxR[i] = (idxR + 1) % bufR.size
+                combIdxR[i] = (idxR + 1) % combLenR[i]
                 sumR += oR
             }
-            var yL = sumL * 0.22f
-            var yR = sumR * 0.22f
+            var yL = sumL * 0.24f
+            var yR = sumR * 0.24f
             for (i in 0 until 2) {
                 val bL = apL[i]
                 val idxL = apIdxL[i]
@@ -155,8 +240,94 @@ object AudioStemMixer {
                 yR = dR - yR * 0.5f
                 apIdxR[i] = (idxR + 1) % bR.size
             }
-            outLR[0] = yL
-            outLR[1] = yR
+            yL = lpL.process(hpL.process(yL))
+            yR = lpR.process(hpR.process(yR))
+            val mid = 0.5f * (yL + yR)
+            val side = 0.5f * (yL - yR) * width
+            outLR[0] = mid + side
+            outLR[1] = mid - side
+        }
+    }
+
+    /** Filtered stereo ping-pong delay (Slap / 1/8 / 1/4 / Ballad) with feedback damping. */
+    private class StereoPingPongDelay(private val sr: Int) {
+        private val maxSamples = (sr * 0.6f).toInt().coerceAtLeast(1024)
+        private val bufL = FloatArray(maxSamples)
+        private val bufR = FloatArray(maxSamples)
+        private var writeL = 0
+        private var writeR = 0
+        private val inHp = Biquad().apply { setHighPass(sr, 480f) }
+        private val inLp = Biquad().apply { setLowPass(sr, 3200f) }
+        private val fbLp = Biquad().apply { setLowPass(sr, 2800f) }
+
+        fun reset() {
+            bufL.fill(0f); bufR.fill(0f)
+            writeL = 0; writeR = 0
+            inHp.reset(); inLp.reset(); fbLp.reset()
+        }
+
+        fun process(input: Float, style: DelayStyle, outLR: FloatArray) {
+            val filtered = inLp.process(inHp.process(input))
+            val tapL = (sr * style.timeSec).toInt().coerceIn(1, maxSamples - 1)
+            val tapR = (sr * style.timeSec * 0.94f).toInt().coerceIn(1, maxSamples - 1)
+            val readL = (writeL - tapL + maxSamples) % maxSamples
+            val readR = (writeR - tapR + maxSamples) % maxSamples
+
+            val dL = bufL[readL]
+            val dR = bufR[readR]
+            val fb = fbLp.process(dR) * style.feedback
+
+            bufL[writeL] = filtered + fb
+            bufR[writeR] = dL
+            writeL = (writeL + 1) % maxSamples
+            writeR = (writeR + 1) % maxSamples
+
+            // Pan L = -0.68, R = +0.68
+            outLR[0] = dL * 0.84f + dR * 0.16f
+            outLR[1] = dL * 0.16f + dR * 0.84f
+        }
+    }
+
+    /** Subtle LFO-modulated stereo vocal doubler / width bus (340..6500 Hz). */
+    private class StereoDoubler(private val sr: Int) {
+        private val size = (sr * 0.05f).toInt().coerceAtLeast(256)
+        private val buf = FloatArray(size)
+        private var writeIdx = 0
+        private val hp = Biquad().apply { setHighPass(sr, 340f) }
+        private val lp = Biquad().apply { setLowPass(sr, 6500f) }
+        private var phaseL = 0.0
+        private var phaseR = 1.7
+        private val incL = 2.0 * PI * 0.55 / sr
+        private val incR = 2.0 * PI * 0.73 / sr
+
+        fun reset() {
+            buf.fill(0f); writeIdx = 0
+            hp.reset(); lp.reset()
+            phaseL = 0.0; phaseR = 1.7
+        }
+
+        private fun readInterp(delaySamples: Float): Float {
+            var pos = writeIdx - delaySamples
+            while (pos < 0f) pos += size
+            val i0 = pos.toInt() % size
+            val i1 = (i0 + 1) % size
+            val frac = pos - floor(pos)
+            return buf[i0] + (buf[i1] - buf[i0]) * frac
+        }
+
+        fun process(input: Float, outLR: FloatArray) {
+            val x = lp.process(hp.process(input))
+            buf[writeIdx] = x
+            val dL = (0.015f + 0.0012f * sin(phaseL).toFloat()) * sr
+            val dR = (0.024f + 0.0014f * sin(phaseR).toFloat()) * sr
+            val sL = readInterp(dL)
+            val sR = readInterp(dR)
+            writeIdx = (writeIdx + 1) % size
+            phaseL += incL; if (phaseL > 2.0 * PI) phaseL -= 2.0 * PI
+            phaseR += incR; if (phaseR > 2.0 * PI) phaseR -= 2.0 * PI
+            // Wide stereo Â±0.78
+            outLR[0] = sL * 0.89f + sR * 0.11f
+            outLR[1] = sL * 0.11f + sR * 0.89f
         }
     }
 
@@ -195,108 +366,196 @@ object AudioStemMixer {
         }
     }
 
+    private val TUBE_NORM = tanh(2.35).toFloat()
+
+    private fun tubeShape(x: Float): Float {
+        val c = x.coerceIn(-1.5f, 1.5f)
+        return tanh(2.35 * (c + 0.09 * c * c)).toFloat() / TUBE_NORM
+    }
+
+    private fun softClip(x: Float): Float {
+        val knee = 0.82f
+        val ceiling = 0.94f
+        val ax = abs(x)
+        if (ax <= knee) return x
+        val span = ceiling - knee
+        return sign(x) * (knee + span * tanh(((ax - knee) / span).toDouble()).toFloat())
+    }
+
     /**
-     * Full studio DSP processor shared identically by live preview, offline export, and live headphone monitoring.
-     * Mirrors desktop mixEngine.ts: leveling -> highpass -> hum notch -> warmth -> clarity -> vocal comp
-     * -> reverb & 240ms delay -> vocalGain; music -> bass -> space EQ -> ducking -> output -> master limiter.
+     * Full Studio Vocal Mix Engine shared identically by live preview, offline export, and live headphone monitoring.
      */
     class StudioMixProcessor(private val sr: Int = OUT_SAMPLE_RATE) {
-        private val hp = Biquad()
-        private val hum = Biquad()
+        // Vocal EQ & Cleanup
+        private val hp1 = Biquad()
+        private val hp2 = Biquad()
+        private val hum1 = Biquad()
+        private val hum2 = Biquad()
+        private val mudCut = Biquad()
+        private val deessFilter = Biquad()
         private val warmth = Biquad()
         private val clarity = Biquad()
-        private val vocalComp = DynamicsComp(sr, 0.008f, 0.16f, 10f)
-        private val reverb = StereoReverb(sr)
-        private val delayBuf = FloatArray((sr * 0.24f).toInt().coerceAtLeast(1))
-        private var delayIdx = 0
-        private val revOut = FloatArray(2)
+        private val air = Biquad()
 
+        // Parallel Analog Tube Saturation filters
+        private val satHp = Biquad().apply { setHighPass(sr, 120f) }
+        private val satLp = Biquad().apply { setLowPass(sr, 8500f) }
+
+        // Dual-stage vocal compression (1176 peak catcher + LA-2A opto leveler)
+        private val compFast = DynamicsComp(sr, 0.003f, 0.065f, 6f)
+        private val compOpto = DynamicsComp(sr, 0.018f, 0.190f, 14f)
+
+        // Vocal stereo sends
+        private val doubler = StereoDoubler(sr)
+        private val reverb = StereoReverb(sr)
+        private val delay = StereoPingPongDelay(sr)
+        private val dblOut = FloatArray(2)
+        private val revOut = FloatArray(2)
+        private val delOut = FloatArray(2)
+
+        // Backing bus + Mid-Side Center Vocal Pocket
         private val musicBassL = Biquad()
         private val musicBassR = Biquad()
-        private val musicSpaceL = Biquad()
-        private val musicSpaceR = Biquad()
-        private val masterLimiter = DynamicsComp(sr, 0.001f, 0.12f, 2f)
+        private val midPocket = Biquad()
 
+        // Master bus
+        private val masterGlue = DynamicsComp(sr, 0.015f, 0.140f, 12f)
+        private val masterLimiter = DynamicsComp(sr, 0.001f, 0.085f, 2f)
+
+        // Cached coefficients to avoid redundant trig math per sample
         private var lastHp = -1f
         private var lastHum = -1f
+        private var lastMud = Float.NaN
+        private var lastDeessDb = Float.NaN
         private var lastWarmth = Float.NaN
         private var lastClarity = Float.NaN
+        private var lastAir = Float.NaN
         private var lastBass = Float.NaN
-        private var lastSpaceDb = Float.NaN
+        private var lastPocketDb = Float.NaN
 
         fun reset() {
-            hp.reset(); hum.reset(); warmth.reset(); clarity.reset()
-            vocalComp.reset(); reverb.reset(); delayBuf.fill(0f); delayIdx = 0
-            musicBassL.reset(); musicBassR.reset(); musicSpaceL.reset(); musicSpaceR.reset()
-            masterLimiter.reset()
+            hp1.reset(); hp2.reset(); hum1.reset(); hum2.reset()
+            mudCut.reset(); deessFilter.reset(); warmth.reset(); clarity.reset(); air.reset()
+            satHp.reset(); satLp.reset()
+            compFast.reset(); compOpto.reset()
+            doubler.reset(); reverb.reset(); delay.reset()
+            musicBassL.reset(); musicBassR.reset(); midPocket.reset()
+            masterGlue.reset(); masterLimiter.reset()
         }
 
         private fun updateStaticFilters(s: MixSettings) {
             if (abs(s.highpass - lastHp) > 0.5f) {
                 lastHp = s.highpass
-                hp.setHighPass(sr, s.highpass)
+                hp1.setHighPass(sr, s.highpass)
+                hp2.setHighPass(sr, s.highpass)
             }
             if (abs(s.hum - lastHum) > 0.5f) {
                 lastHum = s.hum
-                if (s.hum > 1f) hum.setPeaking(sr, s.hum, -24f, 12f) else hum.setBypass()
+                if (s.hum > 1f) {
+                    hum1.setPeaking(sr, s.hum, -24f, 14f)
+                    hum2.setPeaking(sr, s.hum * 2f, -14f, 14f)
+                } else {
+                    hum1.setBypass()
+                    hum2.setBypass()
+                }
+            }
+            if (abs(s.mudCut - lastMud) > 0.1f || lastMud.isNaN()) {
+                lastMud = s.mudCut
+                mudCut.setPeaking(sr, 290f, -s.mudCut * 0.07f, 1.1f)
             }
             if (abs(s.warmth - lastWarmth) > 0.1f || lastWarmth.isNaN()) {
                 lastWarmth = s.warmth
-                warmth.setLowShelf(sr, 250f, s.warmth * 0.06f)
+                warmth.setPeaking(sr, 155f, s.warmth * 0.045f, 0.85f)
             }
             if (abs(s.clarity - lastClarity) > 0.1f || lastClarity.isNaN()) {
                 lastClarity = s.clarity
-                clarity.setPeaking(sr, 3400f, s.clarity * 0.055f, 1.0f)
+                clarity.setPeaking(sr, 3200f, s.clarity * 0.05f, 1.0f)
+            }
+            if (abs(s.air - lastAir) > 0.1f || lastAir.isNaN()) {
+                lastAir = s.air
+                air.setHighShelf(sr, 10500f, s.air * 0.055f, 0.7071f)
             }
             if (abs(s.bass - lastBass) > 0.1f || lastBass.isNaN()) {
                 lastBass = s.bass
-                musicBassL.setLowShelf(sr, 140f, s.bass * 0.08f)
-                musicBassR.setLowShelf(sr, 140f, s.bass * 0.08f)
+                musicBassL.setLowShelf(sr, 110f, s.bass * 0.055f)
+                musicBassR.setLowShelf(sr, 110f, s.bass * 0.055f)
             }
+            reverb.configure(s.reverbSpace)
         }
 
         private fun interpolateCurve(points: FloatArray, vocalTimeSec: Float, stepSec: Float): Float {
             if (points.isEmpty()) return 0f
             val pos = vocalTimeSec / stepSec - 0.5f
-            val idx = kotlin.math.floor(pos).toInt()
+            val idx = floor(pos).toInt()
             val frac = pos - idx
             val p0 = points[idx.coerceIn(0, points.lastIndex)]
             val p1 = points[(idx + 1).coerceIn(0, points.lastIndex)]
             return p0 + (p1 - p0) * frac
         }
 
+        private fun processVocalToneAndDynamics(input: Float, deessCutDb: Float, s: MixSettings): Float {
+            if (abs(deessCutDb - lastDeessDb) > 0.25f || lastDeessDb.isNaN()) {
+                lastDeessDb = deessCutDb
+                deessFilter.setPeaking(sr, 6500f, deessCutDb, 2.6f)
+            }
+            var v = hp2.process(hp1.process(input))
+            v = hum2.process(hum1.process(v))
+            v = mudCut.process(v)
+            v = deessFilter.process(v)
+            v = air.process(clarity.process(warmth.process(v)))
+
+            // Parallel analog tube saturation (unity-gain compensated)
+            if (s.saturation > 0.1f) {
+                val satAmt = s.saturation / 100f
+                val satDrive = 0.9f + satAmt * 0.9f
+                val satWet = satLp.process(satHp.process(tubeShape(v * satDrive)))
+                val wetGain = (satAmt * 0.35f) / (2.39f * satDrive)
+                val dryGain = 1f - satAmt * 0.32f
+                v = v * dryGain + satWet * wetGain
+            }
+
+            // Dual-stage compression (fast peak + opto leveler + calibrated makeup)
+            val comp = s.compression
+            if (comp > 0.1f) {
+                v *= compFast.gainFor(abs(v), -13f - comp * 0.14f, 1f + comp * 0.035f)
+                v *= compOpto.gainFor(abs(v), -17f - comp * 0.16f, 1f + comp * 0.025f)
+                v *= 10f.pow((comp * 0.052f) / 20f)
+            }
+            return v * s.vocalVolume
+        }
+
         /** Processes a single vocal sample for live headphone monitoring (no backing, no curves). */
         fun processVocalOnly(x: Float, s: MixSettings, outLR: FloatArray) {
             updateStaticFilters(s)
-            var v = clarity.process(warmth.process(hum.process(hp.process(x))))
-            val thresh = -10f - s.compression * 0.15f
-            val ratio = 1f + s.compression * 0.03f
-            v *= vocalComp.gainFor(abs(v), thresh, ratio)
-
+            val v = processVocalToneAndDynamics(x, 0f, s)
             var vL = v
             var vR = v
+
+            if (s.doubler > 0.1f) {
+                doubler.process(v, dblOut)
+                val g = (s.doubler / 100f) * 0.24f
+                vL += dblOut[0] * g
+                vR += dblOut[1] * g
+            }
             if (s.reverb > 0.1f) {
                 reverb.process(v, revOut)
-                val wet = s.reverb * 0.004f
+                val rn = s.reverb / 100f
+                val wet = (rn * rn * 0.48f + rn * 0.32f)
                 vL += revOut[0] * wet
                 vR += revOut[1] * wet
             }
             if (s.delay > 0.1f) {
-                val delayed = delayBuf[delayIdx]
-                delayBuf[delayIdx] = v
-                delayIdx = (delayIdx + 1) % delayBuf.size
-                val dGain = s.delay * 0.004f
-                vL += delayed * dGain
-                vR += delayed * dGain
-            } else {
-                delayBuf[delayIdx] = 0f
-                delayIdx = (delayIdx + 1) % delayBuf.size
+                delay.process(v, s.delayStyle, delOut)
+                val dn = s.delay / 100f
+                val wet = (dn * dn * 0.35f + dn * 0.28f)
+                vL += delOut[0] * wet
+                vR += delOut[1] * wet
             }
-            outLR[0] = tanh((vL * s.vocalVolume).toDouble()).toFloat()
-            outLR[1] = tanh((vR * s.vocalVolume).toDouble()).toFloat()
+            outLR[0] = softClip(vL)
+            outLR[1] = softClip(vR)
         }
 
-        /** Processes one stereo frame of vocal + backing with full adaptive leveling, ducking, EQ, and limiter. */
+        /** Processes one stereo frame of vocal + backing with full v0.8.0 Studio Vocal Mix DSP. */
         fun processFrame(
             vocalSample: Float,
             backingL: Float,
@@ -308,74 +567,112 @@ object AudioStemMixer {
             updateStaticFilters(s)
             val vocalTimeSec = vocalFrameIdx.toFloat() / sr
             val curves = s.curves
+            val hasVocalTime = vocalFrameIdx >= 0
 
-            // 1. Adaptive vocal leveling
-            val riderGain = if (curves != null && curves.voice.isNotEmpty() && s.leveling > 0.1f && vocalFrameIdx >= 0) {
-                val dbDelta = interpolateCurve(curves.voice, vocalTimeSec, 0.5f) * (s.leveling / 100f)
-                10f.pow(dbDelta / 20f)
-            } else 1f
+            // 1. Pre-FX input trim + Smart Gate + Vocal Rider
+            var vIn = vocalSample * s.inputGain.coerceIn(0.25f, 8f)
+            if (curves != null && curves.gate.isNotEmpty() && s.gate > 0.1f && hasVocalTime) {
+                val open = interpolateCurve(curves.gate, vocalTimeSec, 0.02f).coerceIn(0f, 1f)
+                val attenDb = (1f - open) * (-22f * (s.gate / 100f))
+                vIn *= 10f.pow(attenDb / 20f)
+            }
+            if (curves != null && curves.voice.isNotEmpty() && s.leveling > 0.1f && hasVocalTime) {
+                val dbDelta = interpolateCurve(curves.voice, vocalTimeSec, 0.04f) * (s.leveling / 100f)
+                vIn *= 10f.pow(dbDelta / 20f)
+            }
 
-            var v = vocalSample * riderGain
-            v = clarity.process(warmth.process(hum.process(hp.process(v))))
-            val thresh = -10f - s.compression * 0.15f
-            val ratio = 1f + s.compression * 0.03f
-            v *= vocalComp.gainFor(abs(v), thresh, ratio)
+            // Dynamic De-Esser cut (20 ms curve)
+            val deessCutDb = if (curves != null && curves.deess.isNotEmpty() && s.deess > 0.1f && hasVocalTime) {
+                interpolateCurve(curves.deess, vocalTimeSec, 0.02f).coerceIn(0f, 1f) * (-11f * (s.deess / 100f))
+            } else 0f
 
+            val v = processVocalToneAndDynamics(vIn, deessCutDb, s)
             var vL = v
             var vR = v
+
+            // Stereo Doubler / Width
+            if (s.doubler > 0.1f) {
+                doubler.process(v, dblOut)
+                val g = (s.doubler / 100f) * 0.24f
+                vL += dblOut[0] * g
+                vR += dblOut[1] * g
+            }
+
+            // FX Auto-Ducking during active lyrics
+            val fxDuckPoint = if (curves != null && curves.fxDuck.isNotEmpty() && hasVocalTime) {
+                interpolateCurve(curves.fxDuck, vocalTimeSec, 0.05f).coerceIn(0f, 1f)
+            } else 0f
+
+            // Sculpted 4-space Stereo Reverb
             if (s.reverb > 0.1f) {
-                reverb.process(v, revOut)
-                val wet = s.reverb * 0.004f
+                val revSend = v * 10f.pow((-3.6f * fxDuckPoint) / 20f)
+                reverb.process(revSend, revOut)
+                val rn = s.reverb / 100f
+                val wet = rn * rn * 0.48f + rn * 0.32f
                 vL += revOut[0] * wet
                 vR += revOut[1] * wet
             }
-            val delayed = delayBuf[delayIdx]
-            delayBuf[delayIdx] = if (s.delay > 0.1f) v else 0f
-            delayIdx = (delayIdx + 1) % delayBuf.size
-            if (s.delay > 0.1f) {
-                val dGain = s.delay * 0.004f
-                vL += delayed * dGain
-                vR += delayed * dGain
-            }
-            vL *= s.vocalVolume
-            vR *= s.vocalVolume
 
-            // 2. Music chain: volume -> bass -> space EQ -> ducking
+            // Filtered Stereo Ping-Pong Delay
+            if (s.delay > 0.1f) {
+                val delSend = v * 10f.pow((-5.2f * fxDuckPoint) / 20f)
+                delay.process(delSend, s.delayStyle, delOut)
+                val dn = s.delay / 100f
+                val wet = dn * dn * 0.35f + dn * 0.28f
+                vL += delOut[0] * wet
+                vR += delOut[1] * wet
+            }
+
+            // 2. Backing Bus: Music Volume -> Music Bass -> Backing Duck -> Mid-Side 2.5 kHz Center Pocket
             var mL = musicBassL.process(backingL * s.musicVolume)
             var mR = musicBassR.process(backingR * s.musicVolume)
-            val duckDepth = if (s.vocalVolume > 0.0001f) s.ducking else 0f
-            val duckPoint = if (curves != null && curves.duck.isNotEmpty() && duckDepth > 0.1f && vocalFrameIdx >= 0) {
-                interpolateCurve(curves.duck, vocalTimeSec, 0.2f)
+            val activeVoice = s.vocalVolume > 0.0001f
+            val duckPoint = if (curves != null && curves.duck.isNotEmpty() && activeVoice && hasVocalTime) {
+                interpolateCurve(curves.duck, vocalTimeSec, 0.05f).coerceIn(0f, 1f)
             } else 0f
-            val spaceDb = duckPoint * (-3f * duckDepth / 100f)
-            if (abs(spaceDb - lastSpaceDb) > 0.15f || lastSpaceDb.isNaN()) {
-                lastSpaceDb = spaceDb
-                musicSpaceL.setPeaking(sr, 2500f, spaceDb, 0.8f)
-                musicSpaceR.setPeaking(sr, 2500f, spaceDb, 0.8f)
-            }
-            mL = musicSpaceL.process(mL)
-            mR = musicSpaceR.process(mR)
-            if (duckPoint > 0.001f && duckDepth > 0.1f) {
-                val duckGain = 10f.pow(duckPoint * (-5f * duckDepth / 100f) / 20f)
+
+            if (duckPoint > 0.001f && s.ducking > 0.1f) {
+                val duckGain = 10f.pow((duckPoint * (-3.8f * (s.ducking / 100f))) / 20f)
                 mL *= duckGain
                 mR *= duckGain
             }
 
-            // 3. Master bus: sum -> output trim -> master limiter -> soft safety ceiling
-            var outL = (vL + mL) * s.output
-            var outR = (vR + mR) * s.output
-            val peak = max(abs(outL), abs(outR))
-            val limGain = masterLimiter.gainFor(peak, -4f, 18f)
-            outL = tanh((outL * limGain).toDouble()).toFloat()
-            outR = tanh((outR * limGain).toDouble()).toFloat()
-            outLR[0] = outL
-            outLR[1] = outR
+            // Mid-Side vocal pocket: carves 2.5 kHz ONLY from center (Mid), keeps stereo Side wide
+            if (s.pocket > 0.1f && activeVoice) {
+                val pocketDb = duckPoint * (-5.5f * (s.pocket / 100f))
+                if (abs(pocketDb - lastPocketDb) > 0.15f || lastPocketDb.isNaN()) {
+                    lastPocketDb = pocketDb
+                    midPocket.setPeaking(sr, 2500f, pocketDb, 0.85f)
+                }
+                val mid = midPocket.process(0.5f * (mL + mR))
+                val side = 0.5f * (mL - mR)
+                mL = mid + side
+                mR = mid - side
+            }
+
+            // 3. Master Bus: Sum -> Glue Comp -> Output Trim -> Master Limiter -> Soft-Clipper
+            var outL = vL + mL
+            var outR = vR + mR
+
+            val glue = s.masterGlue
+            if (glue > 0.1f) {
+                val glueGain = masterGlue.gainFor(max(abs(outL), abs(outR)), -7f - glue * 0.11f, 1f + glue * 0.022f)
+                val glueMakeup = 10f.pow((glue * 0.024f) / 20f)
+                outL *= glueGain * glueMakeup
+                outR *= glueGain * glueMakeup
+            }
+
+            outL *= s.output
+            outR *= s.output
+
+            val limGain = masterLimiter.gainFor(max(abs(outL), abs(outR)), -2.2f, 20f)
+            outLR[0] = softClip(outL * limGain)
+            outLR[1] = softClip(outR * limGain)
         }
     }
 
     /**
      * Low-memory streaming PCM16 reader backed by RandomAccessFile + a small 16 KiB sliding window.
-     * Avoids loading multi-minute 48 kHz PCM stems into heap (prevents OOM on full-song takes).
      */
     private class StreamingPcm16(
         file: File,
@@ -502,7 +799,6 @@ object AudioStemMixer {
                     track.play()
                     while (generation.get() == id) {
                         if (frame >= totalFrames) {
-                            // Some devices stop advancing the head just short of the final sample.
                             val deadline = android.os.SystemClock.elapsedRealtime() +
                                 track.bufferSizeInFrames * 1000L / track.playbackRate + 250
                             while (generation.get() == id && track.playbackHeadPosition < frame - startFrame &&
@@ -523,8 +819,6 @@ object AudioStemMixer {
                             val bL = backing?.sampleAt(f, 0) ?: 0f
                             val bR = backing?.sampleAt(f, 1) ?: 0f
                             if (proc == null) {
-                                // Keep the raw clap transient intact. Include the reference beat
-                                // even in speaker mode so the combined check can be compared.
                                 mixOut[0] = (vSample + bL).coerceIn(-1f, 1f)
                                 mixOut[1] = (vSample + bR).coerceIn(-1f, 1f)
                             } else proc.processFrame(vSample, bL, bR, vIdx, s, mixOut)
@@ -606,7 +900,7 @@ object AudioStemMixer {
                     val s = startSample + i
                     if (s in 0 until totalFrames) {
                         val vIdx = s - audioFrames - syncFrames
-                        val v = if (vocal != null && vIdx >= 0) vocal.sampleAt(vIdx, 0) * settings.vocalVolume else 0f
+                        val v = if (vocal != null && vIdx >= 0) vocal.sampleAt(vIdx, 0) * settings.vocalVolume * settings.inputGain else 0f
                         val bk = if (backing != null) {
                             (backing.sampleAt(s - audioFrames, 0) + backing.sampleAt(s - audioFrames, 1)) * 0.5f * settings.musicVolume
                         } else 0f
@@ -676,9 +970,8 @@ object AudioStemMixer {
 
         val proc = StudioMixProcessor(OUT_SAMPLE_RATE)
         val mixOut = FloatArray(2)
-        val fadeFrames = min(totalFrames, (OUT_SAMPLE_RATE * 0.006f).toInt())
+        val fadeFrames = min(totalFrames, (OUT_SAMPLE_RATE * 0.008f).toInt())
         val info = MediaCodec.BufferInfo()
-        // Interleave the original H.264 packets with AAC as it arrives, without buffering the song.
         val videoBuffer = ByteBuffer.allocate(max(512 * 1024, videoFormat.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 0)))
         val videoInfo = MediaCodec.BufferInfo()
         fun writeVideoThrough(timeUs: Long) {
@@ -698,7 +991,6 @@ object AudioStemMixer {
         var outputDone = false
 
         try {
-            // Feed PCM and drain all available packets before waiting for another input slot.
             while (!outputDone) {
                 if (!inputDone) {
                     val inIdx = audioEncoder.dequeueInputBuffer(1_000)
@@ -726,9 +1018,9 @@ object AudioStemMixer {
                                 proc.processFrame(vSample, bL, bR, vIdx, settings, mixOut)
                                 val rem = totalFrames - 1 - outIdxFrame
                                 val fadeGain = if (fadeFrames > 0 && rem < fadeFrames) rem.toFloat() / fadeFrames else 1f
-                                // Leave slight headroom (0.92) for AAC transient overshoot
-                                val l = mixOut[0] * fadeGain * 0.92f
-                                val r = mixOut[1] * fadeGain * 0.92f
+                                // Smooth -0.5 dBTP headroom for clean AAC encoding
+                                val l = mixOut[0] * fadeGain * 0.94f
+                                val r = mixOut[1] * fadeGain * 0.94f
                                 inBuf.putShort((l * 32767f).toInt().coerceIn(-32768, 32767).toShort())
                                 inBuf.putShort((r * 32767f).toInt().coerceIn(-32768, 32767).toShort())
                             }
