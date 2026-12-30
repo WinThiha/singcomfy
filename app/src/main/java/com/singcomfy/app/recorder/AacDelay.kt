@@ -7,7 +7,7 @@ import kotlin.math.abs
 
 // AAC-LC encoders can prepend whole access units even when output PTS starts at zero.
 // Probe the codec once per process with a known impulse. Never infer this from a singer.
-internal object AacDelay {
+object AacDelay {
     private const val FRAMES = 1024
     private const val IMPULSE = FRAMES * 3 + 256
     private val measured = mutableMapOf<String, Int>()

@@ -557,6 +557,22 @@ fun PlayerScreen(
                 }
 
                 Spacer(Modifier.height(10.dp))
+                AiStemCard(
+                    mediaId = currentMediaId,
+                    mediaUri = currentUri,
+                    trackTitle = trackTitle,
+                )
+                Spacer(Modifier.height(10.dp))
+                LocalLyricsCard(
+                    mediaId = currentMediaId,
+                    mediaUri = currentUri,
+                    trackTitle = trackTitle,
+                    trackArtist = trackArtist,
+                    positionMs = positionMs,
+                    durationMs = durationMs,
+                    onSeekMs = { player.seekTo(it) },
+                )
+                Spacer(Modifier.height(10.dp))
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = Surface1,

@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron'
 import type { TransportHotkey } from '../main/hotkeys'
-import type { AppStateSnapshot, BrowserTelemetryUpdate, RecorderAudioChunk, RecorderVideoRect, SingComfyApi, UpdateState } from '../shared/types'
+import type { AppStateSnapshot, BrowserTelemetryUpdate, RecorderAudioChunk, RecorderVideoRect, SingComfyApi, StemModelStatus, UpdateState } from '../shared/types'
 
 function invoke<T = void>(channel: string, ...args: unknown[]): Promise<T> {
   return ipcRenderer.invoke('singcomfy:' + channel, ...args)
@@ -138,6 +138,28 @@ const api: SingComfyApi = {
     revealFile: (filePath) => invoke('recorder:reveal', filePath),
     deleteRecording: (filePath) => invoke('recorder:deleteRecording', filePath),
     playRecording: (filePath) => invoke('recorder:playRecording', filePath),
+  },
+  stems: {
+    list: () => invoke('stems:list'),
+    getModelStatus: () => invoke('stems:getModelStatus'),
+    downloadModel: () => invoke('stems:downloadModel'),
+    cancelModelDownload: () => invoke('stems:cancelModelDownload'),
+    onModelProgress(cb) {
+      const listener = (_event: IpcRendererEvent, status: StemModelStatus): void => cb(status)
+      ipcRenderer.on('singcomfy:stems:progress', listener)
+      return () => { ipcRenderer.removeListener('singcomfy:stems:progress', listener) }
+    },
+    saveStem: (trackId, data, meta) => invoke('stems:saveStem', trackId, data, meta),
+    exportStem: (trackId, suggestedName) => invoke('stems:exportStem', trackId, suggestedName),
+    deleteStem: (trackId) => invoke('stems:deleteStem', trackId),
+  },
+  lyrics: {
+    load: (trackId) => invoke('lyrics:load', trackId),
+    save: (trackId, rawText, offsetSec) => invoke('lyrics:save', trackId, rawText, offsetSec),
+    setOffset: (trackId, offsetSec) => invoke('lyrics:setOffset', trackId, offsetSec),
+    importFile: (trackId) => invoke('lyrics:importFile', trackId),
+    fetchLrclib: (trackId, title, artist, durationSec) => invoke('lyrics:fetchLrclib', trackId, title, artist, durationSec),
+    clear: (trackId) => invoke('lyrics:clear', trackId),
   },
 }
 

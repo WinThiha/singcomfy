@@ -23,6 +23,7 @@ class FxAudioProcessor : BaseAudioProcessor() {
     private var inChannels = 0
     private var outChannels = 0
     private var sampleRate = 48000
+    private var processedFrames = 0L
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT || inputAudioFormat.channelCount <= 0) {
@@ -55,8 +56,20 @@ class FxAudioProcessor : BaseAudioProcessor() {
         inputBuffer.position(startPos + frames * frameBytes)
 
         // While Live FX is running it captures our own output too, so don't double-process.
-        val params = if (FxState.liveRunning.value) bypassParams else FxState.current
-        chain.process(floats, frames, params)
+        val live = FxState.liveRunning.value
+        val params = if (live) bypassParams else FxState.current
+        val startPosUs = PlayerHolder.stemBasePosUs + (processedFrames * 1_000_000L) / sampleRate.coerceAtLeast(1)
+        processedFrames += frames
+        val stemBlended = !live && StemBlendSource.blendInto(
+            mediaId = PlayerHolder.currentMediaId.value,
+            floats = floats,
+            frames = frames,
+            channels = outChannels,
+            playbackSampleRate = sampleRate,
+            startPosUs = startPosUs,
+            vocalRemoval = params.vocalRemoval,
+        )
+        chain.process(floats, frames, params, skipVocalRemover = stemBlended)
 
         val out = replaceOutputBuffer(outSamples * 2)
         for (i in 0 until outSamples) {
@@ -134,8 +147,14 @@ class FxAudioProcessor : BaseAudioProcessor() {
         }
     }
 
-    override fun onFlush() { chain.reset() }
-    override fun onReset() { chain.reset() }
+    override fun onFlush() {
+        processedFrames = 0L
+        chain.reset()
+    }
+    override fun onReset() {
+        processedFrames = 0L
+        chain.reset()
+    }
 
     companion object {
         private const val CENTER_WEIGHT = 0.70710677f

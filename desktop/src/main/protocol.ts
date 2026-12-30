@@ -5,6 +5,8 @@ import { protocol } from 'electron'
 
 const SCHEME = 'singcomfy-media'
 const allowedTracks = new Map<string, string>()
+let stemPathResolver: ((trackId: string) => string | null) | null = null
+let modelPathResolver: (() => string | null) | null = null
 const trackIdPattern = /^local:[\da-f]{16}$/
 const mimeTypes = new Map([
   ['.mp3', 'audio/mpeg'],
@@ -26,6 +28,14 @@ export function registerMediaScheme(): void {
   ])
 }
 
+export function setStemProtocolResolvers(
+  getStemPath: (trackId: string) => string | null,
+  getModelPath: () => string | null,
+): void {
+  stemPathResolver = getStemPath
+  modelPathResolver = getModelPath
+}
+
 // LibraryIndexer is the sole publisher of this allowlist.
 export function replaceMediaTracks(tracks: Iterable<readonly [string, string]>): void {
   allowedTracks.clear()
@@ -36,12 +46,15 @@ export function replaceMediaTracks(tracks: Iterable<readonly [string, string]>):
   }
 }
 
-function requestTrackId(rawUrl: string): string | null {
+function requestMediaTarget(rawUrl: string): { kind: 'track' | 'stem' | 'model'; id: string } | null {
   try {
     const url = new URL(rawUrl)
-    if (url.protocol !== SCHEME + ':' || url.host !== 'track' || url.username || url.password || url.search || url.hash) return null
+    if (url.protocol !== SCHEME + ':' || url.username || url.password || url.search || url.hash) return null
     const id = decodeURIComponent(url.pathname.slice(1))
-    return trackIdPattern.test(id) ? id : null
+    if (url.host === 'track' && trackIdPattern.test(id)) return { kind: 'track', id }
+    if (url.host === 'stem' && trackIdPattern.test(id)) return { kind: 'stem', id }
+    if (url.host === 'model' && id === 'mdx-inst') return { kind: 'model', id }
+    return null
   } catch {
     return null
   }
@@ -66,9 +79,13 @@ async function serveTrack(request: Request): Promise<Response> {
     return new Response(null, { status: 405, headers: { Allow: 'GET, HEAD' } })
   }
 
-  const id = requestTrackId(request.url)
-  if (!id) return new Response(null, { status: 404 })
-  const filePath = allowedTracks.get(id)
+  const target = requestMediaTarget(request.url)
+  if (!target) return new Response(null, { status: 404 })
+  const filePath = target.kind === 'track'
+    ? allowedTracks.get(target.id)
+    : target.kind === 'stem'
+      ? stemPathResolver?.(target.id) ?? undefined
+      : modelPathResolver?.() ?? undefined
   if (!filePath) return new Response(null, { status: 404 })
 
   let handle
@@ -80,15 +97,19 @@ async function serveTrack(request: Request): Promise<Response> {
     const current = await lstat(filePath)
     if (!info.isFile() || !current.isFile() || expected.dev !== info.dev || expected.ino !== info.ino ||
         current.dev !== info.dev || current.ino !== info.ino ||
-        await realpath(filePath) !== filePath || allowedTracks.get(id) !== filePath) {
+        await realpath(filePath) !== filePath ||
+        (target.kind === 'track' && allowedTracks.get(target.id) !== filePath)) {
       return new Response(null, { status: 404 })
     }
     const { size } = info
     const range = byteRange(request.method === 'GET' ? request.headers.get('range') : null, size)
+    const contentType = target.kind === 'model'
+      ? 'application/octet-stream'
+      : mimeTypes.get(extname(filePath).toLowerCase()) ?? 'audio/mp4'
     const headers = new Headers({
       'Accept-Ranges': 'bytes',
       'Access-Control-Allow-Origin': '*',
-      'Content-Type': mimeTypes.get(extname(filePath).toLowerCase())!,
+      'Content-Type': contentType,
     })
 
     if (range === 'invalid') {

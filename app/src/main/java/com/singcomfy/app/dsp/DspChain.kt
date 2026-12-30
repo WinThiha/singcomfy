@@ -84,7 +84,8 @@ class DspChain {
     private var applied: FxParams? = null
 
     private val eq = Array(2) { Array(10) { Biquad() } }
-    private val midLow = Biquad()
+    private val spectralVocal = SpectralVocalRemover()
+    private val vocalPair = DoubleArray(2)
     private var gainLin = 1.0
     private var vocal = 0.0
     private var balL = 1.0
@@ -96,13 +97,14 @@ class DspChain {
         if (sampleRate == this.sampleRate && channels == this.channels) return
         this.sampleRate = sampleRate
         this.channels = channels
+        spectralVocal.configure(sampleRate)
         applied = null
         reset()
     }
 
     fun reset() {
         eq.forEach { ch -> ch.forEach { it.reset() } }
-        midLow.reset()
+        spectralVocal.reset()
         limEnv = 0.0
     }
 
@@ -118,7 +120,6 @@ class DspChain {
                 else -> bq.setPeaking(fs, EQ_FREQS[i].toDouble(), 1.2, g)
             }
         }
-        midLow.setLowPass(fs, 160.0)
         gainLin = 10.0.pow(p.gainDb / 20.0)
         vocal = p.vocalRemoval.toDouble().coerceIn(0.0, 1.0)
         balL = if (p.balance > 0) 1.0 - p.balance else 1.0
@@ -127,26 +128,22 @@ class DspChain {
         applied = p
     }
 
-    fun process(buf: FloatArray, frames: Int, params: FxParams) {
+    fun process(buf: FloatArray, frames: Int, params: FxParams, skipVocalRemover: Boolean = false) {
         if (sampleRate == 0 || channels == 0) return
         applyParams(params)
         val stereo = channels >= 2
         val eqL = eq[0]
         val eqR = eq[1]
+        val effectiveVocal = if (skipVocalRemover) 0.0 else vocal
         var idx = 0
         for (f in 0 until frames) {
             var l = buf[idx].toDouble()
             var r = if (stereo) buf[idx + 1].toDouble() else l
 
-            if (stereo && vocal > 0.001) {
-                val mid = (l + r) * 0.5
-                val side = (l - r) * 0.5
-                val low = midLow.process(mid)
-                val newMid = low + (mid - low) * (1.0 - vocal)
-                // Compensate a little for the energy removed with the vocals.
-                val sideGain = 1.0 + 0.6 * vocal
-                l = newMid + side * sideGain
-                r = newMid - side * sideGain
+            if (stereo) {
+                spectralVocal.processSample(l, r, effectiveVocal, vocalPair)
+                l = vocalPair[0]
+                r = vocalPair[1]
             }
 
             if (stereo) {

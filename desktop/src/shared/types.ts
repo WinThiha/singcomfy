@@ -1,6 +1,5 @@
 export type PitchProfile = 'low' | 'clarity'
-export type AppTab = 'sing' | 'library' | 'live' | 'songbook' | 'queue' | 'support' | 'settings'
-export type DockTab = 'fx' | 'eq' | 'record' | 'mic'
+export type AppTab = 'sing' | 'library' | 'songbook' | 'queue' | 'settings'
 
 export type RecorderLayout =
   | 'split'
@@ -152,27 +151,11 @@ export interface SingBrowserTelemetry {
   crashed: boolean
 }
 
-export interface HotkeyBindings {
-  keyUp: string
-  keyDown: string
-  keyUpHalf: string
-  keyDownHalf: string
-  resetKey: string
-  toggleVocalRemover: string
-  togglePlay: string
-  toggleMicMute: string
-  setLoopA: string
-  setLoopB: string
-  clearLoop: string
-  toggleMiniOverlay: string
-}
-
 export interface AppSettings {
   outputDeviceId: string
   outputDeviceLabel: string
   globalHotkeysEnabled: boolean
   watchedFolders: string[]
-  dockOpen: boolean
   customEqPresets: EqPreset[]
 }
 
@@ -198,9 +181,43 @@ export interface BrowserTelemetryUpdate {
   loop: AbLoop
 }
 
+export interface SavedStem {
+  trackId: string
+  stemUrl: string
+  codec: 'aac' | 'opus'
+  sampleRate: number
+  primingSamples: number
+  durationSec: number
+  sizeBytes: number
+  createdAt: number
+}
+
+export interface StemModelStatus {
+  downloaded: boolean
+  downloading: boolean
+  bytesDownloaded: number
+  totalBytes: number
+  modelUrl: string
+  sizeBytes: number
+  error?: string
+}
+
+export interface LyricLine {
+  timeSec: number
+  text: string
+}
+
+export interface TrackLyrics {
+  trackId: string
+  source: 'saved' | 'sidecar' | 'embedded' | 'lrclib'
+  synced: boolean
+  lines: LyricLine[]
+  rawText: string
+  offsetSec: number
+}
+
 export interface AppStateSnapshot {
   fx: FxParams
-  liveRunning: boolean
   activeTarget: ActivePlaybackTarget
   bookmarks: WebBookmark[]
   localBookmarks: LocalBookmark[]
@@ -322,6 +339,28 @@ export interface SingComfyApi {
     revealFile(filePath: string): Promise<void>
     deleteRecording(filePath: string): Promise<boolean>
     playRecording(filePath: string): Promise<void>
+  }
+  stems: {
+    list(): Promise<Record<string, SavedStem>>
+    getModelStatus(): Promise<StemModelStatus>
+    downloadModel(): Promise<StemModelStatus>
+    cancelModelDownload(): Promise<void>
+    onModelProgress(cb: (status: StemModelStatus) => void): () => void
+    saveStem(
+      trackId: string,
+      data: Uint8Array,
+      meta: { codec: 'aac' | 'opus'; sampleRate: number; primingSamples: number; durationSec: number },
+    ): Promise<SavedStem>
+    exportStem(trackId: string, suggestedName: string): Promise<{ canceled: boolean; filePath?: string; error?: string }>
+    deleteStem(trackId: string): Promise<boolean>
+  }
+  lyrics: {
+    load(trackId: string): Promise<TrackLyrics | null>
+    save(trackId: string, rawText: string, offsetSec?: number): Promise<TrackLyrics>
+    setOffset(trackId: string, offsetSec: number): Promise<void>
+    importFile(trackId: string): Promise<TrackLyrics | null>
+    fetchLrclib(trackId: string, title: string, artist: string, durationSec: number): Promise<TrackLyrics | null>
+    clear(trackId: string): Promise<void>
   }
 }
 

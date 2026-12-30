@@ -30,6 +30,143 @@
     const attached = new WeakMap();
     const pendingElements = new Set();
 
+    // Shared in-memory STFT spectral vocal remover fallback when strict CSP blocks AudioWorklet.
+    function createFallbackVocalRemover(sr) {
+        const N = 2048;
+        const HALF = N >> 1;
+        const MASK = N - 1;
+        const HOP = 512;
+        const bitRev = new Int32Array(N);
+        const cosT = new Float32Array(HALF);
+        const sinT = new Float32Array(HALF);
+        const winA = new Float32Array(N);
+        const winS = new Float32Array(N);
+        const bandW = new Float32Array(HALF + 1);
+        for (let i = 0; i < N; i++) {
+            let rev = 0, v = i;
+            for (let b = 0; b < 11; b++) { rev = (rev << 1) | (v & 1); v >>>= 1; }
+            bitRev[i] = rev;
+        }
+        for (let i = 0; i < HALF; i++) {
+            const ang = -2 * Math.PI * i / N;
+            cosT[i] = Math.cos(ang);
+            sinT[i] = Math.sin(ang);
+        }
+        for (let i = 0; i < N; i++) {
+            const w = 0.5 * (1 - Math.cos(2 * Math.PI * i / N));
+            winA[i] = w;
+            winS[i] = w * (2 / 3);
+        }
+        const binHz = (sr || 48000) / N;
+        for (let k = 0; k <= HALF; k++) {
+            const f = k * binHz;
+            if (f < 140) bandW[k] = 0;
+            else if (f < 240) bandW[k] = 0.5 * (1 - Math.cos(Math.PI * (f - 140) / 100));
+            else if (f <= 4500) bandW[k] = 1;
+            else if (f < 9000) bandW[k] = 0.15 + 0.85 * 0.5 * (1 + Math.cos(Math.PI * (f - 4500) / 4500));
+            else bandW[k] = 0.15;
+        }
+        const inL = new Float32Array(N);
+        const inR = new Float32Array(N);
+        const outL = new Float32Array(N);
+        const outR = new Float32Array(N);
+        const re = new Float32Array(N);
+        const im = new Float32Array(N);
+        const smoothG = new Float32Array(HALF + 1);
+        smoothG.fill(1);
+        let wp = 0;
+        let hc = 0;
+
+        function fft(inverse) {
+            for (let i = 0; i < N; i++) {
+                const j = bitRev[i];
+                if (j > i) {
+                    const tr = re[i]; re[i] = re[j]; re[j] = tr;
+                    const ti = im[i]; im[i] = im[j]; im[j] = ti;
+                }
+            }
+            for (let len = 2; len <= N; len <<= 1) {
+                const halfLen = len >>> 1;
+                const step = N / len;
+                for (let i = 0; i < N; i += len) {
+                    let t = 0;
+                    for (let j = 0; j < halfLen; j++) {
+                        const wr = cosT[t];
+                        const wi = inverse ? -sinT[t] : sinT[t];
+                        t += step;
+                        const u = i + j, v = u + halfLen;
+                        const vr = re[v] * wr - im[v] * wi;
+                        const vi = re[v] * wi + im[v] * wr;
+                        re[v] = re[u] - vr; im[v] = im[u] - vi;
+                        re[u] += vr; im[u] += vi;
+                    }
+                }
+            }
+            if (inverse) {
+                const invN = 1 / N;
+                for (let i = 0; i < N; i++) { re[i] *= invN; im[i] *= invN; }
+            }
+        }
+
+        function frame(vocal) {
+            for (let i = 0; i < N; i++) {
+                const idx = (wp + i) & MASK;
+                const w = winA[i];
+                re[i] = inL[idx] * w;
+                im[i] = inR[idx] * w;
+            }
+            fft(false);
+            for (let k = 1; k < HALF; k++) {
+                const bw = bandW[k];
+                if (bw <= 0) continue;
+                const nk = N - k;
+                const aRe = re[k], aIm = im[k], bRe = re[nk], bIm = im[nk];
+                const lRe = 0.5 * (aRe + bRe), lIm = 0.5 * (aIm - bIm);
+                const rRe = 0.5 * (aIm + bIm), rIm = 0.5 * (bRe - aRe);
+                const mRe = 0.5 * (lRe + rRe), mIm = 0.5 * (lIm + rIm);
+                const sRe = 0.5 * (lRe - rRe), sIm = 0.5 * (lIm - rIm);
+                const mPow = mRe * mRe + mIm * mIm;
+                const sPow = sRe * sRe + sIm * sIm;
+                let rawMask = (mPow - sPow) / (mPow + sPow + 1e-12);
+                if (rawMask < 0) rawMask = 0; else if (rawMask > 1) rawMask = 1;
+                const centerMask = rawMask * Math.sqrt(rawMask);
+                let target = 1 - vocal * bw * centerMask;
+                if (target < 0) target = 0; else if (target > 1) target = 1;
+                const g = 0.55 * smoothG[k] + 0.45 * target;
+                smoothG[k] = g;
+                const sg = 1 + 0.25 * vocal * bw;
+                const nmRe = mRe * g, nmIm = mIm * g;
+                const nsRe = sRe * sg, nsIm = sIm * sg;
+                const nlRe = nmRe + nsRe, nlIm = nmIm + nsIm;
+                const nrRe = nmRe - nsRe, nrIm = nmIm - nsIm;
+                re[k] = nlRe - nrIm; im[k] = nlIm + nrRe;
+                re[nk] = nlRe + nrIm; im[nk] = nrRe - nlIm;
+            }
+            fft(true);
+            for (let i = 0; i < N; i++) {
+                const idx = (wp + i) & MASK;
+                const w = winS[i];
+                outL[idx] += re[i] * w;
+                outR[idx] += im[i] * w;
+            }
+        }
+
+        return function processBlock(srcL, srcR, dstL, dstR, vocal, bypass) {
+            const len = dstL.length;
+            if (bypass || vocal <= 0.001) {
+                for (let i = 0; i < len; i++) { dstL[i] = srcL[i]; dstR[i] = srcR[i]; }
+                return;
+            }
+            for (let i = 0; i < len; i++) {
+                inL[wp] = srcL[i]; inR[wp] = srcR[i];
+                dstL[i] = outL[wp]; dstR[i] = outR[wp];
+                outL[wp] = 0; outR[wp] = 0;
+                wp = (wp + 1) & MASK;
+                if (++hc >= HOP) { hc = 0; frame(vocal); }
+            }
+        };
+    }
+
     // Shared in-memory WSOLA fallback processor when strict CSP blocks AudioWorklet module loading.
     function createFallbackShifter() {
         const RING = 8192;
@@ -219,30 +356,11 @@
         inputBus.channelCountMode = 'explicit';
         inputBus.channelInterpretation = 'speakers';
 
-        const splitter = ctx.createChannelSplitter(2);
-        const lToMid = ctx.createGain();
-        const rToMid = ctx.createGain();
-        lToMid.gain.value = 0.5;
-        rToMid.gain.value = 0.5;
-
-        const lToSide = ctx.createGain();
-        const rToSide = ctx.createGain();
-        lToSide.gain.value = 0.5;
-        rToSide.gain.value = -0.5;
-
-        const midBus = ctx.createGain();
-        const sideBus = ctx.createGain();
-
-        const midLp = ctx.createBiquadFilter();
-        midLp.type = 'lowpass';
-        midLp.frequency.value = 160;
-        midLp.Q.value = Math.SQRT1_2;
-
-        const midDryGain = ctx.createGain();
-        const midLpGain = ctx.createGain();
-        const sideToL = ctx.createGain();
-        const sideToR = ctx.createGain();
-        const merger = ctx.createChannelMerger(2);
+        const vocalDryGain = ctx.createGain();
+        const vocalWetGain = ctx.createGain();
+        vocalDryGain.gain.value = 1;
+        vocalWetGain.gain.value = 0;
+        const vocalOutBus = ctx.createGain();
 
         const pitchDryGain = ctx.createGain();
         const pitchWetGain = ctx.createGain();
@@ -273,32 +391,11 @@
         limiter.release.value = 0.15;
 
         source.connect(inputBus);
-        inputBus.connect(splitter);
+        inputBus.connect(vocalDryGain);
+        vocalDryGain.connect(vocalOutBus);
+        vocalWetGain.connect(vocalOutBus);
 
-        splitter.connect(lToMid, 0);
-        splitter.connect(rToMid, 1);
-        lToMid.connect(midBus);
-        rToMid.connect(midBus);
-
-        splitter.connect(lToSide, 0);
-        splitter.connect(rToSide, 1);
-        lToSide.connect(sideBus);
-        rToSide.connect(sideBus);
-
-        midBus.connect(midDryGain);
-        midBus.connect(midLp);
-        midLp.connect(midLpGain);
-        midDryGain.connect(merger, 0, 0);
-        midDryGain.connect(merger, 0, 1);
-        midLpGain.connect(merger, 0, 0);
-        midLpGain.connect(merger, 0, 1);
-
-        sideBus.connect(sideToL);
-        sideBus.connect(sideToR);
-        sideToL.connect(merger, 0, 0);
-        sideToR.connect(merger, 0, 1);
-
-        merger.connect(pitchDryGain);
+        vocalOutBus.connect(pitchDryGain);
         pitchDryGain.connect(pitchOutBus);
 
         let chainHead = pitchOutBus;
@@ -317,11 +414,12 @@
         const graph = {
             el,
             ctx,
-            midDryGain,
-            midLpGain,
-            sideToL,
-            sideToR,
-            merger,
+            inputBus,
+            vocalDryGain,
+            vocalWetGain,
+            vocalOutBus,
+            vocalWorkletNode: null,
+            vocalScriptNode: null,
             pitchDryGain,
             pitchWetGain,
             pitchOutBus,
@@ -340,7 +438,27 @@
     }
 
     function attachWorkletNode(graph) {
-        if (graph.workletNode || !window.AudioWorkletNode) return;
+        if (!window.AudioWorkletNode) return;
+        if (!graph.vocalWorkletNode) {
+            try {
+                const vNode = new AudioWorkletNode(graph.ctx, 'singcomfy-vocal', {
+                    numberOfInputs: 1,
+                    numberOfOutputs: 1,
+                    outputChannelCount: [2],
+                });
+                if (graph.vocalScriptNode) {
+                    try { graph.inputBus.disconnect(graph.vocalScriptNode); } catch (_) {}
+                    try { graph.vocalScriptNode.disconnect(); } catch (_) {}
+                    graph.vocalScriptNode = null;
+                }
+                graph.inputBus.connect(vNode);
+                vNode.connect(graph.vocalWetGain);
+                graph.vocalWorkletNode = vNode;
+            } catch (_) {
+                // Fall through to pitch / fallback handling
+            }
+        }
+        if (graph.workletNode) return;
         try {
             const node = new AudioWorkletNode(graph.ctx, 'singcomfy-pitch', {
                 numberOfInputs: 1,
@@ -348,11 +466,11 @@
                 outputChannelCount: [2],
             });
             if (graph.scriptNode) {
-                try { graph.merger.disconnect(graph.scriptNode); } catch (_) {}
+                try { graph.vocalOutBus.disconnect(graph.scriptNode); } catch (_) {}
                 try { graph.scriptNode.disconnect(); } catch (_) {}
                 graph.scriptNode = null;
             }
-            graph.merger.connect(node);
+            graph.vocalOutBus.connect(node);
             node.connect(graph.pitchWetGain);
             graph.pitchWetGain.connect(graph.pitchOutBus);
             graph.workletNode = node;
@@ -363,11 +481,29 @@
     }
 
     function attachFallbackNode(graph) {
-        if (graph.scriptNode || graph.workletNode) return;
         if (typeof graph.ctx.createScriptProcessor !== 'function') {
             workletStatus = 'failed';
             return;
         }
+        if (!graph.vocalScriptNode && !graph.vocalWorkletNode) {
+            const vProc = graph.ctx.createScriptProcessor(2048, 2, 2);
+            const remover = createFallbackVocalRemover(graph.ctx.sampleRate);
+            vProc.onaudioprocess = (ev) => {
+                const inBuf = ev.inputBuffer;
+                const outBuf = ev.outputBuffer;
+                const inL = inBuf.getChannelData(0);
+                const inR = inBuf.numberOfChannels > 1 ? inBuf.getChannelData(1) : inL;
+                const outL = outBuf.getChannelData(0);
+                const outR = outBuf.numberOfChannels > 1 ? outBuf.getChannelData(1) : outL;
+                const bypass = !!fxConfig.bypass;
+                const vocal = bypass ? 0 : Math.min(1, Math.max(0, fxConfig.vocalRemoval || 0));
+                remover(inL, inR, outL, outR, vocal, bypass);
+            };
+            graph.inputBus.connect(vProc);
+            vProc.connect(graph.vocalWetGain);
+            graph.vocalScriptNode = vProc;
+        }
+        if (graph.scriptNode || graph.workletNode) return;
         const proc = graph.ctx.createScriptProcessor(2048, 2, 2);
         const shifter = createFallbackShifter();
         proc.onaudioprocess = (ev) => {
@@ -380,7 +516,7 @@
             const bypass = !!fxConfig.bypass;
             shifter(inL, inR, outL, outR, computePitchRatio(), bypass);
         };
-        graph.merger.connect(proc);
+        graph.vocalOutBus.connect(proc);
         proc.connect(graph.pitchWetGain);
         graph.pitchWetGain.connect(graph.pitchOutBus);
         graph.scriptNode = proc;
@@ -419,11 +555,15 @@
         const db = bypass ? 0 : (fxConfig.gainDb || 0);
         const bal = bypass ? 0 : Math.min(1, Math.max(-1, fxConfig.balance || 0));
 
-        setAudioParam(g.midDryGain.gain, 1 - vocal, ctx);
-        setAudioParam(g.midLpGain.gain, vocal, ctx);
-        const sideGain = 1 + 0.6 * vocal;
-        setAudioParam(g.sideToL.gain, sideGain, ctx);
-        setAudioParam(g.sideToR.gain, -sideGain, ctx);
+        const hasVocal = vocal > 0.001 && (g.vocalWorkletNode !== null || g.vocalScriptNode !== null);
+        setAudioParam(g.vocalDryGain.gain, hasVocal ? 0 : 1, ctx);
+        setAudioParam(g.vocalWetGain.gain, hasVocal ? 1 : 0, ctx);
+        if (g.vocalWorkletNode) {
+            g.vocalWorkletNode.port.postMessage({
+                vocal,
+                bypass: !hasVocal,
+            });
+        }
 
         const hasPitchShift = Math.abs(semis) >= 0.01 && (g.workletNode !== null || g.scriptNode !== null);
         setAudioParam(g.pitchDryGain.gain, hasPitchShift ? 0 : 1, ctx);

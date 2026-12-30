@@ -7,8 +7,11 @@ import type {
   AppTab,
   LocalTrack,
   QueueItem,
+  SavedStem,
+  StemModelStatus,
   UpdateState,
 } from '@shared/types'
+import { separateInstrumentalOnDevice } from './audio/aiSeparator'
 import { LocalAudioEngine, type LocalDspMode } from './audio/localAudioEngine'
 import { LibraryView } from './components/LibraryView'
 import { QueueView } from './components/QueueView'
@@ -24,7 +27,6 @@ import type { RecordedTake } from './recorder/recorderEngine'
 
 const INITIAL_STATE: AppStateSnapshot = {
   fx: { ...DEFAULT_FX, eqGains: [...DEFAULT_FX.eqGains] },
-  liveRunning: false,
   activeTarget: { kind: 'web', key: null },
   bookmarks: [],
   localBookmarks: [],
@@ -36,7 +38,6 @@ const INITIAL_STATE: AppStateSnapshot = {
     outputDeviceLabel: 'System Default Output',
     globalHotkeysEnabled: true,
     watchedFolders: [],
-    dockOpen: true,
     customEqPresets: [],
   },
   browser: {
@@ -85,6 +86,11 @@ export function App(): React.ReactElement {
   const [localDuration, setLocalDuration] = useState(0)
   const [localLoop, setLocalLoop] = useState<AbLoop>({ a: null, b: null })
   const [localDspMode, setLocalDspMode] = useState<LocalDspMode>('idle')
+  const [savedStems, setSavedStems] = useState<Record<string, SavedStem>>({})
+  const [stemModelStatus, setStemModelStatus] = useState<StemModelStatus | null>(null)
+  const [separatingTrackId, setSeparatingTrackId] = useState<string | null>(null)
+  const [separationProgress, setSeparationProgress] = useState<{ progress: number; message: string } | null>(null)
+  const separateAbortRef = useRef<AbortController | null>(null)
   const [isRecording, setIsRecording] = useState(false)
   const [recordedTake, setRecordedTake] = useState<RecordedTake | null>(null)
   const [modalOpen, setModalOpen] = useState(false)
@@ -177,6 +183,102 @@ export function App(): React.ReactElement {
       unsubscribe()
     }
   }, [])
+
+  // Hydrate saved AI stems + model status
+  useEffect(() => {
+    let mounted = true
+    void window.singcomfy.stems.list().then((map) => {
+      if (mounted) setSavedStems(map)
+    }).catch(() => {})
+    void window.singcomfy.stems.getModelStatus().then((status) => {
+      if (mounted) setStemModelStatus(status)
+    }).catch(() => {})
+    const unsub = window.singcomfy.stems.onModelProgress((status) => {
+      if (mounted) setStemModelStatus(status)
+    })
+    return () => {
+      mounted = false
+      unsub()
+    }
+  }, [])
+
+  // Sync saved AI instrumental stem into LocalAudioEngine when active track or stems change
+  useEffect(() => {
+    const engine = localEngineRef.current
+    if (!engine) return
+    const stem = activeLocalTrack ? savedStems[activeLocalTrack.id] : undefined
+    if (stem) {
+      engine.setInstrumentalStem(stem.stemUrl, stem.primingSamples, stem.sampleRate)
+    } else {
+      engine.setInstrumentalStem(null)
+    }
+  }, [activeLocalTrack, savedStems])
+
+  const handleSeparateTrack = useCallback(async (track: LocalTrack): Promise<void> => {
+    if (separatingTrackId) return
+    let status = await window.singcomfy.stems.getModelStatus()
+    setStemModelStatus(status)
+    if (!status.downloaded) {
+      showInlineToast('Downloading offline AI vocal separation model (~67 MB)...', 'info')
+      status = await window.singcomfy.stems.downloadModel()
+      setStemModelStatus(status)
+      if (!status.downloaded) {
+        if (status.error) showInlineToast(status.error, 'error')
+        return
+      }
+    }
+    const controller = new AbortController()
+    separateAbortRef.current = controller
+    setSeparatingTrackId(track.id)
+    setSeparationProgress({ progress: 0, message: 'Starting AI separation...' })
+    try {
+      const result = await separateInstrumentalOnDevice(
+        track.mediaUrl,
+        status.modelUrl,
+        (p) => setSeparationProgress({ progress: p.progress, message: p.message }),
+        controller.signal,
+      )
+      const saved = await window.singcomfy.stems.saveStem(track.id, result.bytes, {
+        codec: result.codec,
+        sampleRate: result.sampleRate,
+        primingSamples: result.primingSamples,
+        durationSec: result.durationSec,
+      })
+      setSavedStems((prev) => ({ ...prev, [track.id]: saved }))
+      showInlineToast('AI instrumental saved! Vocal slider now blends guide vocals 0-100%.', 'info')
+    } catch (err) {
+      if (!controller.signal.aborted) {
+        showInlineToast(err instanceof Error ? err.message : 'AI separation failed', 'error')
+      }
+    } finally {
+      separateAbortRef.current = null
+      setSeparatingTrackId(null)
+      setSeparationProgress(null)
+    }
+  }, [separatingTrackId, showInlineToast])
+
+  const handleCancelSeparate = useCallback((): void => {
+    void window.singcomfy.stems.cancelModelDownload()
+    separateAbortRef.current?.abort()
+  }, [])
+
+  const handleExportStem = useCallback(async (track: LocalTrack): Promise<void> => {
+    const res = await window.singcomfy.stems.exportStem(track.id, track.title)
+    if (res.error) showInlineToast(res.error, 'error')
+    else if (!res.canceled && res.filePath) showInlineToast('Exported instrumental track.', 'info', res.filePath)
+  }, [showInlineToast])
+
+  const handleDeleteStem = useCallback(async (track: LocalTrack): Promise<void> => {
+    const ok = await window.singcomfy.stems.deleteStem(track.id)
+    if (ok) {
+      setSavedStems((prev) => {
+        const next = { ...prev }
+        delete next[track.id]
+        return next
+      })
+      showInlineToast('Deleted saved instrumental stem.', 'info')
+    }
+  }, [showInlineToast])
 
   // Key toast timer strictly by lastToast.id
   const incomingToastId = appState.lastToast?.id ?? 0
@@ -279,8 +381,8 @@ export function App(): React.ReactElement {
 
   // Sync FxParams into LocalAudioEngine
   useEffect(() => {
-    localEngineRef.current?.applyFx(appState.fx, appState.liveRunning)
-  }, [appState.fx, appState.liveRunning])
+    localEngineRef.current?.applyFx(appState.fx)
+  }, [appState.fx])
 
   // Apply selected audio output device to LocalAudioEngine safely
   useEffect(() => {
@@ -533,7 +635,6 @@ export function App(): React.ReactElement {
 
   const activeDspMode = isLocalContext ? localDspMode : appState.browser.dspMode
   const engineStatusText = (() => {
-    if (appState.liveRunning) return 'Live FX Active'
     if (appState.fx.masterBypass) return 'Master Bypass'
     if (activeDspMode === 'cors_unsupported') return 'Stream blocks Web Audio'
     if (activeDspMode === 'unsupported') return 'Web Audio unsupported'
@@ -548,7 +649,7 @@ export function App(): React.ReactElement {
   })()
 
   const engineDotTone: 'ok' | 'warn' | 'idle' =
-    appState.liveRunning || activeDspMode === 'cors_unsupported'
+    activeDspMode === 'cors_unsupported'
       ? 'warn'
       : activeDspMode === 'idle'
         ? 'idle'
@@ -631,7 +732,6 @@ export function App(): React.ReactElement {
             fx={appState.fx}
             loop={activeLoop}
             hasMedia={activeHasMedia}
-            liveRunning={appState.liveRunning}
             wsolaFallbackActive={activeDspMode === 'wsola_fallback'}
             eqOpen={eqOpen}
             customEqPresets={appState.settings.customEqPresets}
@@ -693,6 +793,10 @@ export function App(): React.ReactElement {
               watchedFolders={appState.settings.watchedFolders}
               memories={appState.memories}
               localBookmarks={appState.localBookmarks}
+              savedStems={savedStems}
+              stemModelStatus={stemModelStatus}
+              separatingTrackId={separatingTrackId}
+              separationProgress={separationProgress}
               activeTrack={activeLocalTrack}
               directStreamTitle={directStreamTitle}
               playing={localPlaying}
@@ -702,6 +806,11 @@ export function App(): React.ReactElement {
               videoHostRef={videoHostRef}
               isVideoActive={localHasVideo}
               onSelectTrack={(track) => void startLocalTrack(track)}
+              onSeparateTrack={(track) => void handleSeparateTrack(track)}
+              onCancelSeparate={handleCancelSeparate}
+              onExportStem={(track) => void handleExportStem(track)}
+              onDeleteStem={(track) => void handleDeleteStem(track)}
+              onToast={showInlineToast}
               onTogglePlay={() => void handleToggleLocalPlay()}
               onSeek={(sec) => {
                 if (mediaElRef.current) mediaElRef.current.currentTime = sec

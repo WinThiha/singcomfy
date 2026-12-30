@@ -30,6 +30,7 @@ import androidx.media3.exoplayer.audio.DefaultAudioSink
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import com.singcomfy.app.dsp.AiStemSeparator
 import com.singcomfy.app.dsp.FxOwner
 import com.singcomfy.app.dsp.FxState
 import com.singcomfy.app.dsp.SongMemoryStore
@@ -84,6 +85,10 @@ object PlayerHolder {
 
     @Volatile
     var recorderAudioTap: ((Int, Int, ShortArray, Int, Int, Long) -> Unit)? = null
+
+    /** Anchor position in microseconds for sample-accurate AI stem blending after seeks/transitions. */
+    @Volatile
+    var stemBasePosUs: Long = 0L
 
     /** A-B loop points in ms (null = not set). */
     val loopA = MutableStateFlow<Long?>(null)
@@ -142,6 +147,7 @@ object PlayerHolder {
         player = p
         isPlayingFlow.value = p.isPlaying
         SongMemoryStore.init(appContext)
+        AiStemSeparator.init(appContext)
 
         scope.launch {
             combine(FxState.changes, FxState.liveRunning) { change, live -> change to live }.collect { (change, live) ->
@@ -174,7 +180,16 @@ object PlayerHolder {
 
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 loopA.value = null; loopB.value = null
+                stemBasePosUs = p.currentPosition.coerceAtLeast(0L) * 1000L
                 handleMediaItemChanged(mediaItem)
+            }
+
+            override fun onPositionDiscontinuity(
+                oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo,
+                reason: Int,
+            ) {
+                stemBasePosUs = newPosition.positionMs.coerceAtLeast(0L) * 1000L
             }
         })
         return p
@@ -193,11 +208,20 @@ object PlayerHolder {
         restoredHint.value = null
     }
 
+    fun refreshActiveStem() {
+        if (!::appContext.isInitialized) return
+        val id = currentMediaId.value
+        StemBlendSource.prepare(appContext, id?.let { AiStemSeparator.getStem(appContext, it) })
+    }
+
     private fun handleMediaItemChanged(mediaItem: MediaItem?, forceRestore: Boolean = false) {
         val id = mediaItem?.mediaId?.takeIf { it.isNotBlank() }
         val uri = mediaItem?.localConfiguration?.uri
         currentMediaId.value = id
         currentMediaUri.value = uri
+        if (::appContext.isInitialized) {
+            StemBlendSource.prepare(appContext, id?.let { AiStemSeparator.getStem(appContext, it) })
+        }
         val newKey = id?.let { SongMemoryStore.localKey(it) }
         val changed = newKey != activeLocalKey
         if (!changed && !forceRestore) return
@@ -421,6 +445,7 @@ object PlayerHolder {
 
     fun release() {
         cancelPendingLoadLocked()
+        StemBlendSource.clear()
         player?.release()
         player = null
         isPlayingFlow.value = false

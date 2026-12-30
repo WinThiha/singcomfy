@@ -1,5 +1,6 @@
 import { CAPTURE_MODULE_URL } from '../dsp/backingTap'
 import captureModule from '../dsp/capture.js?raw'
+import vocalModule from '../dsp/vocalRemover.js?raw'
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { ipcMain, session, webFrameMain, WebContentsView } from 'electron'
@@ -8,6 +9,7 @@ import {
   BROWSER_ACTION_CHANNEL, BROWSER_COMMAND_CHANNEL, BROWSER_EDITABLE_FOCUS_CHANNEL, BROWSER_PLAYBACK_CHANNEL,
   BROWSER_READY_CHANNEL, BROWSER_RECORD_AUDIO_CHANNEL, BROWSER_RECORD_RECT_CHANNEL, BROWSER_SHORTCUT_CHANNEL,
   BROWSER_STATE_CHANNEL, isBrowserDspState, isBrowserShortcutCode, parseBrowserDspAction, STRETCH_MODULE_URL,
+  VOCAL_MODULE_URL,
 } from '../dsp/webDspBridge'
 import type { BrowserDspCommand, BrowserDspState, BrowserFxUpdate, BrowserLoopAction, BrowserOutputDevice, BrowserShortcutCode } from '../dsp/webDspBridge'
 import { isDashManifestUrl } from '../shared/constants'
@@ -16,7 +18,6 @@ import type { AbLoop, FxParams, RecorderAudioChunk, RecorderVideoRect, SingBrows
 
 export interface SingBrowserCallbacks {
   getFx: () => FxParams
-  isLiveRunning: () => boolean
   getOutputDeviceId: () => string
   getOutputDeviceLabel?: () => string
   onTelemetryChanged: (telemetry: SingBrowserTelemetry, loop: AbLoop) => void
@@ -103,10 +104,15 @@ function configureSession(browserSession: Session): Set<number> {
     !!contents && webContentsIds.has(contents.id) && (details.isMainFrame || permission === 'speaker-selection') &&
     isHttpsUrl(origin) && playbackPermissions.has(permission))
   browserSession.protocol.handle('singcomfy-dsp', (request) => {
-    if ((request.url !== STRETCH_MODULE_URL && request.url !== CAPTURE_MODULE_URL) || (request.method !== 'GET' && request.method !== 'HEAD')) {
+    if ((request.url !== STRETCH_MODULE_URL && request.url !== CAPTURE_MODULE_URL && request.url !== VOCAL_MODULE_URL) ||
+        (request.method !== 'GET' && request.method !== 'HEAD')) {
       return new Response(null, { status: 404 })
     }
-    const source = request.url === CAPTURE_MODULE_URL ? captureModule : moduleBytes
+    const source = request.url === CAPTURE_MODULE_URL
+      ? captureModule
+      : request.url === VOCAL_MODULE_URL
+        ? vocalModule
+        : moduleBytes
     return new Response(request.method === 'HEAD' ? null : source, {
       headers: {
         'Content-Type': 'application/javascript; charset=utf-8', 'Access-Control-Allow-Origin': '*',
@@ -155,7 +161,6 @@ export class SingBrowserController {
   private nativeFullscreen = false
   private authPopup?: BrowserWindow
   private fx: FxParams
-  private liveBypass: boolean
   private output: BrowserOutputDevice
   private sinkResults = new WeakMap<WebFrameMain, boolean>()
   private sinkWarningShown = false
@@ -165,7 +170,6 @@ export class SingBrowserController {
 
   constructor(private readonly parentWindow: BrowserWindow, preloadPath: string, private readonly callbacks: SingBrowserCallbacks) {
     this.fx = callbacks.getFx()
-    this.liveBypass = callbacks.isLiveRunning()
     const deviceId = callbacks.getOutputDeviceId()
     this.output = { deviceId, label: deviceId ? callbacks.getOutputDeviceLabel?.() : undefined, revision: 0 }
     const browserSession = session.fromPartition(partition)
@@ -368,10 +372,9 @@ export class SingBrowserController {
     }
   }
 
-  applyFx(fx: FxParams, liveRunning: boolean): void {
+  applyFx(fx: FxParams): void {
     this.fx = fx
-    this.liveBypass = liveRunning
-    this.send({ type: 'fx', fx, liveBypass: liveRunning })
+    this.send({ type: 'fx', fx })
   }
 
   setLoopA(sec?: number): void {
@@ -597,7 +600,7 @@ export class SingBrowserController {
     this.update({ ...(inPage ? {} : mediaReset), url, videoKey, restoredHint, title: cleanTitle(this.view.webContents.getTitle()) })
     if (inPage) {
       this.send({ type: 'loop', loop: this.loop, revision: this.loopRevision })
-      this.send({ type: 'fx', fx: this.fx, liveBypass: this.liveBypass })
+      this.send({ type: 'fx', fx: this.fx })
     }
   }
 
@@ -803,7 +806,7 @@ export class SingBrowserController {
   }
 
   private syncPreload(): void {
-    this.send({ type: 'fx', fx: this.fx, liveBypass: this.liveBypass })
+    this.send({ type: 'fx', fx: this.fx })
     this.send({ type: 'loop', loop: this.loop, revision: this.loopRevision })
     this.send({ type: 'output', ...this.output })
     if (this.recordTapActive) {

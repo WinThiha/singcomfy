@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react'
-import type { AbLoop, LocalBookmark, LocalTrack, SongFxMemory } from '@shared/types'
+import type { AbLoop, LocalBookmark, LocalTrack, SavedStem, SongFxMemory, StemModelStatus } from '@shared/types'
 import { Icon } from './Icons'
+import { LyricsPanel } from './LyricsPanel'
 import { RangeSlider } from './RangeSlider'
 import { fmtSec, fmtSemis } from './SoundStudioDock'
 
@@ -9,6 +10,10 @@ interface LibraryViewProps {
   watchedFolders: string[]
   memories: Record<string, SongFxMemory>
   localBookmarks: LocalBookmark[]
+  savedStems: Record<string, SavedStem>
+  stemModelStatus: StemModelStatus | null
+  separatingTrackId: string | null
+  separationProgress: { progress: number; message: string } | null
   activeTrack: LocalTrack | null
   directStreamTitle: string | null
   playing: boolean
@@ -22,6 +27,11 @@ interface LibraryViewProps {
   onSeek: (sec: number) => void
   onAddToQueue: (track: LocalTrack) => void
   onToggleBookmark: (track: LocalTrack) => void
+  onSeparateTrack: (track: LocalTrack) => void
+  onCancelSeparate: () => void
+  onExportStem: (track: LocalTrack) => void
+  onDeleteStem: (track: LocalTrack) => void
+  onToast: (message: string, tone?: 'info' | 'warning' | 'error') => void
   onOpenFiles: () => void
   onOpenDirectLink: (url: string) => void
   onAddFolder: () => void
@@ -34,6 +44,10 @@ export function LibraryView({
   watchedFolders,
   memories,
   localBookmarks,
+  savedStems,
+  stemModelStatus,
+  separatingTrackId,
+  separationProgress,
   activeTrack,
   directStreamTitle,
   playing,
@@ -47,6 +61,11 @@ export function LibraryView({
   onSeek,
   onAddToQueue,
   onToggleBookmark,
+  onSeparateTrack,
+  onCancelSeparate,
+  onExportStem,
+  onDeleteStem,
+  onToast,
   onOpenFiles,
   onOpenDirectLink,
   onAddFolder,
@@ -248,6 +267,57 @@ export function LibraryView({
                 </span>
               ) : null}
             </div>
+
+            {activeTrack ? (
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
+                {savedStems[activeTrack.id] ? (
+                  <>
+                    <span className="badge" style={{ background: 'rgba(52, 211, 153, 0.16)', color: '#6ee7b7' }}>
+                      AI Stem Active (Vocal slider = Guide Vocal fader · {(savedStems[activeTrack.id].sizeBytes / 1_000_000).toFixed(1)} MB)
+                    </span>
+                    <div style={{ display: 'inline-flex', gap: 6 }}>
+                      <button type="button" className="btn-soft" onClick={() => onExportStem(activeTrack)}>
+                        Export Instrumental
+                      </button>
+                      <button type="button" className="btn-soft" onClick={() => onDeleteStem(activeTrack)}>
+                        Delete Stem
+                      </button>
+                    </div>
+                  </>
+                ) : separatingTrackId === activeTrack.id || stemModelStatus?.downloading ? (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, flex: 1 }}>
+                    <span style={{ fontSize: '0.78rem', color: 'var(--muted)' }}>
+                      {stemModelStatus?.downloading
+                        ? `Downloading AI model (${(stemModelStatus.bytesDownloaded / 1_000_000).toFixed(1)} / ${(stemModelStatus.totalBytes / 1_000_000).toFixed(1)} MB)...`
+                        : separationProgress?.message || 'Separating vocals...'}
+                    </span>
+                    <button type="button" className="btn-soft" onClick={onCancelSeparate}>
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <button
+                      type="button"
+                      className="btn-soft"
+                      disabled={Boolean(separatingTrackId)}
+                      onClick={() => onSeparateTrack(activeTrack)}
+                    >
+                      AI Separate Vocals {stemModelStatus?.downloaded ? '(Offline)' : '(~67 MB model)'}
+                    </button>
+                  </div>
+                )}
+              </div>
+            ) : null}
+
+            {activeTrack ? (
+              <LyricsPanel
+                track={activeTrack}
+                currentTime={currentTime}
+                onSeek={onSeek}
+                onToast={onToast}
+              />
+            ) : null}
           </div>
         ) : null}
       </section>
