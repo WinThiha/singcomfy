@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.math.pow
 
-enum class FxOwner { WEB, LOCAL, LIVE }
+enum class FxOwner { WEB, LOCAL }
 
 data class FxChange(
     val params: FxParams = FxParams(),
@@ -50,16 +50,13 @@ val EQ_PRESETS = listOf(
     EqPreset("Small speaker", listOf(-6f, -3f, 2f, 3f, 1.5f, 0f, 1f, 2f, 2f, 1f)),
 )
 
-/** Global, persisted effect settings shared by the in-app player and Live FX. */
+/** Global, persisted effect settings shared by the in-app player and web browser. */
 object FxState {
     private val _params = MutableStateFlow(FxParams())
     val params: StateFlow<FxParams> = _params.asStateFlow()
 
     private val _changes = MutableStateFlow(FxChange())
     val changes: StateFlow<FxChange> = _changes.asStateFlow()
-
-    /** True while system-wide Live FX capture is running. */
-    val liveRunning = MutableStateFlow(false)
 
     @Volatile
     var activeOwner: FxOwner = FxOwner.WEB
@@ -112,7 +109,7 @@ object FxState {
         _changes.value = FxChange(
             params = value,
             isRestore = isRestore,
-            owner = if (liveRunning.value) FxOwner.LIVE else activeOwner,
+            owner = activeOwner,
             seq = seq,
         )
         if (persist) prefs?.edit()?.apply {

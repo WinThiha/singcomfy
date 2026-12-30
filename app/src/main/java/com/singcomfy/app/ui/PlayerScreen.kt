@@ -221,7 +221,6 @@ fun PlayerScreen(
     val player = remember { PlayerHolder.get(ctx) }
     val s = rememberPlayerUiState()
     val fx by FxState.params.collectAsState()
-    val liveOn by FxState.liveRunning.collectAsState()
     val loopA by PlayerHolder.loopA.collectAsState()
     val loopB by PlayerHolder.loopB.collectAsState()
     val currentMediaId by PlayerHolder.currentMediaId.collectAsState()
@@ -517,15 +516,6 @@ fun PlayerScreen(
                 }
             }
 
-            if (liveOn) {
-                Text(
-                    "Live FX is on, so effects are applied by Live FX for this player too.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Gold,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                )
-            }
-
             // ---- Quick A–B Loop & Record Cover CTA card
             Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
                 Row(
@@ -610,7 +600,7 @@ fun PlayerScreen(
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Dot(if (liveOn) Gold else Pink)
+            Dot(Pink)
             Spacer(Modifier.width(8.dp))
 
             FilledTonalIconButton(
@@ -697,7 +687,7 @@ fun PlayerScreen(
                     Column(Modifier.weight(1f)) {
                         Text(trackTitle, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text(
-                            if (liveOn) "Live FX overriding player audio" else "ExoPlayer PCM DSP · Key auto-saved",
+                            "ExoPlayer PCM DSP · Key auto-saved",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

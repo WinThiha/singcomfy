@@ -35,9 +35,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.FiberManualRecord
-import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Share
@@ -45,8 +43,6 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -155,14 +151,11 @@ fun SongbookScreen(
     onOpenWeb: (url: String) -> Unit,
     onPlayLocal: () -> Unit,
     onRecordLocal: (title: String) -> Unit,
-    hasLiveFx: Boolean = false,
-    onGoLive: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
     var showRecordings by rememberSaveable { mutableStateOf(false) }
     var recordings by remember { mutableStateOf<List<SavedRecording>?>(null) }
     var refreshGen by remember { mutableIntStateOf(0) }
-    var showOverflow by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<SavedRecording?>(null) }
 
     val webBookmarks by SongMemoryStore.bookmarks.collectAsState()
@@ -236,23 +229,6 @@ fun SongbookScreen(
             if (showRecordings) {
                 IconButton(onClick = { refreshGen++ }) {
                     Icon(Icons.Default.Refresh, contentDescription = "Refresh recordings")
-                }
-            }
-            if (hasLiveFx) {
-                Box {
-                    IconButton(onClick = { showOverflow = true }) {
-                        Icon(Icons.Default.MoreVert, contentDescription = "More options")
-                    }
-                    DropdownMenu(expanded = showOverflow, onDismissRequest = { showOverflow = false }) {
-                        DropdownMenuItem(
-                            leadingIcon = { Icon(Icons.Default.GraphicEq, null, tint = Pink, modifier = Modifier.size(18.dp)) },
-                            text = { Text("Live FX (other apps)") },
-                            onClick = {
-                                showOverflow = false
-                                onGoLive()
-                            },
-                        )
-                    }
                 }
             }
         }

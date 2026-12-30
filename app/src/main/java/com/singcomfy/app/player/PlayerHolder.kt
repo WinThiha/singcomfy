@@ -150,9 +150,9 @@ object PlayerHolder {
         AiStemSeparator.init(appContext)
 
         scope.launch {
-            combine(FxState.changes, FxState.liveRunning) { change, live -> change to live }.collect { (change, live) ->
+            FxState.changes.collect { change ->
                 val fx = change.params
-                p.playbackParameters = PlaybackParameters(fx.tempo, if (live) 1f else fx.pitchRatio)
+                p.playbackParameters = PlaybackParameters(fx.tempo, fx.pitchRatio)
                 if (!change.isRestore && change.seq != lastSavedSeq && change.owner == FxOwner.LOCAL) {
                     lastSavedSeq = change.seq
                     activeLocalKey?.let { key ->

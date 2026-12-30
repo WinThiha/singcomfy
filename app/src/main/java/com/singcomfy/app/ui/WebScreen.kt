@@ -56,7 +56,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.FiberManualRecord
-import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Refresh
@@ -128,7 +127,6 @@ import com.singcomfy.app.dsp.SongMemoryStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONArray
@@ -224,7 +222,7 @@ object WebHolder {
         if (!observingFx) {
             observingFx = true
             scope.launch {
-                combine(FxState.changes, FxState.liveRunning) { change, live -> change to live }.collect { (change, live) ->
+                FxState.changes.collect { change ->
                     val fx = change.params
                     if (!change.isRestore && change.seq != lastSavedSeq && change.owner == FxOwner.WEB) {
                         lastSavedSeq = change.seq
@@ -232,7 +230,7 @@ object WebHolder {
                             SongMemoryStore.saveMemory(appCtx, key, fx)
                         }
                     }
-                    pushFxToWeb(fx, live)
+                    pushFxToWeb(fx)
                 }
             }
         }
@@ -316,7 +314,7 @@ object WebHolder {
         }
     }
 
-    private fun fxJson(fx: FxParams, liveRunning: Boolean): JSONObject {
+    private fun fxJson(fx: FxParams): JSONObject {
         val eqArr = JSONArray()
         fx.eqGains.forEach { eqArr.put(it.toDouble()) }
         return JSONObject()
@@ -327,7 +325,7 @@ object WebHolder {
             .put("eqGains", eqArr)
             .put("gainDb", fx.gainDb.toDouble())
             .put("balance", fx.balance.toDouble())
-            .put("bypass", liveRunning)
+            .put("bypass", false)
     }
 
     private fun pushMessageOrEval(payload: JSONObject, fallbackJs: String) {
@@ -344,8 +342,8 @@ object WebHolder {
         }
     }
 
-    private fun pushFxToWeb(fx: FxParams = FxState.current, liveRunning: Boolean = FxState.liveRunning.value) {
-        val cfg = fxJson(fx, liveRunning)
+    private fun pushFxToWeb(fx: FxParams = FxState.current) {
+        val cfg = fxJson(fx)
         val payload = JSONObject().put("type", "fx").put("cfg", cfg)
         val js = "window.__singcomfyApi && window.__singcomfyApi.applyFx($cfg);"
         pushMessageOrEval(payload, js)
@@ -686,8 +684,6 @@ private fun fmtSec(sec: Double): String {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WebScreen(
-    hasLiveFx: Boolean,
-    onGoLive: () -> Unit,
     recorderActive: Boolean = false,
     onOpenRecorder: () -> Unit = {},
 ) {
@@ -709,7 +705,6 @@ fun WebScreen(
     val restoredHint by WebHolder.restoredHint
     val activeVideoKey by WebHolder.currentVideoKey
     val fx by FxState.params.collectAsState()
-    val liveOn by FxState.liveRunning.collectAsState()
     val bookmarks by SongMemoryStore.bookmarks.collectAsState()
 
     var showSearchSheet by remember { mutableStateOf(false) }
@@ -936,15 +931,6 @@ fun WebScreen(
                                     showSearchSheet = true
                                 },
                             )
-                            if (hasLiveFx) {
-                                DropdownMenuItem(
-                                    text = { Text(if (liveOn) "Live FX (other apps) · ON" else "Live FX (other apps)") },
-                                    onClick = {
-                                        showMenu = false
-                                        onGoLive()
-                                    },
-                                )
-                            }
                             DropdownMenuItem(
                                 text = { Text("Share link") },
                                 onClick = {
@@ -1038,7 +1024,7 @@ fun WebScreen(
 
                 // Docked compact Karaoke Controls Bar
                 val dotColor = when {
-                    liveOn || dspMode == "loading" -> Gold
+                    dspMode == "loading" -> Gold
                     dspMode == "worklet" || dspMode == "fallback" || dspMode == "web_basic" -> Pink
                     else -> Color.Gray
                 }
@@ -1147,7 +1133,6 @@ fun WebScreen(
     if (showFxSheet) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         val dspBadge = when {
-            liveOn -> "Live FX overriding browser audio"
             dspMode == "worklet" -> "Web Audio Worklet active"
             dspMode == "fallback" -> "Web Audio compat engine active"
             dspMode == "cors_unsupported" -> "External stream blocks Web Audio"

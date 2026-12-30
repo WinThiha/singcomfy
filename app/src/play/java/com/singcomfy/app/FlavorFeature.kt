@@ -11,7 +11,6 @@ import androidx.compose.runtime.Composable
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 object FlavorFeature {
-    const val hasLiveFx = false
     const val hasUpdateChecker = false
     const val hasVideoLibraryPermission = false
 
@@ -31,11 +30,6 @@ object FlavorFeature {
             Toast.makeText(context, "No browser app found to open link", Toast.LENGTH_SHORT).show()
         }
     }
-
-    fun stopLiveFxIfRunning(context: Context): Boolean = false
-
-    @Composable
-    fun LiveTabContent(onClose: () -> Unit = {}) {}
 
     @Composable
     fun UpdateDialogHost(activity: Activity) {}

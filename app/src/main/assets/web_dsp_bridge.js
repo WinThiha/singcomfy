@@ -695,7 +695,6 @@
     }
 
     function currentDspMode() {
-        if (fxConfig.bypass) return 'live_fx';
         const el = pickPrimaryMedia();
         if (!el) return 'idle';
         const info = attached.get(el);

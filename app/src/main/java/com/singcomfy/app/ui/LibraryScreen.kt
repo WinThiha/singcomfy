@@ -38,7 +38,6 @@ import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FiberManualRecord
 import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Movie
@@ -51,7 +50,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -207,8 +205,6 @@ fun LibraryScreen(
     onPlay: () -> Unit,
     onRecord: (title: String) -> Unit,
     onOpenLink: (String) -> Unit,
-    hasLiveFx: Boolean = false,
-    onGoLive: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
     var video by rememberSaveable { mutableStateOf(false) }
@@ -410,17 +406,6 @@ fun LibraryScreen(
                             showLink = true
                         },
                     )
-                    if (hasLiveFx) {
-                        HorizontalDivider()
-                        DropdownMenuItem(
-                            leadingIcon = { Icon(Icons.Default.GraphicEq, null, tint = Pink, modifier = Modifier.size(18.dp)) },
-                            text = { Text("Live FX (other apps)") },
-                            onClick = {
-                                showOverflowMenu = false
-                                onGoLive()
-                            },
-                        )
-                    }
                 }
             }
         }

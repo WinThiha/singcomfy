@@ -27,28 +27,15 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.util.UnstableApi
-import com.singcomfy.app.dsp.FxState
-import com.singcomfy.app.live.LiveFx
-import com.singcomfy.app.live.LiveFxPrefs
-import com.singcomfy.app.ui.LiveScreen
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 @UnstableApi
 object FlavorFeature {
-    const val hasLiveFx = true
     const val hasUpdateChecker = true
     const val hasVideoLibraryPermission = true
 
-    fun onAppCreate(app: Application) {
-        // Never leave the phone's media volume muted if we crashed during Live FX.
-        LiveFxPrefs.recoverAudio(app)
-        val previous = Thread.getDefaultUncaughtExceptionHandler()
-        Thread.setDefaultUncaughtExceptionHandler { t, e ->
-            runCatching { LiveFxPrefs.recoverAudio(app) }
-            previous?.uncaughtException(t, e)
-        }
-    }
+    fun onAppCreate(app: Application) {}
 
     fun startAutoUpdateCheck(activity: Activity) {
         UpdateChecker.startAutoCheck(activity)
@@ -56,17 +43,6 @@ object FlavorFeature {
 
     fun openExternalUrl(context: Context, url: String) {
         UpdateChecker.openExternalUrl(context, url)
-    }
-
-    fun stopLiveFxIfRunning(context: Context): Boolean {
-        if (!FxState.liveRunning.value) return false
-        LiveFx.stop(context)
-        return true
-    }
-
-    @Composable
-    fun LiveTabContent(onClose: () -> Unit = {}) {
-        LiveScreen(onClose = onClose)
     }
 
     @Composable
