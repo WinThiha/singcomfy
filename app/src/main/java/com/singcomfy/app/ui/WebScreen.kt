@@ -1260,6 +1260,7 @@ fun WebScreen(
                             FlavorFeature.openExternalUrl(ctx, "https://github.com/${BuildConfig.GITHUB_REPO}")
                         }) { Text("GitHub") }
                     }
+                    LibraryNotices()
                     FlavorFeature.AboutDialogExtra(onDismiss = { showAbout = false })
                 }
             },
