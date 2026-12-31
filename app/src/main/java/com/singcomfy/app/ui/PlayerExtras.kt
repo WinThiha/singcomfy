@@ -51,6 +51,7 @@ import com.singcomfy.app.lyrics.LyricsStore
 import com.singcomfy.app.lyrics.TrackLyrics
 import com.singcomfy.app.player.PlayerHolder
 import kotlinx.coroutines.launch
+import java.io.IOException
 
 @androidx.annotation.OptIn(UnstableApi::class)
 @Composable
@@ -261,15 +262,27 @@ fun LocalLyricsCard(
     var lyrics by remember(mediaId) { mutableStateOf<TrackLyrics?>(null) }
     var loading by remember(mediaId) { mutableStateOf(true) }
     var fetchingOnline by remember(mediaId) { mutableStateOf(false) }
-    var showPasteDialog by remember { mutableStateOf(false) }
-    var pasteDraft by remember { mutableStateOf("") }
+    var showSearch by remember(mediaId, trackTitle, trackArtist) { mutableStateOf(false) }
+    var showPasteDialog by remember(mediaId) { mutableStateOf(false) }
+    var pasteDraft by remember(mediaId) { mutableStateOf("") }
+
+    fun changeLyrics(action: suspend () -> Unit) {
+        scope.launch {
+            try {
+                action()
+            } catch (_: IOException) {
+                Toast.makeText(ctx, "Could not update saved lyrics", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
     val listState = rememberLazyListState()
 
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument(),
     ) { pickedUri ->
         if (pickedUri != null) {
-            scope.launch {
+            changeLyrics {
                 val imported = LyricsStore.importFromUri(ctx, mediaId, pickedUri)
                 if (imported != null) {
                     lyrics = imported
@@ -379,20 +392,8 @@ fun LocalLyricsCard(
                     label = { Text("Import .lrc", fontSize = 12.sp) },
                 )
                 AssistChip(
-                    enabled = !fetchingOnline,
-                    onClick = {
-                        fetchingOnline = true
-                        scope.launch {
-                            val found = LyricsStore.fetchLrclib(ctx, mediaId, trackTitle, trackArtist, durationMs)
-                            fetchingOnline = false
-                            if (found != null) {
-                                lyrics = found
-                                Toast.makeText(ctx, "Loaded lyrics from LRCLIB", Toast.LENGTH_SHORT).show()
-                            } else {
-                                Toast.makeText(ctx, "Not found on LRCLIB. Try Paste or Import .lrc.", Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    },
+                    enabled = !fetchingOnline && trackTitle.isNotBlank(),
+                    onClick = { showSearch = true },
                     label = { Text(if (fetchingOnline) "Searching..." else "LRCLIB", fontSize = 12.sp) },
                 )
             }
@@ -437,6 +438,50 @@ fun LocalLyricsCard(
         }
     }
 
+    if (showSearch) {
+        val seconds = (durationMs / 1000L).takeIf { it in 1L..3600L && trackArtist.isNotBlank() }
+        val details = listOfNotNull(
+            trackTitle.trim(),
+            trackArtist.trim().takeIf { it.isNotEmpty() },
+            seconds?.let { "$it s" },
+        ).joinToString(" · ")
+        AlertDialog(
+            onDismissRequest = { showSearch = false },
+            title = { Text("Search LRCLIB for lyrics?") },
+            text = {
+                Text(
+                    "SingComfy will send these track details to LRCLIB for a lyrics search. " +
+                        "Search terms may become public.\n\n$details\n\n" +
+                        "A match replaces saved lyrics for this track on this device.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showSearch = false
+                    fetchingOnline = true
+                    scope.launch {
+                        val message = try {
+                            val found = LyricsStore.fetchLrclib(ctx, mediaId, trackTitle, trackArtist, durationMs)
+                            if (found == null) "Not found on LRCLIB. Try Paste or Import .lrc."
+                            else {
+                                lyrics = found
+                                "Saved lyrics from LRCLIB"
+                            }
+                        } catch (_: LyricsStore.LrcLibBusy) {
+                            "LRCLIB is busy. Please try again later."
+                        } catch (_: IOException) {
+                            "Could not load or save lyrics from LRCLIB"
+                        } finally {
+                            fetchingOnline = false
+                        }
+                        Toast.makeText(ctx, message, Toast.LENGTH_SHORT).show()
+                    }
+                }) { Text("Search and save") }
+            },
+            dismissButton = { TextButton(onClick = { showSearch = false }) { Text("Cancel") } },
+        )
+    }
+
     if (showPasteDialog) {
         AlertDialog(
             onDismissRequest = { showPasteDialog = false },
@@ -455,7 +500,7 @@ fun LocalLyricsCard(
                 TextButton(onClick = {
                     val trimmed = pasteDraft.trim()
                     if (trimmed.isNotEmpty()) {
-                        scope.launch {
+                        changeLyrics {
                             lyrics = LyricsStore.save(ctx, mediaId, trimmed, lyrics?.offsetMs)
                             showPasteDialog = false
                         }
@@ -466,7 +511,7 @@ fun LocalLyricsCard(
                 Row {
                     if (lyrics != null && (lyrics?.source == "saved" || lyrics?.source == "lrclib")) {
                         TextButton(onClick = {
-                            scope.launch {
+                            changeLyrics {
                                 LyricsStore.clear(ctx, mediaId)
                                 lyrics = LyricsStore.load(ctx, mediaId, mediaUri)
                                 showPasteDialog = false
