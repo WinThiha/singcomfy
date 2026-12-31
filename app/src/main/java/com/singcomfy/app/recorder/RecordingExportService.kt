@@ -17,6 +17,7 @@ import android.widget.Toast
 import com.singcomfy.app.MainActivity
 import com.singcomfy.app.R
 import java.io.File
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,6 +41,7 @@ class RecordingExportService : Service() {
     companion object {
         private const val CHANNEL = "recording_exports"
         private const val PROGRESS = 401
+        private const val CANCEL_SAVE = "com.singcomfy.app.CANCEL_SAVE"
         private val pending = ArrayDeque<RecordingExport>()
 
         internal fun enqueue(context: Context, job: RecordingExport) {
@@ -58,6 +60,8 @@ class RecordingExportService : Service() {
     private val returnToApp by lazy { activityIntent(Intent(this, MainActivity::class.java)) }
     private var running = false
     private var latestStart = 0
+    private var currentSave: String? = null
+    @Volatile private var cancelledSave: String? = null
 
     override fun onBind(intent: Intent?) = null
 
@@ -70,6 +74,16 @@ class RecordingExportService : Service() {
         .setContentText(text)
         .setContentIntent(returnToApp)
         .setOnlyAlertOnce(true)
+
+    private fun progressNotice(id: String, title: String, percent: Int): Notification {
+        val cancel = Intent(this, RecordingExportService::class.java)
+            .setAction(CANCEL_SAVE).setIdentifier(id)
+        val pendingCancel = PendingIntent.getService(this, PROGRESS, cancel, PendingIntent.FLAG_IMMUTABLE)
+        return notice("Exporting recording · $percent%", title)
+            .setOngoing(true).setProgress(100, percent, false)
+            .addAction(Notification.Action.Builder(null, "Cancel this save", pendingCancel).build())
+            .build()
+    }
 
     private fun savedNotice(message: String, title: String, uri: Uri): Notification {
         val view = Intent(Intent.ACTION_VIEW)
@@ -92,6 +106,12 @@ class RecordingExportService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         latestStart = startId
+        if (intent?.action == CANCEL_SAVE) {
+            // A delayed tap on the previous notification must never cancel the next take.
+            if (running && intent.identifier == currentSave) cancelledSave = currentSave
+            if (!running) stopSelfResult(startId)
+            return START_NOT_STICKY
+        }
         if (running) return START_NOT_STICKY
         notifications.createNotificationChannel(NotificationChannel(CHANNEL, "Recording exports", NotificationManager.IMPORTANCE_LOW))
         val type = if (Build.VERSION.SDK_INT >= 35) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
@@ -103,13 +123,22 @@ class RecordingExportService : Service() {
                 while (pending.isNotEmpty()) {
                     val job = pending.removeFirst()
                     val title = job.take.songTitle
+                    val id = UUID.randomUUID().toString()
+                    currentSave = id
+                    notifications.notify(PROGRESS, progressNotice(id, title, 0))
                     val uri = try {
-                        withContext(Dispatchers.IO) { save(job) }
+                        withContext(Dispatchers.IO) { save(job, id) }
                     } catch (cancelled: CancellationException) {
-                        throw cancelled
+                        scope.ensureActive()
+                        if (cancelledSave != id) throw cancelled
+                        notifications.notify(402, notice("Save cancelled", title).setAutoCancel(true).build())
+                        continue
                     } catch (error: Exception) {
                         android.util.Log.e("RecordingExport", "Could not save recording", error)
                         null
+                    } finally {
+                        currentSave = null
+                        cancelledSave = null
                     }
                     val message = if (uri != null) "Saved to Movies/SingComfy" else "Could not save recording"
                     Toast.makeText(this@RecordingExportService, "$message · $title", Toast.LENGTH_LONG).show()
@@ -127,7 +156,11 @@ class RecordingExportService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun save(job: RecordingExport): Uri {
+    private fun save(job: RecordingExport, id: String): Uri {
+        fun checkActive() {
+            scope.ensureActive()
+            if (cancelledSave == id) throw CancellationException("Save cancelled")
+        }
         val wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "SingComfy:RecordingExport")
         wakeLock.acquire(6 * 60 * 60 * 1000L)
@@ -137,19 +170,18 @@ class RecordingExportService : Service() {
             val file = existing ?: RecordingCache(cacheDir).newExport()
             output = file
             if (existing == null) {
-                var lastPercent = -1
+                var lastPercent = 0
                 OutputVideoExporter.export(this, job.take, job.layout, job.mix, job.config, job.icon, file) { p ->
-                    scope.ensureActive()
+                    checkActive()
                     val percent = (p * 100).toInt().coerceIn(0, 99)
                     if (percent != lastPercent) {
                         lastPercent = percent
-                        notifications.notify(PROGRESS, notice("Exporting recording · $percent%", job.take.songTitle)
-                            .setOngoing(true).setProgress(100, percent, false).build())
+                        notifications.notify(PROGRESS, progressNotice(id, job.take.songTitle, percent))
                     }
                 }
             }
-            scope.ensureActive()
-            val uri = checkNotNull(VideoRecorderEngine.saveMp4ToGallery(this, file, "${job.take.songTitle} - SingComfy"))
+            checkActive()
+            val uri = VideoRecorderEngine.saveMp4ToGallery(this, file, "${job.take.songTitle} - SingComfy", ::checkActive)
             job.take.cleanupTempFiles()
             return uri
         } finally {

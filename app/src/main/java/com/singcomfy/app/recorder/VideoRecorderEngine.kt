@@ -76,7 +76,7 @@ class VideoRecorderEngine(private val context: Context) {
             }
         }
 
-        fun saveMp4ToGallery(context: Context, mp4File: File, displayName: String): Uri? {
+        fun saveMp4ToGallery(context: Context, mp4File: File, displayName: String, checkActive: () -> Unit): Uri {
             val safe = displayName.trim().ifEmpty { "SingComfy_Cover" }
                 .replace(Regex("[<>:\"/\\\\|?*\\x00-\\x1f]"), "_")
                 .take(72)
@@ -87,18 +87,28 @@ class VideoRecorderEngine(private val context: Context) {
                 put(MediaStore.Video.Media.IS_PENDING, 1)
             }
             val resolver = context.contentResolver
-            val uri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) ?: return null
+            val uri = checkNotNull(resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values))
             return try {
                 checkNotNull(resolver.openOutputStream(uri)).use { out ->
-                    FileInputStream(mp4File).use { input -> input.copyTo(out) }
+                    FileInputStream(mp4File).use { input ->
+                        val bytes = ByteArray(128 * 1024)
+                        while (true) {
+                            checkActive()
+                            val count = input.read(bytes)
+                            if (count < 0) break
+                            out.write(bytes, 0, count)
+                        }
+                    }
                 }
+                checkActive()
                 values.clear()
                 values.put(MediaStore.Video.Media.IS_PENDING, 0)
                 check(resolver.update(uri, values, null, null) > 0)
                 uri
-            } catch (_: Throwable) {
-                resolver.delete(uri, null, null)
-                null
+            } catch (error: Throwable) {
+                runCatching { resolver.delete(uri, null, null) }
+                    .onFailure { error.addSuppressed(it) }
+                throw error
             }
         }
 
