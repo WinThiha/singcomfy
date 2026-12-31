@@ -53,7 +53,7 @@ import com.singcomfy.app.ui.SongbookScreen
 import com.singcomfy.app.ui.Surface1
 import com.singcomfy.app.ui.WebHolder
 import com.singcomfy.app.ui.WebScreen
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import com.singcomfy.app.net.SecureLinks
 
 enum class Tab(val label: String, val icon: ImageVector) {
     BROWSER("Sing", Icons.Default.SmartDisplay),
@@ -170,14 +170,15 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIntent(intent: Intent?) {
         intent ?: return
-        if (intent.action == ACTION_OPEN_PLAYER || intent.getBooleanExtra("openPlayer", false)) {
+        if (intent.action == ACTION_OPEN_PLAYER) {
             playerOpen.value = true
         }
         when (intent.action) {
             Intent.ACTION_VIEW -> PlayerHolder.loadViewIntent(this, intent)
             Intent.ACTION_SEND -> {
-                val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
-                val url = Regex("https?://\\S+").find(text)?.value ?: return
+                if (intent.type?.substringBefore(';') != "text/plain") return
+                val text = runCatching { intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString() }.getOrNull() ?: return
+                val url = SecureLinks.fromShare(text) ?: return
                 openLink(url)
             }
         }
@@ -189,8 +190,8 @@ class MainActivity : ComponentActivity() {
 
     /** Route any link: direct media -> ExoPlayer, web & YouTube links -> FX-enabled Sing browser. */
     fun openLink(url: String) {
-        val parsed = url.toHttpUrlOrNull()
-        if (parsed == null || !parsed.isHttps) {
+        val parsed = SecureLinks.parse(url)
+        if (parsed == null) {
             Toast.makeText(this, "Only secure HTTPS links are supported", Toast.LENGTH_SHORT).show()
             return
         }
@@ -223,6 +224,10 @@ class MainActivity : ComponentActivity() {
 
         LaunchedEffect(current, showPlayer, activeRecorder) {
             PlayerHolder.playerUiVisible.value = showPlayer || activeRecorder?.first == RecorderSource.LIBRARY
+            WebHolder.setPageVisible(
+                activeRecorder?.first == RecorderSource.WEB ||
+                    (current == Tab.BROWSER && activeRecorder == null && !showPlayer),
+            )
             when {
                 showPlayer || activeRecorder?.first == RecorderSource.LIBRARY -> PlayerHolder.activateLocalOwner()
                 current == Tab.BROWSER || activeRecorder?.first == RecorderSource.WEB -> WebHolder.activateWebOwner()

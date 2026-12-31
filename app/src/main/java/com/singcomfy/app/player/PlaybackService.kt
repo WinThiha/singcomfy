@@ -62,8 +62,7 @@ class PlaybackService : MediaSessionService() {
             this,
             REQ_OPEN_PLAYER,
             Intent(this, MainActivity::class.java)
-                .setAction(MainActivity.ACTION_OPEN_PLAYER)
-                .putExtra("openPlayer", true),
+                .setAction(MainActivity.ACTION_OPEN_PLAYER),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         val callback = object : MediaSession.Callback {

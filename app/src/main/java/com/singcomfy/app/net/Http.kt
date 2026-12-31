@@ -2,6 +2,7 @@ package com.singcomfy.app.net
 
 import com.singcomfy.app.BuildConfig
 import okhttp3.OkHttpClient
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 object Http {
@@ -10,6 +11,10 @@ object Http {
 
     val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                if (!chain.request().url.isHttps) throw IOException("Only HTTPS links are supported")
+                chain.proceed(chain.request())
+            }
             .followSslRedirects(false)
             .connectTimeout(20, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)

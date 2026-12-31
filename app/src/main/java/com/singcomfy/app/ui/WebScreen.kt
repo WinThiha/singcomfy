@@ -114,7 +114,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
-import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
@@ -124,6 +123,7 @@ import com.singcomfy.app.dsp.FxOwner
 import com.singcomfy.app.dsp.FxParams
 import com.singcomfy.app.dsp.FxState
 import com.singcomfy.app.dsp.SongMemoryStore
+import com.singcomfy.app.net.SecureLinks
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -142,7 +142,6 @@ object WebHolder {
     private const val KEY_WEB_STATE = "web_state"
     private const val KEY_WEB_URL = "web_url"
     private const val WORKLET_PATH = "/__singcomfy_worklet_v1.js"
-    private const val BRIDGE_NAME = "SingComfyBridge"
     const val HOME = "https://m.youtube.com"
 
     private var web: WebView? = null
@@ -152,7 +151,13 @@ object WebHolder {
     private var appContext: Context? = null
     private var workletBytes: ByteArray? = null
     private var bridgeJs: String? = null
-    private var bridgeReplyProxy: JavaScriptReplyProxy? = null
+    private val bridge = BrowserPort()
+    private var document = 0L
+    private var resumed = false
+    private var pageVisible = true
+    private val hostPaused get() = !resumed || !pageVisible
+    private var videoFocus = false
+    private var videoFill = false
     private var customCallback: WebChromeClient.CustomViewCallback? = null
     private var pending: String? = null
     private var observingFx = false
@@ -190,6 +195,8 @@ object WebHolder {
     }
 
     fun setVideoFocus(active: Boolean, fill: Boolean) {
+        videoFocus = active
+        videoFill = fill
         val js = "window.__singcomfyApi && window.__singcomfyApi.setVideoFocus($active, $fill);"
         pushMessageOrEval(JSONObject().put("type", "videoFocus").put("active", active).put("fill", fill), js)
     }
@@ -266,7 +273,7 @@ object WebHolder {
         }
     }
 
-    private fun isHttpsUrl(u: String): Boolean = u.toHttpUrlOrNull()?.isHttps == true
+    private fun isHttpsUrl(u: String): Boolean = SecureLinks.parse(u) != null
 
     private fun handleUrlChanged(newUrl: String, forceRestore: Boolean = false) {
         if (!isHttpsUrl(newUrl)) return
@@ -329,16 +336,65 @@ object WebHolder {
     }
 
     private fun pushMessageOrEval(payload: JSONObject, fallbackJs: String) {
-        val proxy = bridgeReplyProxy
-        if (proxy != null && WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
-            val sent = runCatching {
-                proxy.postMessage(payload.toString())
-                true
-            }.getOrDefault(false)
-            if (sent) return
-        }
+        val view = web ?: return
+        if (bridge.send(view, payload.toString())) return
+        val page = document
         mainHandler.post {
-            web?.evaluateJavascript(fallbackJs, null)
+            if (web === view && document == page && SecureLinks.parse(view.url) != null) {
+                view.evaluateJavascript(fallbackJs, null)
+            }
+        }
+    }
+
+    private fun resetDocument() {
+        document++
+        bridge.close()
+        mediaPlaying.value = false
+        hasMedia.value = false
+        currentTimeSec.value = 0.0
+        durationSec.value = 0.0
+        dspMode.value = "idle"
+        recordVideoRect.value = null
+    }
+
+    private fun receive(view: WebView, raw: String) {
+        if (web !== view || hostPaused) return
+        val tap = recordAudioTap
+        when (val message = BrowserMessage.parse(raw, recording = tap != null)) {
+            is BrowserMessage.Audio -> tap?.invoke(message.rate, message.samples, message.firstFrameMs)
+            is BrowserMessage.Crop -> recordVideoRect.value =
+                android.graphics.RectF(message.x, message.y, message.right, message.bottom)
+            BrowserMessage.ClearCrop -> recordVideoRect.value = null
+            is BrowserMessage.Playback -> {
+                // Only the browser may supply the navigation or bookmark identity.
+                view.url?.takeIf { it != url.value && isHttpsUrl(it) }?.let {
+                    url.value = it
+                    handleUrlChanged(it)
+                }
+                if (!mediaPlaying.value && message.playing) activateWebOwner()
+                mediaPlaying.value = message.playing
+                hasMedia.value = message.hasMedia
+                currentTimeSec.value = message.current
+                durationSec.value = message.duration
+                dspMode.value = message.mode
+                canGoBack.value = view.canGoBack()
+            }
+            null -> Unit
+        }
+    }
+
+    private fun attachBridge(view: WebView, pageUrl: String) {
+        if (view !== web || !isHttpsUrl(pageUrl)) return
+        val page = document
+        // Also covers WebViews without document-start injection. The script is idempotent.
+        view.evaluateJavascript(bridgeJs ?: return) {
+            if (page != document || view !== web) return@evaluateJavascript
+            if (!bridge.connect(view, pageUrl) { receive(view, it) }) return@evaluateJavascript
+            pushFxToWeb()
+            pushLoopToWeb(loopASec.value, loopBSec.value)
+            updateVisibility()
+            if (!hostPaused && recordAudioTap != null) setRecordTap(true)
+            if (videoFocus) setVideoFocus(true, videoFill)
         }
     }
 
@@ -384,15 +440,42 @@ object WebHolder {
         restoredHint.value = null
     }
 
+    private fun updateVisibility() {
+        val paused = hostPaused
+        if (paused) mediaPlaying.value = false
+        pushMessageOrEval(
+            JSONObject().put("type", "hostPaused").put("paused", paused),
+            "window.__singcomfyApi && window.__singcomfyApi.setHostPaused($paused);",
+        )
+    }
+
+    fun setPageVisible(visible: Boolean) {
+        if (pageVisible == visible) return
+        pageVisible = visible
+        updateVisibility()
+    }
+
     fun onHostPause() {
+        resumed = false
+        updateVisibility()
         runCatching { CookieManager.getInstance().flush() }
-        val w = web ?: return
-        runCatching { w.evaluateJavascript("window.__singcomfyApi && window.__singcomfyApi.pauseAll();", null) }
-        runCatching { w.onPause() }
+        runCatching { web?.onPause() }
     }
 
     fun onHostResume() {
+        resumed = true
         runCatching { web?.onResume() }
+        updateVisibility()
+    }
+
+    @Suppress("DEPRECATION")
+    private fun restrictAccess(settings: WebSettings) {
+        settings.allowFileAccess = false
+        settings.allowContentAccess = false
+        settings.allowFileAccessFromFileURLs = false
+        settings.allowUniversalAccessFromFileURLs = false
+        settings.javaScriptCanOpenWindowsAutomatically = false
+        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -407,7 +490,7 @@ object WebHolder {
         ownerActivity = act?.let { WeakReference(it) }
         val wr = MutableContextWrapper(act ?: context)
         wrapper = wr
-        bridgeReplyProxy = null
+        resetDocument()
 
         val w = WebView(wr).apply {
             val webView = this
@@ -427,82 +510,26 @@ object WebHolder {
             settings.builtInZoomControls = false
             settings.displayZoomControls = false
             settings.setSupportZoom(false)
-            settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            restrictAccess(settings)
             settings.setSupportMultipleWindows(true)
             if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
                 WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, true)
             }
 
-            if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
-                WebViewCompat.addWebMessageListener(
-                    this,
-                    BRIDGE_NAME,
-                    setOf("*"),
-                ) { view, message, sourceOrigin, isMainFrame, proxy ->
-                    if (!isMainFrame || !sourceOrigin.scheme.equals("https", ignoreCase = true)) return@addWebMessageListener
-                    bridgeReplyProxy = proxy
-                    val raw = message.data ?: return@addWebMessageListener
-                    runCatching {
-                        val obj = JSONObject(raw)
-                        when (obj.optString("type")) {
-                            "recordAudio" -> {
-                                val tap = WebHolder.recordAudioTap ?: return@runCatching
-                                val sr = obj.optInt("sampleRate")
-                                val firstFrameMs = obj.optDouble("firstFrameMs")
-                                if (sr !in 8000..192000 || !firstFrameMs.isFinite() ||
-                                    firstFrameMs - System.currentTimeMillis() !in -10000.0..1000.0) return@runCatching
-                                val b64 = obj.optString("pcm16", "")
-                                if (b64.isNotEmpty()) {
-                                    val bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT)
-                                    val shorts = ShortArray(bytes.size / 2)
-                                    java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(shorts)
-                                    tap(sr, shorts, firstFrameMs)
-                                }
-                            }
-                            "recordRect" -> {
-                                val r = obj.optJSONObject("rect")
-                                val rectF = if (r != null) {
-                                    val x = r.optDouble("x", 0.0).toFloat()
-                                    val y = r.optDouble("y", 0.0).toFloat()
-                                    val rw = r.optDouble("width", 0.0).toFloat()
-                                    val rh = r.optDouble("height", 0.0).toFloat()
-                                    android.graphics.RectF(x, y, x + rw, y + rh)
-                                } else null
-                                mainHandler.post { WebHolder.recordVideoRect.value = rectF }
-                            }
-                            "state" -> {
-                            mainHandler.post {
-                                val wasPlaying = WebHolder.mediaPlaying.value
-                                val nowPlaying = obj.optBoolean("playing", false)
-                                WebHolder.mediaPlaying.value = nowPlaying
-                                if (!wasPlaying && nowPlaying) activateWebOwner()
-                                WebHolder.hasMedia.value = obj.optBoolean("hasMedia", false)
-                                WebHolder.currentTimeSec.value = obj.optDouble("currentTime", 0.0).coerceAtLeast(0.0)
-                                WebHolder.durationSec.value = obj.optDouble("duration", 0.0).coerceAtLeast(0.0)
-                                WebHolder.dspMode.value = obj.optString("dspMode", "idle")
-                                WebHolder.canGoBack.value = view.canGoBack()
-                                obj.optString("title").takeIf { it.isNotBlank() }?.let { t ->
-                                    WebHolder.title.value = SongMemoryStore.cleanTitle(t)
-                                }
-                                obj.optString("url").takeIf { isHttpsUrl(it) }?.let { u ->
-                                    WebHolder.url.value = u
-                                    handleUrlChanged(u)
-                                }
-                            }
-                            }
-                        }
-                    }
-                }
-            }
-
             val script = bridgeJs
             if (script != null && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                // Open browsing requires dynamic hosts. The bootstrap returns immediately for
+                // subframes and non-HTTPS pages. It exposes no native object or messaging port.
                 WebViewCompat.addDocumentStartJavaScript(this, script, setOf("*"))
             }
 
             webViewClient = object : WebViewClient() {
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-                    if (request.method.equals("GET", ignoreCase = true) &&
+                    if (request.isForMainFrame && !isHttpsUrl(request.url.toString())) {
+                        return WebResourceResponse("text/plain", "UTF-8", 403, "Blocked", emptyMap(),
+                            "Only secure HTTPS pages are supported.".byteInputStream())
+                    }
+                    if (!request.isForMainFrame && request.method.equals("GET", ignoreCase = true) &&
                         request.url.scheme.equals("https", ignoreCase = true) &&
                         request.url.path == WORKLET_PATH
                     ) {
@@ -512,7 +539,7 @@ object WebHolder {
                             "UTF-8",
                             200,
                             "OK",
-                            mapOf("Access-Control-Allow-Origin" to "*", "Cache-Control" to "no-store"),
+                            mapOf("Cache-Control" to "no-store", "X-Content-Type-Options" to "nosniff"),
                             ByteArrayInputStream(bytes),
                         )
                     }
@@ -521,7 +548,7 @@ object WebHolder {
 
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     val scheme = request.url.scheme?.lowercase()
-                    val isHttps = scheme == "https"
+                    val isHttps = isHttpsUrl(request.url.toString())
                     if (!isHttps && request.isForMainFrame && scheme == "http") {
                         Toast.makeText(view.context.applicationContext, "Only secure HTTPS links are supported", Toast.LENGTH_SHORT).show()
                     }
@@ -529,14 +556,21 @@ object WebHolder {
                 }
 
                 override fun onPageStarted(view: WebView, u: String, favicon: Bitmap?) {
-                    WebHolder.canGoBack.value = view.canGoBack()
-                    if (isHttpsUrl(u)) {
-                        WebHolder.url.value = u
-                        handleUrlChanged(u)
+                    if (view !== web) return
+                    resetDocument()
+                    val parsed = SecureLinks.parse(u)
+                    if (parsed == null) {
+                        view.stopLoading()
+                        return
                     }
+                    WebHolder.title.value = parsed.host
+                    WebHolder.canGoBack.value = view.canGoBack()
+                    WebHolder.url.value = u
+                    handleUrlChanged(u)
                 }
 
                 override fun doUpdateVisitedHistory(view: WebView, u: String, isReload: Boolean) {
+                    if (view !== web) return
                     WebHolder.canGoBack.value = view.canGoBack()
                     if (isHttpsUrl(u)) {
                         WebHolder.url.value = u
@@ -544,20 +578,21 @@ object WebHolder {
                     }
                 }
 
+                override fun onPageCommitVisible(view: WebView, url: String) {
+                    attachBridge(view, url)
+                }
+
                 override fun onPageFinished(view: WebView, u: String) {
+                    if (view !== web) return
                     WebHolder.canGoBack.value = view.canGoBack()
-                    bridgeJs?.let { view.evaluateJavascript(it, null) }
-                    pushFxToWeb()
-                    pushLoopToWeb(loopASec.value, loopBSec.value)
+                    attachBridge(view, u)
                 }
 
                 override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
                     if (view === web) {
-                        bridgeReplyProxy = null
+                        resetDocument()
                         customView.value = null
                         customCallback = null
-                        mediaPlaying.value = false
-                        hasMedia.value = false
                         (view.parent as? ViewGroup)?.removeView(view)
                         runCatching { view.destroy() }
                         web = null
@@ -574,7 +609,8 @@ object WebHolder {
                 }
 
                 override fun onReceivedTitle(view: WebView, pageTitle: String?) {
-                    val cleaned = pageTitle?.let { SongMemoryStore.cleanTitle(it) }
+                    if (view !== web || SecureLinks.parse(view.url) == null) return
+                    val cleaned = pageTitle?.take(512)?.let { SongMemoryStore.cleanTitle(it) }
                     if (!cleaned.isNullOrBlank()) WebHolder.title.value = cleaned
                 }
 
@@ -584,15 +620,22 @@ object WebHolder {
                     isUserGesture: Boolean,
                     resultMsg: Message?,
                 ): Boolean {
+                    if (!isUserGesture || view !== web || hostPaused) return false
                     val transport = resultMsg?.obj as? WebView.WebViewTransport ?: return false
+                    val page = document
                     val temp = WebView(view.context)
+                    restrictAccess(temp.settings)
+                    temp.settings.blockNetworkLoads = true
+                    val dispose = Runnable { temp.destroy() }
+                    mainHandler.postDelayed(dispose, 5000)
                     temp.webViewClient = object : WebViewClient() {
                         override fun shouldOverrideUrlLoading(v: WebView, req: WebResourceRequest): Boolean {
-                            val targetUrl = req.url.toString()
-                            if (isHttpsUrl(targetUrl)) {
-                                view.loadUrl(targetUrl)
+                            val target = SecureLinks.parse(req.url.toString())
+                            if (target != null && req.isForMainFrame && page == document && view === web && !hostPaused) {
+                                view.loadUrl(target.toString())
                             }
-                            runCatching { v.destroy() }
+                            mainHandler.removeCallbacks(dispose)
+                            mainHandler.post(dispose)
                             return true
                         }
                     }
@@ -630,16 +673,17 @@ object WebHolder {
 
     fun load(context: Context, u: String) {
         ensureAssetsAndObserver(context)
-        if (!isHttpsUrl(u)) {
+        val target = SecureLinks.parse(u)?.toString()
+        if (target == null) {
             Toast.makeText(context.applicationContext, "Only secure HTTPS links are supported", Toast.LENGTH_SHORT).show()
             return
         }
         crashed.value = false
         val switchedOwner = FxState.setActiveOwner(FxOwner.WEB) != FxOwner.WEB
         val w = web
-        if (w == null) pending = u else w.loadUrl(u)
-        url.value = u
-        handleUrlChanged(u, forceRestore = switchedOwner)
+        if (w == null) pending = target else w.loadUrl(target)
+        url.value = target
+        handleUrlChanged(target, forceRestore = switchedOwner)
     }
 
     fun reloadAfterCrash(context: Context) {
@@ -658,10 +702,8 @@ object WebHolder {
     fun destroyForActivity(activity: Activity) {
         if (ownerActivity?.get() !== activity) return
         ownerActivity = null
-        bridgeReplyProxy = null
+        resetDocument()
         exitFullscreen()
-        mediaPlaying.value = false
-        hasMedia.value = false
         val w = web
         web = null
         wrapper = null
@@ -1248,7 +1290,7 @@ private fun SearchSongbookOverlay(
         val t = query.trim()
         if (t.isEmpty()) return
         if (!karaokeSuffix && (t.startsWith("http://", ignoreCase = true) || t.startsWith("https://", ignoreCase = true))) {
-            if (t.toHttpUrlOrNull()?.isHttps != true) {
+            if (SecureLinks.parse(t) == null) {
                 Toast.makeText(ctx, "Only secure HTTPS links are supported", Toast.LENGTH_SHORT).show()
                 return
             }
@@ -1257,7 +1299,7 @@ private fun SearchSongbookOverlay(
         }
         if (!karaokeSuffix && t.contains('.') && !t.contains(' ')) {
             val candidate = "https://$t"
-            if (candidate.toHttpUrlOrNull()?.isHttps == true) {
+            if (SecureLinks.parse(candidate) != null) {
                 onNavigate(candidate)
                 return
             }

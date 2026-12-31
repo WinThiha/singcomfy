@@ -35,6 +35,7 @@ import com.singcomfy.app.dsp.FxOwner
 import com.singcomfy.app.dsp.FxState
 import com.singcomfy.app.dsp.SongMemoryStore
 import com.singcomfy.app.net.Http
+import com.singcomfy.app.net.SecureLinks
 import com.singcomfy.app.ui.formatSemis
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -49,7 +50,6 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.io.File
 import java.util.UUID
 
@@ -282,6 +282,12 @@ object PlayerHolder {
     }
 
     fun playLocal(context: Context, items: List<LocalItem>, start: Int) {
+        // Songbook can hold a single bookmarked stream as well as a picked local file.
+        val saved = items.singleOrNull()
+        if (saved != null && saved.uri.scheme?.lowercase() in setOf("http", "https")) {
+            playUrl(context, saved.uri.toString(), saved.title)
+            return
+        }
         cancelPendingLoadLocked()
         playLocalInternal(context, items, start)
     }
@@ -299,16 +305,18 @@ object PlayerHolder {
     }
 
     fun playUrl(context: Context, url: String, title: String? = null) {
-        if (url.toHttpUrlOrNull()?.isHttps != true) {
+        val link = SecureLinks.parse(url)
+        if (link == null) {
             errorEvent.value = ++errorSeq to "Only secure HTTPS links are supported"
             return
         }
         cancelPendingLoadLocked()
         val p = get(context)
-        val item = MediaItem.Builder().setUri(url).setMediaId(url)
+        val item = MediaItem.Builder().setUri(link.toString()).setMediaId(link.toString())
             .setMediaMetadata(meta(title ?: Uri.parse(url).lastPathSegment ?: url, null)).build()
         val switchedOwner = FxState.setActiveOwner(FxOwner.LOCAL) != FxOwner.LOCAL
-        p.setMediaItem(item)
+        // A remote playlist must never resolve segments through the local file/content data sources.
+        p.setMediaSource(DefaultMediaSourceFactory(httpFactory()).createMediaSource(item))
         handleMediaItemChanged(item, forceRestore = switchedOwner)
         p.prepare()
         p.play()
@@ -329,7 +337,8 @@ object PlayerHolder {
             ctx.cacheDir,
             ctx.noBackupFilesDir,
             ctx.codeCacheDir,
-        )
+            ctx.createDeviceProtectedStorageContext().dataDir,
+        ) + ctx.externalCacheDirs.filterNotNull() + ctx.getExternalFilesDirs(null).filterNotNull()
         return privateDirs.any { dir ->
             val dirPath = runCatching { dir.canonicalPath }.getOrNull() ?: return@any false
             canonical == dirPath || canonical.startsWith(dirPath + File.separator)
@@ -355,13 +364,13 @@ object PlayerHolder {
         val appCtx = context.applicationContext
         val uri = intent.data ?: return
         val scheme = uri.scheme?.lowercase()
-        if (scheme != "content" && scheme != "file") {
+        if (!uri.isHierarchical || (scheme != "content" && scheme != "file")) {
             errorEvent.value = ++errorSeq to "Unsupported media link"
             return
         }
         if (scheme == "file") {
             val rawPath = uri.path
-            if (rawPath.isNullOrBlank()) {
+            if (rawPath.isNullOrBlank() || !uri.authority.isNullOrEmpty() || !File(rawPath).isAbsolute) {
                 errorEvent.value = ++errorSeq to "Invalid media file path"
                 return
             }
@@ -378,7 +387,7 @@ object PlayerHolder {
             }
             cancelPendingLoadLocked()
             val seq = ++launchSeq
-            activePendingLaunch = PendingLaunch.ViewUri(Intent(intent))
+            activePendingLaunch = PendingLaunch.ViewUri(Intent(Intent.ACTION_VIEW).setDataAndType(uri, intent.type))
             loadJob = scope.launch {
                 val ok = withContext(Dispatchers.IO) { file.isFile && file.canRead() }
                 if (seq != launchSeq) return@launch
@@ -396,7 +405,9 @@ object PlayerHolder {
 
         // content:// URI
         val authority = uri.authority
-        if (authority.isNullOrBlank() || authority.startsWith(appCtx.packageName)) {
+        if (authority.isNullOrBlank() || authority != uri.encodedAuthority ||
+            authority.substringAfterLast('@').startsWith(appCtx.packageName, ignoreCase = true)
+        ) {
             errorEvent.value = ++errorSeq to "Permission denied for this media file"
             return
         }
@@ -414,7 +425,7 @@ object PlayerHolder {
 
         cancelPendingLoadLocked()
         val seq = ++launchSeq
-        activePendingLaunch = PendingLaunch.ViewUri(Intent(intent))
+        activePendingLaunch = PendingLaunch.ViewUri(Intent(Intent.ACTION_VIEW).setDataAndType(uri, intent.type))
         val intentType = intent.type
         loadJob = scope.launch {
             val resolved = withContext(Dispatchers.IO) {

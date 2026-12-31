@@ -8,7 +8,7 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.runtime.Composable
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import com.singcomfy.app.net.SecureLinks
 
 object FlavorFeature {
     const val hasUpdateChecker = false
@@ -19,8 +19,7 @@ object FlavorFeature {
     fun startAutoUpdateCheck(activity: Activity) {}
 
     fun openExternalUrl(context: Context, url: String) {
-        val parsed = url.toHttpUrlOrNull()
-        if (parsed == null || !parsed.isHttps) return
+        val parsed = SecureLinks.parse(url) ?: return
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(parsed.toString())).apply {
             if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }

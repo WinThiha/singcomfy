@@ -5,7 +5,7 @@ import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import com.singcomfy.app.net.SecureLinks
 import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.math.abs
@@ -78,8 +78,7 @@ object SongMemoryStore {
     fun localKey(uri: String): String = "local:$uri"
 
     fun extractVideoKey(rawUrl: String): String? {
-        val u = rawUrl.toHttpUrlOrNull() ?: return null
-        if (!u.isHttps) return null
+        val u = SecureLinks.parse(rawUrl) ?: return null
         val host = u.host.lowercase()
         val segs = u.pathSegments.filter { it.isNotBlank() }
 
@@ -214,8 +213,7 @@ object SongMemoryStore {
     }
 
     fun toggleBookmark(context: Context, rawUrl: String, title: String): Boolean {
-        val parsed = rawUrl.toHttpUrlOrNull() ?: return false
-        if (!parsed.isHttps) return false
+        val parsed = SecureLinks.parse(rawUrl) ?: return false
         init(context)
         val canonicalUrl = parsed.toString()
         val vKey = extractVideoKey(canonicalUrl)
@@ -298,7 +296,7 @@ object SongMemoryStore {
             val arr = JSONArray(rawJson)
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: continue
-                val u = obj.optString("u").takeIf { it.toHttpUrlOrNull()?.isHttps == true } ?: continue
+                val u = obj.optString("u").takeIf { SecureLinks.parse(it) != null } ?: continue
                 val t = obj.optString("t").ifBlank { u }
                 val k = obj.optString("k").takeIf { it.isNotBlank() } ?: extractVideoKey(u)
                 val ts = obj.optLong("ts", 0L)

@@ -469,22 +469,32 @@ fun RecorderOverlay(
                     }
                 } else if (activity != null) {
                     val wv = WebHolder.currentWebView()
-                    if (wv != null && wv.width > 16 && wv.height > 16) {
+                    if (wv != null && wv.isShown && wv.width > 16 && wv.height > 16) {
                         val loc = IntArray(2)
                         wv.getLocationInWindow(loc)
                         val norm = WebHolder.recordVideoRect.value
-                        val rx = if (norm != null) loc[0] + (norm.left * wv.width).roundToInt() else loc[0]
-                        val ry = if (norm != null) loc[1] + (norm.top * wv.height).roundToInt() else loc[1]
-                        val rw = if (norm != null) (norm.width() * wv.width).roundToInt() else wv.width
-                        val rh = if (norm != null) (norm.height() * wv.height).roundToInt() else wv.height
-                        if (rw > 16 && rh > 16) {
-                            val bmp = Bitmap.createBitmap(rw.coerceAtMost(720), rh.coerceAtMost(720), Bitmap.Config.ARGB_8888)
+                        // PixelCopy reads the activity window. Round edges independently and
+                        // intersect with the WebView to exclude pixels outside its bounds.
+                        val crop = Rect(
+                            loc[0] + ((norm?.left ?: 0f) * wv.width).roundToInt(),
+                            loc[1] + ((norm?.top ?: 0f) * wv.height).roundToInt(),
+                            loc[0] + ((norm?.right ?: 1f) * wv.width).roundToInt(),
+                            loc[1] + ((norm?.bottom ?: 1f) * wv.height).roundToInt(),
+                        )
+                        if (crop.intersect(loc[0], loc[1], loc[0] + wv.width, loc[1] + wv.height) &&
+                            crop.width() > 16 && crop.height() > 16
+                        ) {
+                            val bmp = Bitmap.createBitmap(crop.width().coerceAtMost(720), crop.height().coerceAtMost(720), Bitmap.Config.ARGB_8888)
                             runCatching {
                                 PixelCopy.request(
                                     activity.window,
-                                    Rect(rx, ry, rx + rw, ry + rh),
+                                    crop,
                                     bmp,
-                                    { res -> if (res == PixelCopy.SUCCESS) latestKaraokeBmp.set(bmp) },
+                                    { res ->
+                                        if (res == PixelCopy.SUCCESS && isRecording && resumed && wv === WebHolder.currentWebView()) {
+                                            latestKaraokeBmp.set(bmp)
+                                        }
+                                    },
                                     mainHandler,
                                 )
                             }

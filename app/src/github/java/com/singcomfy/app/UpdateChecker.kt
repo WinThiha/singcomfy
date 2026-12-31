@@ -12,6 +12,7 @@ import android.provider.Settings
 import android.widget.Toast
 import androidx.core.content.FileProvider
 import com.singcomfy.app.net.Http
+import com.singcomfy.app.net.SecureLinks
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -515,8 +516,7 @@ object UpdateChecker {
     }
 
     fun openExternalUrl(context: Context, url: String) {
-        val parsed = url.toHttpUrlOrNull()
-        if (parsed == null || !parsed.isHttps) return
+        val parsed = SecureLinks.parse(url) ?: return
         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(parsed.toString())).apply {
             if (context !is Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }

@@ -7,12 +7,12 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.webkit.WebViewCompat
+import com.singcomfy.app.ui.BrowserMessage
+import com.singcomfy.app.ui.BrowserPort
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -37,12 +37,28 @@ class WebBackingTest {
         var signal = false
         var rate = 0
         var mode = ""
+        val port = BrowserPort()
         lateinit var view: WebView
         instrumentation.runOnMainSync {
             view = WebView(context)
             view.settings.javaScriptEnabled = true
             view.settings.mediaPlaybackRequiresUserGesture = false
             view.webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView, url: String) {
+                    port.connect(view, "https://test.invalid/") { raw ->
+                        when (val data = BrowserMessage.parse(raw, recording = true)) {
+                            is BrowserMessage.Playback -> mode = data.mode
+                            is BrowserMessage.Audio -> if (stamps.size < 42) {
+                                rate = data.rate
+                                stamps += data.firstFrameMs
+                                if (data.samples.any { it.toInt() != 0 }) signal = true
+                                if (stamps.size == 42) ready.countDown()
+                            }
+                            else -> Unit
+                        }
+                    }
+                }
+
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                     if (request.url.path != "/__singcomfy_worklet_v1.js") return null
                     val script = if (fallback) "".byteInputStream() else context.assets.open("web_dsp_worklet.js")
@@ -50,20 +66,8 @@ class WebBackingTest {
                         if (fallback) "Blocked" else "OK", emptyMap(), script)
                 }
             }
-            WebViewCompat.addWebMessageListener(view, "SingComfyBridge", setOf("https://test.invalid")) { _, message, _, _, _ ->
-                val data = JSONObject(message.data!!)
-                if (data.optString("type") == "state") mode = data.getString("dspMode")
-                if (data.optString("type") == "error") mode = data.getString("message")
-                if (data.optString("type") == "recordAudio" && stamps.size < 42) {
-                    rate = data.getInt("sampleRate")
-                    stamps += data.optDouble("firstFrameMs")
-                    if (Base64.decode(data.getString("pcm16"), Base64.DEFAULT).any { it.toInt() != 0 }) signal = true
-                    if (stamps.size == 42) ready.countDown()
-                }
-            }
             view.loadDataWithBaseURL("https://test.invalid/", """
                 <audio loop src="data:audio/wav;base64,$tone"></audio>
-                <script>window.onerror = message => SingComfyBridge.postMessage(JSON.stringify({type:'error', message}));</script>
                 <script>$bridge</script>
                 <script>
                 document.querySelector('audio').play();
@@ -82,7 +86,10 @@ class WebBackingTest {
                 assertEquals(2048000.0 / rate, b - a, 0.5)
             }
         } finally {
-            instrumentation.runOnMainSync { view.destroy() }
+            instrumentation.runOnMainSync {
+                port.close()
+                view.destroy()
+            }
         }
     }
 }

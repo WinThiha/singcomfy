@@ -1,5 +1,6 @@
 (function () {
     'use strict';
+    if (window !== window.top || location.protocol !== 'https:') return;
     if (window.__singcomfyDspInstalled) return;
     window.__singcomfyDspInstalled = true;
 
@@ -22,7 +23,9 @@
     let audioCtx = null;
     let workletStatus = 'idle'; // idle | loading | worklet | fallback | failed
     let lastCorsBlocked = false;
-    let replyProxy = null;
+    let bridge = null;
+    let expectedPort = null;
+    let hostPaused = false;
     let primaryMedia = null;
     let lastReportMs = 0;
     let loopRafId = 0;
@@ -329,7 +332,7 @@
     }
 
     function resumeAudioContext() {
-        if (!audioCtx) return;
+        if (!audioCtx || hostPaused) return;
         if (audioCtx.state === 'suspended') {
             audioCtx.resume().catch(() => {});
         }
@@ -713,7 +716,6 @@
         const now = Date.now();
         if (!force && now - lastReportMs < 250) return;
         lastReportMs = now;
-        const bridge = window.SingComfyBridge;
         if (!bridge || typeof bridge.postMessage !== 'function') return;
 
         const el = pickPrimaryMedia();
@@ -722,10 +724,7 @@
         const payload = {
             type: 'state',
             playing: !!(el && !el.paused && !el.ended),
-            paused: !!(el && el.paused),
             hasMedia: !!el,
-            title: document.title || '',
-            url: location.href || '',
             currentTime: cur,
             duration: dur,
             dspMode: currentDspMode(),
@@ -739,6 +738,10 @@
         const el = ev.target;
         if (!(el instanceof HTMLMediaElement)) return;
         if (ev.type === 'play' || ev.type === 'playing') {
+            if (hostPaused) {
+                el.pause();
+                return;
+            }
             primaryMedia = el;
             resumeAudioContext();
         }
@@ -798,9 +801,12 @@
         postState(true);
     }
 
-    function bindBridgeIncoming() {
-        const bridge = window.SingComfyBridge;
-        if (!bridge) return;
+    // Native transfers this document's channel only to the committed HTTPS main frame.
+    window.addEventListener('message', (connection) => {
+        if (!expectedPort || connection.data !== expectedPort || connection.ports.length !== 1) return;
+        expectedPort = null;
+        if (bridge) bridge.close();
+        bridge = connection.ports[0];
         bridge.onmessage = (event) => {
             try {
                 const msg = JSON.parse(event.data);
@@ -808,14 +814,15 @@
                 if (msg.type === 'fx') api.applyFx(msg.cfg);
                 else if (msg.type === 'loop') api.setLoop(msg.a, msg.b);
                 else if (msg.type === 'pauseAll') api.pauseAll();
+                else if (msg.type === 'hostPaused') api.setHostPaused(Boolean(msg.paused));
                 else if (msg.type === 'seek') api.seekTo(msg.sec);
                 else if (msg.type === 'recordTap') api.setRecordTap(Boolean(msg.active));
                 else if (msg.type === 'togglePlay') api.togglePlay();
                 else if (msg.type === 'videoFocus') api.setVideoFocus(Boolean(msg.active), Boolean(msg.fill));
             } catch (_) {}
         };
-    }
-    bindBridgeIncoming();
+        postState(true);
+    });
 
     let recordTapActive = false;
     let recordTapNode = null;
@@ -904,9 +911,7 @@
             recordOriginMs = undefined;
             audioCtx.onstatechange = () => { recordOriginMs = undefined; };
             function deliver(time, left, right) {
-                if (!recordTapActive || !audioCtx) return;
-                const bridge = window.SingComfyBridge;
-                if (!bridge) return;
+                if (!recordTapActive || !audioCtx || !bridge) return;
                 // Never re-anchor a continuous render run on a noisy output timestamp.
                 if (recordOriginMs === undefined) {
                     const stamp = audioCtx.getOutputTimestamp?.();
@@ -952,7 +957,6 @@
     }
 
     function pushRecordVideoRect(force) {
-        const bridge = window.SingComfyBridge;
         if (!bridge) return;
         const el = pickPrimaryMedia();
         const vw = window.innerWidth;
@@ -980,6 +984,9 @@
     }
 
     const api = {
+        expectPort(id) {
+            expectedPort = id;
+        },
         applyFx(cfg) {
             if (!cfg) return;
             fxConfig = { ...fxConfig, ...cfg };
@@ -1006,6 +1013,11 @@
             resumeAudioContext();
             if (el.paused) el.play().catch(() => {});
             else el.pause();
+        },
+        setHostPaused(paused) {
+            hostPaused = Boolean(paused);
+            if (hostPaused) api.pauseAll();
+            else postState(true);
         },
         pauseAll() {
             for (const el of document.querySelectorAll('video, audio')) {
@@ -1052,7 +1064,7 @@
                     recordTapSink = null;
                 }
                 try {
-                    window.SingComfyBridge && window.SingComfyBridge.postMessage(JSON.stringify({ type: 'recordRect', rect: null }));
+                    bridge && bridge.postMessage(JSON.stringify({ type: 'recordRect', rect: null }));
                 } catch (_) {}
             }
         },
