@@ -83,8 +83,7 @@ object OutputVideoExporter {
                 onProgress(1f)
             }
             else -> {
-                val tempVideo = File(context.cacheDir, "recordings/style_render_${System.currentTimeMillis()}.mp4")
-                tempVideo.parentFile?.mkdirs()
+                val tempVideo = File.createTempFile("style_render_", ".mp4", RecordingCache(context.cacheDir).workingDirectory())
                 try {
                     renderStyledVideo(context, take, layout, mix, audioConfig, brandIcon, tempVideo) { p ->
                         onProgress(p * 0.85f)

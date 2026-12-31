@@ -22,6 +22,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.*
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -124,6 +126,8 @@ private suspend fun reference(engine: VideoRecorderEngine, practice: Boolean, ti
 internal fun ProfileSetup(initial: DeviceProfile, store: Profiles, route: Route, camera: String?,
     micAvailable: Boolean, engine: VideoRecorderEngine, frame: () -> Bitmap?, close: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val micReady by rememberUpdatedState(micAvailable)
     var draft by remember { mutableStateOf(initial) }
     var includeCamera by remember { mutableStateOf(camera != null) }
     var step by remember { mutableIntStateOf(0) }
@@ -181,6 +185,11 @@ internal fun ProfileSetup(initial: DeviceProfile, store: Profiles, route: Route,
                     cue = count
                     delay(1000)
                 }
+            }
+            // A pause can arrive during the countdown before the sheet leaves composition.
+            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || !micReady) {
+                message = "Microphone unavailable. Retry when ready."
+                return@LaunchedEffect
             }
             engine.checking = true
             engine.startRecording(video, draft.mode, if (step == 2) "Camera check" else "Timing check",

@@ -108,14 +108,14 @@ private fun querySingComfyRecordings(context: Context): List<SavedRecording> {
         MediaStore.Video.Media.DATE_ADDED,
         MediaStore.Video.Media.SIZE,
     )
-    val relPath = "${Environment.DIRECTORY_MOVIES}/SingComfy%"
-    val selection = "${MediaStore.Video.Media.RELATIVE_PATH} LIKE ? AND ${MediaStore.Video.Media.IS_PENDING} = 0"
+    val relPath = "${Environment.DIRECTORY_MOVIES}/SingComfy"
+    val selection = "${MediaStore.Video.Media.RELATIVE_PATH} IN (?, ?) AND ${MediaStore.Video.Media.IS_PENDING} = 0"
     val out = ArrayList<SavedRecording>()
     context.contentResolver.query(
         collection,
         proj,
         selection,
-        arrayOf(relPath),
+        arrayOf(relPath, "$relPath/"),
         "${MediaStore.Video.Media.DATE_ADDED} DESC",
     )?.use { c ->
         while (c.moveToNext()) {
@@ -163,12 +163,20 @@ fun SongbookScreen(
     val memories by SongMemoryStore.memoriesFlow.collectAsState()
     val savedCount = webBookmarks.size + localBookmarks.size
 
+    var awaitingDelete by rememberSaveable { mutableStateOf<Uri?>(null) }
+    fun reportDeletion(deleted: Boolean) {
+        refreshGen++
+        Toast.makeText(ctx, if (deleted) "Recording deleted" else "Could not delete recording", Toast.LENGTH_SHORT).show()
+    }
+
     val deleteConsentLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult(),
     ) { res ->
-        if (res.resultCode == Activity.RESULT_OK) {
-            refreshGen++
-            Toast.makeText(ctx, "Recording deleted", Toast.LENGTH_SHORT).show()
+        // RecoverableSecurityException grants a retry. The user's approval alone does not delete the row.
+        val uri = awaitingDelete
+        awaitingDelete = null
+        if (res.resultCode == Activity.RESULT_OK && uri != null) {
+            reportDeletion(runCatching { ctx.contentResolver.delete(uri, null, null) > 0 }.getOrDefault(false))
         }
     }
 
@@ -188,17 +196,12 @@ fun SongbookScreen(
 
     fun deleteRecording(rec: SavedRecording) {
         try {
-            val deleted = ctx.contentResolver.delete(rec.uri, null, null)
-            if (deleted > 0) {
-                Toast.makeText(ctx, "Recording deleted", Toast.LENGTH_SHORT).show()
-                refreshGen++
-            } else {
-                Toast.makeText(ctx, "Could not delete recording", Toast.LENGTH_SHORT).show()
-            }
+            reportDeletion(ctx.contentResolver.delete(rec.uri, null, null) > 0)
         } catch (sec: RecoverableSecurityException) {
+            awaitingDelete = rec.uri
             deleteConsentLauncher.launch(IntentSenderRequest.Builder(sec.userAction.actionIntent.intentSender).build())
-        } catch (_: Throwable) {
-            Toast.makeText(ctx, "Could not delete recording", Toast.LENGTH_SHORT).show()
+        } catch (_: Exception) {
+            reportDeletion(false)
         }
     }
 
@@ -206,6 +209,7 @@ fun SongbookScreen(
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "video/mp4"
             putExtra(Intent.EXTRA_STREAM, rec.uri)
+            clipData = android.content.ClipData.newRawUri(rec.title, rec.uri)
             putExtra(Intent.EXTRA_SUBJECT, rec.title)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }

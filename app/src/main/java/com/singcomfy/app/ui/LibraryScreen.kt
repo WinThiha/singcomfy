@@ -221,8 +221,6 @@ fun LibraryScreen(
     var showLink by remember { mutableStateOf(false) }
     var showSortMenu by remember { mutableStateOf(false) }
     var showOverflowMenu by remember { mutableStateOf(false) }
-    var askedAudio by rememberSaveable { mutableStateOf(false) }
-    var askedVideo by rememberSaveable { mutableStateOf(false) }
 
     val currentMediaId by PlayerHolder.currentMediaId.collectAsState()
     val memories by SongMemoryStore.memoriesFlow.collectAsState()
@@ -259,18 +257,6 @@ fun LibraryScreen(
             SongMemoryStore.addRecentLocalFile(ctx, uri.toString(), displayName, isVid)
             PlayerHolder.playLocal(ctx, listOf(LocalItem(uri, displayName, isVideo = isVid)), 0)
             onPlay()
-        }
-    }
-
-    LaunchedEffect(video, hasTabAccess) {
-        if (!hasTabAccess) {
-            if (!video && !askedAudio) {
-                askedAudio = true
-                permLauncher.launch(audioPermissions())
-            } else if (video && !askedVideo) {
-                askedVideo = true
-                permLauncher.launch(videoPermissions())
-            }
         }
     }
 
@@ -577,7 +563,7 @@ fun LibraryScreen(
         if (!hasTabAccess) {
             Column(Modifier.fillMaxWidth().padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
-                    "Allow access to your ${if (video) "videos" else "music"} to see them here.",
+                    "Allow access to list your ${if (video) "videos" else "music"} here, or use Open to pick a single file.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(10.dp))

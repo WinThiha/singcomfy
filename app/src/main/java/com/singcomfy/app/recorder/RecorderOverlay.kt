@@ -70,6 +70,7 @@ import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.VideocamOff
 import androidx.compose.material.icons.filled.ZoomInMap
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -89,6 +90,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -122,6 +124,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
@@ -136,11 +139,13 @@ import com.singcomfy.app.ui.Surface2
 import com.singcomfy.app.ui.WebHolder
 import com.singcomfy.app.ui.rememberMediaThumbnail
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.roundToInt
@@ -168,32 +173,45 @@ fun RecorderOverlay(
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
 
-    var hasMicPermission by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED,
-        )
-    }
-    var hasCameraPermission by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED,
-        )
-    }
-    val permLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions(),
-    ) { grants ->
-        hasMicPermission = grants[Manifest.permission.RECORD_AUDIO] == true ||
-            ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-        hasCameraPermission = grants[Manifest.permission.CAMERA] == true ||
-            ContextCompat.checkSelfPermission(ctx, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+    fun granted(permission: String) =
+        ContextCompat.checkSelfPermission(ctx, permission) == PackageManager.PERMISSION_GRANTED
+
+    var hasMicPermission by remember { mutableStateOf(granted(Manifest.permission.RECORD_AUDIO)) }
+    var hasCameraPermission by remember { mutableStateOf(granted(Manifest.permission.CAMERA)) }
+    var previewAccepted by remember { mutableStateOf(false) }
+    var cameraEnabled by remember { mutableStateOf(false) }
+    var micProblem by remember { mutableStateOf<String?>(null) }
+
+    fun refreshPermissions() {
+        hasMicPermission = granted(Manifest.permission.RECORD_AUDIO)
+        hasCameraPermission = granted(Manifest.permission.CAMERA)
     }
 
-    LaunchedEffect(Unit) {
-        if (!hasMicPermission || !hasCameraPermission) {
-            permLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
+    val permLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) {
+        refreshPermissions()
+        if (!hasMicPermission) {
+            previewAccepted = false
+            micProblem = "Microphone access is off. If Android stops asking, allow it in app settings."
+        } else if (cameraEnabled && !hasCameraPermission) {
+            cameraEnabled = false
+            Toast.makeText(ctx, "Camera access is off. You can still record audio.", Toast.LENGTH_LONG).show()
         }
     }
 
-    var cameraEnabled by remember { mutableStateOf(true) }
+    fun choosePreview(withCamera: Boolean) {
+        refreshPermissions()
+        micProblem = null
+        previewAccepted = true
+        cameraEnabled = withCamera
+        val missing = buildList {
+            if (!hasMicPermission) add(Manifest.permission.RECORD_AUDIO)
+            if (withCamera && !hasCameraPermission) add(Manifest.permission.CAMERA)
+        }
+        if (missing.isNotEmpty()) permLauncher.launch(missing.toTypedArray())
+    }
+
     var useFrontCamera by remember { mutableStateOf(true) }
     val presetStore = remember(ctx) { MixPresetStore(ctx) }
     var customPresets by remember(ctx) { mutableStateOf(presetStore.loadAll()) }
@@ -218,6 +236,7 @@ fun RecorderOverlay(
     var isRecording by remember { mutableStateOf(false) }
     var isFinishing by remember { mutableStateOf(false) }
     var countdown by remember { mutableStateOf<Int?>(null) }
+    var countdownJob by remember { mutableStateOf<Job?>(null) }
     var elapsedMs by remember { mutableLongStateOf(0L) }
     var micLevel by remember { mutableFloatStateOf(0f) }
     var mediaPlaying by remember { mutableStateOf(false) }
@@ -239,24 +258,14 @@ fun RecorderOverlay(
     var processed by remember { mutableStateOf<Bitmap?>(null) }
     var cameraError by remember { mutableStateOf<String?>(null) }
     var cameraRetryGen by remember { mutableIntStateOf(0) }
-    var lifecycleStarted by remember(lifecycleOwner) {
-        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
-    }
-    DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_START -> lifecycleStarted = true
-                Lifecycle.Event.ON_STOP -> lifecycleStarted = false
-                else -> Unit
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    var resumed by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
     }
     val latestKaraokeBmp = remember { AtomicReference<Bitmap?>(null) }
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
-    val effectiveCameraOn = cameraEnabled && hasCameraPermission
+    val previewActive = previewAccepted && hasMicPermission && recordedTake == null && !isFinishing
+    val effectiveCameraOn = previewActive && resumed && cameraEnabled && hasCameraPermission
     val profiles = remember { Profiles(ctx) }
     var route by remember { mutableStateOf(currentRoute(ctx, engine.activeMic)) }
     var choose by remember { mutableStateOf(false) }
@@ -275,6 +284,7 @@ fun RecorderOverlay(
                 engine.monitorEnabled = false
                 if (isRecording) snapshot = snapshot?.copy(changed = true)
                 if (countdown != null) {
+                    countdownJob?.cancel()
                     countdown = null
                     choose = true
                 }
@@ -291,11 +301,11 @@ fun RecorderOverlay(
 
     // Render camera effects & optional GPU depth layer off Main from ImageAnalysis frames
     // and publish each frame atomically to both the preview and the video encoders.
-    LaunchedEffect(effectiveCameraOn, useFrontCamera, recordedTake, cameraPipelineActive, depthLayerEnabled, liveVisualizerPalette, songTitle, cameraRetryGen, lifecycleStarted) {
+    LaunchedEffect(effectiveCameraOn, useFrontCamera, recordedTake, cameraPipelineActive, depthLayerEnabled, liveVisualizerPalette, songTitle, cameraRetryGen) {
         processed = null
         latestCameraBmp.set(null)
         cameraError = null
-        if (!effectiveCameraOn || recordedTake != null || !cameraPipelineActive || !lifecycleStarted) return@LaunchedEffect
+        if (!effectiveCameraOn || recordedTake != null || !cameraPipelineActive) return@LaunchedEffect
         val studio = CameraStudio(ctx.applicationContext)
         val startedAtMs = android.os.SystemClock.uptimeMillis()
         var lastFrame: Bitmap? = null
@@ -354,8 +364,9 @@ fun RecorderOverlay(
         }
     }
 
-    // Pre-arm backing audio tap so zero samples are missed at t=0
-    DisposableEffect(source, engine) {
+    // Pre-arm the tap only for an active recorder preview.
+    DisposableEffect(source, engine, previewActive, resumed) {
+        if (!previewActive || !resumed) return@DisposableEffect onDispose {}
         if (source == RecorderSource.LIBRARY) {
             PlayerHolder.recorderAudioTap = { rate, channels, pcm, offset, count, ns ->
                 if (!engine.checking) engine.pushBackingPcm(rate, channels, pcm, offset, count, ns)
@@ -367,21 +378,17 @@ fun RecorderOverlay(
         onDispose {
             if (source == RecorderSource.LIBRARY) {
                 PlayerHolder.recorderAudioTap = null
-                libraryTextureRef.get()?.let { tv ->
-                    runCatching { PlayerHolder.get(ctx).clearVideoTextureView(tv) }
-                }
             } else {
                 WebHolder.recordAudioTap = null
                 WebHolder.setRecordTap(false)
-                WebHolder.setVideoFocus(false, false)
             }
         }
     }
 
     // Apply Auto Video Focus (cinema fill) on YouTube/web so lyrics are large & uncluttered
-    LaunchedEffect(source, videoFocusEnabled, videoFillZoom, recordedTake) {
+    LaunchedEffect(source, videoFocusEnabled, videoFillZoom, previewActive) {
         if (source == RecorderSource.WEB) {
-            val active = recordedTake == null && videoFocusEnabled
+            val active = previewActive && videoFocusEnabled
             WebHolder.setVideoFocus(active, videoFillZoom)
         }
     }
@@ -393,6 +400,10 @@ fun RecorderOverlay(
         }
         onDispose {
             engine.onMonitorAutoDisabled = null
+            if (source == RecorderSource.WEB) WebHolder.setVideoFocus(false, false)
+            libraryTextureRef.get()?.let { tv ->
+                runCatching { PlayerHolder.get(ctx).clearVideoTextureView(tv) }
+            }
             engine.cancelRecording()
             engine.stopMicMonitor()
         }
@@ -428,24 +439,9 @@ fun RecorderOverlay(
         }
     }
 
-    // Start mic monitor once mic permission granted (stopped during review, rearmed on retake)
-    val inReview = recordedTake != null
-    DisposableEffect(hasMicPermission, engine, inReview) {
-        if (hasMicPermission && !inReview) {
-            engine.startMicMonitor()
-        } else {
-            monitorVoice = false
-            engine.monitorEnabled = false
-            engine.stopMicMonitor()
-        }
-        onDispose {
-            engine.stopMicMonitor()
-        }
-    }
-
     // Periodic UI + frame bitmap capture loop (runs on Main so PreviewView.bitmap / PixelCopy work safely)
-    LaunchedEffect(hasMicPermission, isRecording, effectiveCameraOn, source, recordedTake) {
-        if (recordedTake != null) return@LaunchedEffect
+    LaunchedEffect(previewActive, resumed, isRecording, effectiveCameraOn, source) {
+        if (!previewActive || !resumed) return@LaunchedEffect
         val activity = ctx.findActivity()
         while (true) {
             if (isRecording) {
@@ -537,6 +533,12 @@ fun RecorderOverlay(
     }
 
     fun beginCapture() {
+        if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) ||
+            !previewAccepted || !granted(Manifest.permission.RECORD_AUDIO) || !engine.micReady
+        ) {
+            Toast.makeText(ctx, "Microphone not ready. Try again.", Toast.LENGTH_SHORT).show()
+            return
+        }
         val rawTitle = songTitle.trim()
         val audioOnlyLibrary = source == RecorderSource.LIBRARY && !libraryHasVideo
         if (audioOnlyLibrary) latestKaraokeBmp.set(null)
@@ -593,6 +595,56 @@ fun RecorderOverlay(
         }
     }
 
+    fun interruptCapture() {
+        countdownJob?.cancel()
+        countdown = null
+        monitorVoice = false
+        engine.monitorEnabled = false
+        if (engine.checking) engine.cancelRecording()
+        draft = null
+        if (isRecording) stopCapture()
+    }
+
+    val interrupt by rememberUpdatedState(::interruptCapture)
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    refreshPermissions()
+                    resumed = true
+                }
+                Lifecycle.Event.ON_PAUSE -> {
+                    resumed = false
+                    interrupt()
+                }
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LifecycleResumeEffect(engine, previewActive) {
+        var listening = previewActive && granted(Manifest.permission.RECORD_AUDIO)
+        if (listening) {
+            engine.startMicMonitor {
+                mainHandler.post {
+                    if (listening) {
+                        interrupt()
+                        previewAccepted = false
+                        micProblem = "Microphone unavailable. Check microphone privacy controls and other apps, then try again."
+                    }
+                }
+            }
+        }
+        onPauseOrDispose {
+            listening = false
+            monitorVoice = false
+            engine.monitorEnabled = false
+            engine.stopMicMonitor()
+        }
+    }
+
     BackHandler {
         if (recordedTake != null) {
             recordedTake?.cleanupTempFiles()
@@ -625,6 +677,33 @@ fun RecorderOverlay(
                 currentTake.cleanupTempFiles()
                 recordedTake = null
                 onClose()
+            },
+        )
+        return
+    }
+
+    if (!previewAccepted || !hasMicPermission) {
+        AlertDialog(
+            onDismissRequest = onClose,
+            title = { Text("Set up your recording") },
+            text = {
+                Column(
+                    Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text("The microphone starts in preview for live levels, sound checks and optional headphone monitoring. Only takes and checks create temporary recordings. Leaving the app stops capture.")
+                    Text("Choose camera to preview and record video. Face effects, backgrounds and hand tracking for clap checks run on this device.")
+                    micProblem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { choosePreview(withCamera = true) }) { Text("Mic and camera") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = onClose) { Text("Cancel") }
+                    TextButton(onClick = { choosePreview(withCamera = false) }) { Text("Mic only") }
+                }
             },
         )
         return
@@ -865,7 +944,7 @@ fun RecorderOverlay(
                         modifier = Modifier.align(Alignment.TopCenter).padding(top = 14.dp),
                     ) {
                         Text(
-                            if (hasCameraPermission) "Camera off Â· Audio output ready" else "Audio-only mode",
+                            "Mic on · Audio-only mode",
                             color = Color.White.copy(alpha = 0.85f),
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
@@ -977,11 +1056,7 @@ fun RecorderOverlay(
                     label = if (effectiveCameraOn) "Cam" else "Off",
                     active = effectiveCameraOn,
                     onClick = {
-                        if (!hasCameraPermission) {
-                            permLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
-                        } else {
-                            cameraEnabled = !cameraEnabled
-                        }
+                        choosePreview(withCamera = !effectiveCameraOn)
                     },
                 )
                 if (effectiveCameraOn) {
@@ -1051,7 +1126,7 @@ fun RecorderOverlay(
                             })
                     }
                     draft?.let { initial ->
-                        ProfileSetup(initial, profiles, route, cameraKey, hasMicPermission, engine,
+                        ProfileSetup(initial, profiles, route, cameraKey, hasMicPermission && engine.micReady, engine,
                             { latestCameraBmp.get() }, { draft = null })
                     }
                 }
@@ -1143,14 +1218,10 @@ fun RecorderOverlay(
                             )
                             .clickable(enabled = !isFinishing && countdown == null &&
                                 (isRecording || !effectiveCameraOn || !cameraPipelineActive || (processed != null && cameraError == null))) {
-                                if (!hasMicPermission) {
-                                    permLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
-                                    return@clickable
-                                }
                                 if (isRecording) {
                                     stopCapture()
                                 } else if (useCountdown) {
-                                    scope.launch {
+                                    countdownJob = scope.launch {
                                         for (n in 3 downTo 1) {
                                             countdown = n
                                             delay(900L)
@@ -1429,12 +1500,14 @@ private fun CameraPreviewBox(
         onDispose { onViewDisposed(pv) }
     }
 
-    DisposableEffect(previewView, useFrontCamera, enableAnalysis, lifecycleOwner) {
-        val pv = previewView ?: return@DisposableEffect onDispose {}
+    LifecycleResumeEffect(previewView, useFrontCamera, enableAnalysis, lifecycleOwner = lifecycleOwner) {
+        val pv = previewView ?: return@LifecycleResumeEffect onPauseOrDispose {}
+        val disposed = AtomicBoolean(false)
         val future = ProcessCameraProvider.getInstance(ctx)
         val executor = ContextCompat.getMainExecutor(ctx)
         val analysisExecutor = if (enableAnalysis) Executors.newSingleThreadExecutor() else null
         future.addListener({
+            if (disposed.get()) return@addListener
             val provider = runCatching { future.get() }.getOrNull() ?: return@addListener
             val preview = Preview.Builder()
                 .setResolutionSelector(
@@ -1478,7 +1551,7 @@ private fun CameraPreviewBox(
                                 } else {
                                     raw
                                 }
-                                latestOnFrame(oriented)
+                                if (!disposed.get()) latestOnFrame(oriented)
                             } catch (_: Exception) {
                             } finally {
                                 imageProxy.close()
@@ -1501,8 +1574,9 @@ private fun CameraPreviewBox(
                 }
             }
         }, executor)
-        onDispose {
-            runCatching { future.get().unbindAll() }
+        onPauseOrDispose {
+            disposed.set(true)
+            if (future.isDone) runCatching { future.get().unbindAll() }
             analysisExecutor?.shutdown()
         }
     }
@@ -1598,10 +1672,8 @@ internal fun RecorderReviewScreen(
         ActivityResultContracts.OpenDocument(),
     ) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
-        runCatching {
-            ctx.contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-        val mime = ctx.contentResolver.getType(uri).orEmpty()
+        // A backdrop is only needed for this review and its in-process export.
+        val mime = runCatching { ctx.contentResolver.getType(uri) }.getOrNull().orEmpty()
         val isVideo = mime.startsWith("video/")
         exportedFile = null
         if (isVideo) {
@@ -1845,27 +1917,27 @@ internal fun RecorderReviewScreen(
         stopPreview()
         val settings = mix
         val config = audioConfig
+        val layout = outputLayout
         scope.launch(Dispatchers.IO) {
-            val outDir = File(ctx.cacheDir, "recordings").apply { mkdirs() }
-            val outFile = File(outDir, "export_${System.currentTimeMillis()}.mp4")
-            val ok = runCatching {
-                OutputVideoExporter.export(
-                    context = ctx,
-                    take = take,
-                    layout = outputLayout,
-                    mix = settings,
-                    audioConfig = config,
-                    brandIcon = brandIcon,
-                    outputMp4 = outFile,
-                    onProgress = { p -> exportProgress = p },
-                )
-                true
-            }.getOrElse { false }
+            val outFile = runCatching {
+                RecordingCache(ctx.cacheDir).createShare { temp ->
+                    OutputVideoExporter.export(
+                        context = ctx,
+                        take = take,
+                        layout = layout,
+                        mix = settings,
+                        audioConfig = config,
+                        brandIcon = brandIcon,
+                        outputMp4 = temp,
+                        onProgress = { p -> exportProgress = p },
+                    )
+                }
+            }.getOrNull()
             withContext(Dispatchers.Main) {
                 exporting = false
                 exportProgress = 0f
-                if (ok && outFile.exists()) {
-                    if (mix == settings && audioConfig == config) exportedFile = outFile
+                if (outFile != null) {
+                    if (mix == settings && audioConfig == config && outputLayout == layout) exportedFile = outFile
                     andThen(outFile)
                 } else {
                     Toast.makeText(ctx, "Could not export MP4.", Toast.LENGTH_SHORT).show()
@@ -2102,9 +2174,11 @@ internal fun RecorderReviewScreen(
                         val intent = Intent(Intent.ACTION_SEND).apply {
                             type = "video/mp4"
                             putExtra(Intent.EXTRA_STREAM, shareUri)
+                            clipData = android.content.ClipData.newRawUri("SingComfy cover", shareUri)
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
-                        ctx.startActivity(Intent.createChooser(intent, "Share SingComfy Cover"))
+                        runCatching { ctx.startActivity(Intent.createChooser(intent, "Share SingComfy Cover")) }
+                            .onFailure { Toast.makeText(ctx, "Could not open sharing.", Toast.LENGTH_SHORT).show() }
                     }
                     if (existing != null && existing.exists()) shareFile(existing) else ensureExported(shareFile)
                 },

@@ -43,7 +43,12 @@ class RecordingExportService : Service() {
         private val pending = ArrayDeque<RecordingExport>()
 
         internal fun enqueue(context: Context, job: RecordingExport) {
-            checkNotNull(context.startForegroundService(Intent(context, RecordingExportService::class.java)))
+            val intent = Intent(context, RecordingExportService::class.java)
+            job.config.backdropUri?.let { uri ->
+                intent.clipData = ClipData.newRawUri("Recording backdrop", uri)
+                intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            checkNotNull(context.startForegroundService(intent))
             pending.addLast(job)
         }
     }
@@ -129,7 +134,7 @@ class RecordingExportService : Service() {
         val existing = job.sharedFile?.takeIf { it.exists() }
         var output: File? = null
         try {
-            val file = existing ?: File.createTempFile("export_", ".mp4", cacheDir)
+            val file = existing ?: RecordingCache(cacheDir).newExport()
             output = file
             if (existing == null) {
                 var lastPercent = -1

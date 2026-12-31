@@ -18,6 +18,7 @@ import android.media.AudioDeviceInfo
 import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioRecord
+import android.media.AudioRecordingConfiguration
 import android.media.AudioTrack
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
@@ -260,8 +261,10 @@ class VideoRecorderEngine(private val context: Context) {
     }
 
     private val recording = AtomicBoolean(false)
-    private val micMonitorRunning = AtomicBoolean(false)
-    private var micThread: Thread? = null
+    private val micLock = Any()
+    @Volatile private var micThread: Thread? = null
+    @Volatile private var micRecorder: AudioRecord? = null
+    internal val micReady: Boolean get() = micRecorder != null
     private var videoThread: Thread? = null
 
     @Volatile var micLevel: Float = 0f
@@ -315,26 +318,32 @@ class VideoRecorderEngine(private val context: Context) {
 
     /** Starts lightweight mic monitoring (for live meter & visualizer bins) and optional vocal PCM capture. */
     @SuppressLint("MissingPermission")
-    fun startMicMonitor() {
-        if (micMonitorRunning.getAndSet(true)) return
-        micThread = Thread({
+    fun startMicMonitor(onUnavailable: () -> Unit) {
+        if (micThread?.isAlive == true) return
+        val worker = Thread({
+            val owner = Thread.currentThread()
             val minBuf = AudioRecord.getMinBufferSize(
                 MIC_SAMPLE_RATE,
                 AudioFormat.CHANNEL_IN_MONO,
                 AudioFormat.ENCODING_PCM_16BIT,
             ).coerceAtLeast(4096)
             val recorder = runCatching {
-                AudioRecord(
-                    MediaRecorder.AudioSource.MIC,
-                    MIC_SAMPLE_RATE,
-                    AudioFormat.CHANNEL_IN_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT,
-                    minBuf * 2,
-                )
+                AudioRecord.Builder()
+                    .setAudioSource(MediaRecorder.AudioSource.MIC)
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setSampleRate(MIC_SAMPLE_RATE)
+                            .setChannelMask(AudioFormat.CHANNEL_IN_MONO)
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .build(),
+                    )
+                    .setBufferSizeInBytes(minBuf * 2)
+                    .apply { if (Build.VERSION.SDK_INT >= 30) setPrivacySensitive(true) }
+                    .build()
             }.getOrNull()
             if (recorder == null || recorder.state != AudioRecord.STATE_INITIALIZED) {
                 runCatching { recorder?.release() }
-                micMonitorRunning.set(false)
+                if (micThread === owner) onUnavailable()
                 return@Thread
             }
             val readBuf = ShortArray(512)
@@ -360,6 +369,7 @@ class VideoRecorderEngine(private val context: Context) {
             }
             val deviceCallback = object : AudioDeviceCallback() {
                 private fun refreshRoute() {
+                    if (micThread !== owner) return
                     val connected = hasHeadphoneOutputRoute(context)
                     headphoneRouteConnected = connected
                     if (!connected && monitorEnabled) {
@@ -370,16 +380,30 @@ class VideoRecorderEngine(private val context: Context) {
                 override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) = refreshRoute()
                 override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) = refreshRoute()
             }
+            val recordingCallback = object : AudioManager.AudioRecordingCallback() {
+                override fun onRecordingConfigChanged(configs: List<AudioRecordingConfiguration>) {
+                    if (micThread === owner && configs.any { it.isClientSilenced }) onUnavailable()
+                }
+            }
             runCatching { audioManager?.registerAudioDeviceCallback(deviceCallback, null) }
             try {
-                recorder.startRecording()
+                recorder.registerAudioRecordingCallback(context.mainExecutor, recordingCallback)
+                synchronized(micLock) {
+                    if (micThread !== owner) return@Thread
+                    recorder.startRecording()
+                    check(recorder.recordingState == AudioRecord.RECORDSTATE_RECORDING)
+                    check(recorder.activeRecordingConfiguration?.isClientSilenced != true)
+                    micRecorder = recorder
+                }
                 val stamp = android.media.AudioTimestamp()
                 var readFrames = 0L
                 var captureOriginNs: Long? = null
                 var nextStamp = 0L
-                while (micMonitorRunning.get()) {
+                while (micThread === owner) {
                     val count = recorder.read(readBuf, 0, readBuf.size)
-                    if (count <= 0) continue
+                    if (micThread !== owner) break
+                    check(count >= 0) { "Microphone read failed ($count)" }
+                    if (count == 0) continue
                     val readEndNs = System.nanoTime()
                     activeMic = recorder.routedDevice
                     val firstFrame = readFrames
@@ -485,28 +509,45 @@ class VideoRecorderEngine(private val context: Context) {
                         }
                     }
                 }
+            } catch (error: Exception) {
+                if (micThread === owner) {
+                    android.util.Log.w("SingComfyMic", "Microphone interrupted", error)
+                    onUnavailable()
+                }
             } finally {
+                synchronized(micLock) {
+                    if (micRecorder === recorder) micRecorder = null
+                }
                 runCatching { audioManager?.unregisterAudioDeviceCallback(deviceCallback) }
+                runCatching { recorder.unregisterAudioRecordingCallback(recordingCallback) }
                 releaseMonitor()
                 runCatching { recorder.stop() }
                 runCatching { recorder.release() }
-                fftAnalyzer.reset()
-                visualizerBins.fill(0f)
-                visualizerPeaks.fill(0f)
-                bassEnergy = 0f
-                micLevel = 0f
-                micPeakLevel = 0f
+                if (micThread == null || micThread === owner) {
+                    visualizerBins.fill(0f)
+                    visualizerPeaks.fill(0f)
+                    bassEnergy = 0f
+                    micLevel = 0f
+                    micPeakLevel = 0f
+                }
             }
-        }, "SingComfyMicCapture").apply {
-            priority = Thread.MAX_PRIORITY
-            start()
-        }
+        }, "SingComfyMicCapture")
+        worker.priority = Thread.MAX_PRIORITY
+        micThread = worker
+        worker.start()
     }
 
     fun stopMicMonitor() {
-        micMonitorRunning.set(false)
-        micThread?.join(400)
-        micThread = null
+        val worker = synchronized(micLock) {
+            val previous = micThread
+            micThread = null
+            // Unblock a pending read immediately. A late worker cannot inherit a new session.
+            runCatching { micRecorder?.stop() }
+            micRecorder = null
+            previous
+        }
+        worker?.join(400)
+        activeMic = null
     }
 
     /** Writes the post-DSP PCM on the output's playout timeline, including pauses. */
@@ -586,7 +627,7 @@ class VideoRecorderEngine(private val context: Context) {
         snapshotProvider: () -> FrameSnapshot,
     ) {
         if (recording.get()) return
-        val dir = File(context.cacheDir, "recordings").apply { mkdirs() }
+        val dir = RecordingCache(context.cacheDir).workingDirectory()
         val stamp = System.currentTimeMillis()
         val vocFile = File(dir, "vocal_$stamp.pcm")
         val bakFile = File(dir, "backing_$stamp.pcm")
