@@ -1,50 +1,37 @@
-# 7. Play Store guide
+# 7. SingComfy Android Play readiness
 
-SingComfy now separates the **Play Store (`play`)** and **GitHub (`github`)** builds using Gradle product flavors so Play policy requirements stay clean by construction.
+**Hold submission.** The Android preparation branch is for testing. The integrated app still records web backing audio and video. The rights to capture, mix, export and share that material remain unresolved. Separate decisions are needed for the instrumental model, online lyrics and data disclosures. Free distribution and non-trader status do not remove those obligations.
 
-## Account
+Reviewed December 31, 2026. Scope starts at Android integration commit `033080b`. The owner retains control of product choices, testing, signing, account settings, production merging and publication.
 
-1. Create a developer account at https://play.google.com/console ($25 one-time).
-2. Verify your identity. New **personal** accounts must run a **closed test with at least 12 testers for 14 days** before going public. Organization accounts skip this, but need a D-U-N-S number.
+## Decisions before any external test
 
-## What the `play` flavor already handles
+1. **Web sources.** Decide which sites and materials have documented permission for real-time effects, digital backing and video capture, mixing, MP4 export and sharing. The recommended first partner pilot uses original masters from Myanmar creators with the necessary rights. Review synchronized replay separately. [Rights analysis and competitor evidence](play/youtube-rights.md).
+2. **Model and lyrics.** Establish permission for the exact UVR-MDX-NET Inst HQ 3 weights and lyric display, caching and other uses. If either cannot be established, decide on a licensed replacement or revised scope. [Source files, checksums and unresolved grants](play/models-and-lyrics.md).
+3. **Privacy.** Resolve provider retention and sharing, default WebView traffic, embedded ads and system crash reports. Provide a private support contact, approve the [policy draft](../docs/privacy.html) and have the owner publish it at [the in-app URL](https://singcomfy.winthiha.com/privacy.html) before submission. [Data safety worksheet](play/data-safety.md).
+4. **Account and signing.** Confirm the audience, trader status across all apps, Myanmar country targeting and signing custody. Keep the production package ID and the existing GitHub app-signing certificate if feasible. The published 1.7.2 APK already uses code 13. Allocate a higher unused code before the first Play release. [Signing plan and public fingerprint](play/signing.md).
 
-| Area | How `play` satisfies Google Play policy |
-|---|---|
-| **No YouTube extraction** | Removed `NewPipeExtractor` and the YouTube extractor tab completely. The **Sing** tab renders real mobile web (`m.youtube.com`, etc.) in `WebView` and processes audio cleanly in-page via Web Audio (`AudioWorklet` / WSOLA + EQ + vocal remover) directly on `STREAM_MUSIC`. |
-| **Background WebView pause** | `MainActivity.onPause()` pauses all active WebView `<video>` / `<audio>` elements and `WebView.onPause()` so mobile YouTube never plays audio in the background or when the screen locks. |
-| **No `AccessibilityService`** | `VolumeA11yService` and `BIND_ACCESSIBILITY_SERVICE` live exclusively in the `github` flavor source set (`app/src/github/`). |
-| **No `MediaProjection` / `RECORD_AUDIO`** | System-wide capture (`LiveFxService`, `RECORD_AUDIO`, `SYSTEM_ALERT_WINDOW`, `FOREGROUND_SERVICE_MEDIA_PROJECTION`) lives only in `github`. |
-| **Photo & Video Permissions** | `play` omits `READ_MEDIA_VIDEO` and uses Android's system file picker (`OpenDocument`) when picking local video files, keeping only `READ_MEDIA_AUDIO` for scanning your music library. |
-| **Updates & Target SDK** | `UpdateChecker` lives only in `github`, and `targetSdk` is set to `36` (Android 16). |
+## What ships in the Android flavors
 
-## Upload
+| Capability | Play | GitHub |
+| --- | --- | --- |
+| Sing browser, real-time effects, local media and Songbook | Yes | Yes |
+| Recorder, microphone preview, optional camera, effects, Studio Mixer, web backing and MP4 | Yes | Yes |
+| Local model-assisted separation after an optional download and optional lyrics search | Yes | Yes |
+| Audio library scanning with permission and individual file selection | Yes | Yes |
+| Broad video library permission and direct APK updater | No | Available |
+| Live FX, accessibility interception, overlays and screen projection | Removed | Removed |
+| In-app donation prompts or app ad placements | None intended | None intended |
 
-- Build the signed Android App Bundle for Play Console:
-  ```powershell
-  .\gradlew.bat bundlePlayRelease
-  ```
-- Output: `app/build/outputs/bundle/playRelease/app-play-release.aab`
-- Turn on **Play App Signing** in Play Console and upload signed with your existing release key ([guide 4](04-signing-key.md)).
-- Both `play` and `github` keep `com.singcomfy.app`; if Google re-signs Play installs, Play and GitHub builds cannot upgrade over each other.
+Third-party sites can show advertising and use cookies. See [the integrated audit](play/audit.md) and [artifact verification](play/verification.md) for the exact scope and evidence. The [MediaPipe build guide](play/mediapipe.md) explains the source-built dependency and the limits of the telemetry checks.
 
-## Store listing checklist
+## Owner release sequence
 
-- [ ] App name: `SingComfy`
-- [ ] Short description (78/80 chars): `Sing any song in your key. Karaoke player, pitch shifter, vocal remover & EQ.`
-- [ ] Full description (Play-safe — mentions real-time Web Audio karaoke browser + local player; no Spotify DRM claims, no YouTube downloading, no Live FX / system capture):
-  > Too high? Too low? Make every song fit your voice with SingComfy — a free, ad-free karaoke player and key changer.
-  >
-  > **Built-in Sing browser:** Open YouTube or your favorite karaoke websites and adjust the key (`±12` semitones), playback speed, vocal remover, A–B section loops, and 10-band EQ in real time. Audio plays cleanly over Bluetooth karaoke speakers and headphones with standard volume buttons.
-  >
-  > **Local Library player:** Play audio and video files stored on your device (MP3, FLAC, WAV, M4A, MP4, WebM) or direct HTTPS media links with real-time pitch shifting (`Male −5` / `Female +5` quick presets), tempo control, vocal reduction, EQ presets, and A–B loops.
-  >
-  > **Songbook & key memory:** Bookmark your go-to karaoke tracks and SingComfy automatically remembers your preferred key and vocal level the next time you sing them.
-  >
-  > **Private & open source:** No accounts, no ads, no tracking. All audio processing happens locally on your device.
-- [ ] Icon 512×512, feature graphic 1024×500, at least 2 phone screenshots (use `play` screenshots without the Live FX tab)
-- [ ] Privacy policy URL: `https://singcomfy.winthiha.com/privacy.html`
-- [ ] Data safety form: no data collected, no data shared (all settings, key memories, and bookmarks stay in private on-device storage with cloud backup disabled)
-- [ ] Content rating questionnaire
-- [ ] Foreground service declaration: declare `mediaPlayback` (`PlaybackService`) for local background music playback in **Library**
-- [ ] Verify `playRelease` manually on an Android 16 device + Bluetooth speaker (confirm `m.youtube.com` audio pitch-shifts cleanly, pauses when pressing Home / locking the screen, and `Open file` loads local video cleanly)
+- [ ] Clear the four decisions above and run the [device and upgrade checks](play/testing.md). Keep the current phone build separate. A local debug-signed bundle is unsuitable for Play.
+- [ ] Prepare the approved Play release with a new version and the correct upload identity, then validate the signed bundle, final permissions, 16 KB compatibility and Play-delivered APK certificate.
+- [ ] Enter [the English and Burmese listings](play/listings.md). Supply genuine screenshots, the approved icon, feature graphic, contact details and authorized demo material.
+- [ ] Complete [Console declarations and demonstration videos](play/console.md), including mediaPlayback, mediaProcessing and the older dataSync path. Confirm that reviewer instructions describe all actual features. Recheck the [Data safety answers](play/data-safety.md) and the live policy.
+- [ ] Use an approved test track. If the personal-account requirement applies, keep at least 12 testers continuously opted into closed testing for 14 days and document real use, fixes and retests. [Testing and production access](play/testing.md).
+- [ ] Review the production access outcome, remaining policy warnings, supported devices and country availability. Start the Myanmar rollout only with explicit owner approval.
+
+No store decision can be predicted from a competitor's availability, a compilation result or a single successful phone test. Recheck the [target API deadline](https://support.google.com/googleplay/android-developer/answer/11926878?hl=en-en) and [Play review requirements](https://support.google.com/googleplay/android-developer/answer/9859455?hl=en) when submitting.
