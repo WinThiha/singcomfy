@@ -45,50 +45,62 @@
 <div class="wrap">
   <p style="margin:0;"><a class="back-link" href="./">← SingComfy<span class="beta-badge">Beta</span></a></p>
   <h1>Privacy policy</h1>
-  <p class="muted">SingComfy (Beta) for Android, Windows &amp; Linux · Last updated: December 8, 2026</p>
+  <p class="muted">SingComfy (Beta) for Android, Windows &amp; Linux · Android section updated December 31, 2026</p>
 
-  <p>SingComfy is a free, open-source karaoke app (currently in beta and actively changing) for Android, Windows, and Linux. <b>The apps do not collect, store, or share any personal data.</b> They have no accounts, no ads, no analytics, and no tracking. All audio processing happens locally on your device.</p>
+  <p>SingComfy is a free, open-source karaoke app by <a href="https://github.com/WinThiha">WinThiha</a>. You do not need a SingComfy account. This policy explains what the Android app uses on your device, when it connects to other services and how to remove your data.</p>
 
-  <h2>Recorder Mode (microphone &amp; camera)</h2>
-  <p>When you open Recorder Mode, SingComfy asks for microphone access (and optional camera access if you record video). Audio and video are mixed and exported <b>strictly locally on your device</b>. Nothing is uploaded, transmitted, or shared unless you explicitly choose to share an exported file yourself.</p>
+  <h2>Android recording and camera effects</h2>
+  <p>Recorder asks you to choose microphone only or microphone with camera. After you agree and grant access, the microphone starts in preview, before you press Record. This lets you see levels, check timing and hear yourself through headphones if you turn on monitoring. You can record without a camera. Leaving the recording screen or putting the app in the background stops live capture. A save you already started may continue.</p>
+  <p>A take can include your voice, people and sounds nearby, backing audio and, depending on the layout, camera video and video from the player or web page. SingComfy can copy the playing audio directly and capture the video area inside its window. Choose material you have permission to record and check your preview before sharing.</p>
+  <p>Camera effects estimate face points and separate you from the background. Clap checks use hand positions and sound to estimate timing. These calculations run on the device. SingComfy uses the estimates for effects and timing. It does not try to identify people. It saves calibration settings and can save the resulting video. It does not upload camera frames, face or hand points, microphone tracks or mixes for processing.</p>
+  <p>The Android version described here builds MediaPipe with its Tasks usage logger disabled. Earlier Android versions using Google's published package may send usage and performance metrics to Google as described in the <a href="https://developers.google.com/edge/mediapipe/solutions/privacy">MediaPipe privacy notice</a>. Earlier GitHub builds with Live FX also used Android screen-capture consent for other apps' playback audio, an overlay and optional accessibility controls. The current Android builds have removed Live FX.</p>
 
-  <h2>Audio from other apps (Live FX)</h2>
-  <p>When you turn on Live FX, Android asks you to allow screen capture. SingComfy uses this permission <b>only for audio playback capture</b>. It processes the sound other apps are playing (key change, vocal remover, EQ) and plays it back right away. The audio is never recorded, saved, or sent anywhere, and SingComfy never captures your screen image. Live FX stops when you tap Stop, and Android shows a status-bar icon while it runs.</p>
-
-  <h2 id="permissions-heading">Permissions and why they're needed</h2>
+  <h2 id="permissions-heading">Android access and choices</h2>
   <div class="table-wrap" tabindex="0" role="region" aria-labelledby="permissions-heading">
     <table>
-      <thead>
-        <tr><th scope="col">Permission</th><th scope="col">Used for</th></tr>
-      </thead>
+      <thead><tr><th scope="col">Access</th><th scope="col">How it is used</th></tr></thead>
       <tbody>
-        <tr><td>Microphone (Record audio)</td><td>Used by Recorder Mode to record your voice locally alongside the backing track. In the Android GitHub build, Android also requires this permission for Live FX playback capture.</td></tr>
-        <tr><td>Camera <i>(optional)</i></td><td>Used only when you choose camera mode in Recorder Mode to record 9:16 karaoke videos locally.</td></tr>
-        <tr><td>Screen capture <i>(Android GitHub build only)</i></td><td>Required by Android for Live FX to process other apps' audio. SingComfy never captures your screen image.</td></tr>
-        <tr><td>Music and video access</td><td>Shows audio files in Library (plus optional video access in the GitHub build).</td></tr>
-        <tr><td>Display over other apps <i>(GitHub build only)</i></td><td>The floating bubble with the key and EQ controls.</td></tr>
-        <tr><td>Accessibility service ("SingComfy audio output", optional, <i>GitHub build only</i>)</td><td>Gives SingComfy its own audio channel, so the original sound is muted while you hear the processed version. While Live FX is on, it also turns the volume buttons into karaoke volume buttons. It only reacts to the volume up/down buttons, does not read screen content or what you type, and collects nothing.</td></tr>
-        <tr><td>Notifications</td><td>The "Live FX is on" (GitHub build) and media playback notifications.</td></tr>
-        <tr><td>Internet</td><td>The built-in Sing web browser, streaming direct HTTPS media links, and (in the GitHub build) checking GitHub for app updates.</td></tr>
+        <tr><td>Microphone and optional camera</td><td>Recorder preview, sound and timing checks, effects and takes. You can decline and still play music.</td></tr>
+        <tr><td>Music and audio</td><td>Library can scan your audio and read track information when you allow it. Android 12 and earlier use the older shared storage permission. You can open individual files with the system picker instead.</td></tr>
+        <tr><td>Selected files and video</td><td>Open media, lyrics or backgrounds you select. SingComfy can keep read access to a chosen track so it can reopen it. The Play version does not ask to scan your whole video library. The GitHub version also offers video library access.</td></tr>
+        <tr><td>Notifications and background work</td><td>Show playback controls, save progress and results. A notification may show the song title on your lock screen. SingComfy can keep the processor awake while saving. Denying optional notifications does not prevent saving.</td></tr>
+        <tr><td>Internet and network state</td><td>Load websites and direct media links, search for lyrics, download the optional separation model and check for GitHub updates in the GitHub version.</td></tr>
+        <tr><td>Install unknown apps (GitHub version only)</td><td>Hand an update you request to the Android installer. Android asks you to approve installation.</td></tr>
       </tbody>
     </table>
   </div>
+  <p>You can change app permissions and notification visibility in Android Settings. Previously saved files remain until you remove them.</p>
 
-  <h2>Network connections</h2>
+  <h2>When Android connects to other services</h2>
+  <p>SingComfy has no advertising SDK or developer-run analytics service. Websites can show ads and collect information under their own policies. An internet service can receive your IP address, request time, requested address and information about the browser or app version. SingComfy uses HTTPS for its network requests. Each provider controls how it uses and keeps its records.</p>
   <ul>
-    <li><b>Sing browser &amp; websites:</b> The Sing tab is an HTTPS-only web browser (defaulting to m.youtube.com). Sites you visit handle their own requests and may store cookies on your device, as in any browser.</li>
-    <li><b>Update check (Desktop &amp; Android GitHub build):</b> SingComfy checks GitHub Releases (api.github.com) for newer versions and whenever you manually tap <b>Check for updates</b>. No personal information is sent.</li>
-    <li><b>Project website (Cloudflare Web Analytics):</b> This website uses privacy-friendly, cookieless Cloudflare Web Analytics for basic aggregate page-view and performance metrics. The SingComfy apps themselves contain no analytics or tracking.</li>
+    <li><b>Sing browser.</b> Opening the Sing tab normally loads mobile YouTube, including at launch. The site receives a request even before you search. Searches in Sing go to YouTube. Websites and their embedded services may read or store cookies, including third-party cookies, and site data in Android WebView. If you sign in, the site may link activity to your account. SingComfy runs playback, audio-processing and recording controls inside compatible pages. See <a href="https://policies.google.com/privacy">Google's privacy policy</a> and the policies of any other sites you use.</li>
+    <li><b>Direct links and files.</b> Streaming sends the URL, including any query parameters, to the media host and can fetch playlists and segments. A cloud file provider may transfer a file you select or sync an export under its own settings.</li>
+    <li><b>Lyrics.</b> Reading embedded lyrics, pasting text and opening a local lyrics file need no online search. If you confirm <b>Search and save</b>, SingComfy sends the displayed track title, artist when available and sometimes duration to <a href="https://lrclib.net/privacy">LRCLIB</a>. It can make a second search if the first finds no lyrics. A title can contain a filename or private information. Searches may be logged or made public. A match replaces the saved lyrics for that track. No audio file is sent for this search.</li>
+    <li><b>Optional AI separation.</b> If you choose to download the model, <a href="https://huggingface.co/privacy">Hugging Face</a> and its delivery providers receive a request for a model file of about 67 MB. The file is verified on your device. Creating the instrumental from a local track runs on the device with ONNX Runtime. The model host does not receive the track from SingComfy.</li>
+    <li><b>Updates and links.</b> Only the Android GitHub version checks <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement">GitHub</a> automatically for Android releases. You can also check manually and request an update download. If you follow an external link in either version, your browser or chosen app handles it.</li>
   </ul>
 
-  <h2>Data stored on your device</h2>
-  <p>Your effect settings (key, EQ, vocal remover, volume), per-song saved keys, queue, watched folders (desktop), and web song bookmarks are saved only locally on your device (with Android cloud backup disabled) so they persist between sessions. Uninstalling the app or removing its local data folder deletes them.</p>
+  <h2>Keeping, deleting and sharing Android data</h2>
+  <ul>
+    <li><b>App storage.</b> Settings, song keys, bookmarks, track locations, mixer presets, lyrics and audio profiles are kept locally between sessions. To recognize a sound setup, a profile can store device names, types, audio routing addresses supplied by Android, and timing values. The app excludes its private data from Android backup and device transfer.</li>
+    <li><b>Temporary takes.</b> Sound checks, separate tracks, video layers and copies prepared for sharing can use private cache space. Review and the save queue are temporary. Closing the process can lose unsaved work. The app removes working files when you discard a take or successfully save it. On app startup it also attempts to remove files over a day old in its new recording and sharing cache folders. Android can clear cache sooner. Older versions may have left other cache files.</li>
+    <li><b>Saved files.</b> Saved MP4s go to <b>Movies/SingComfy</b> in shared storage, where other apps with access, including gallery backup services, may read them. Delete them from the recordings list or your gallery. A shared file opens in an app you choose, which may upload or keep a copy. Deleting the original does not recall a shared, synced or exported copy.</li>
+    <li><b>Local controls.</b> Remove bookmarks, saved lyrics, processed instrumentals and the separation model using the relevant controls in the app. Removing the model leaves your instrumentals in place. Deleting saved lyrics does not edit a source track or a separate lyrics file.</li>
+    <li><b>Resetting the app.</b> Android Settings lets you clear cache, or clear all app storage to remove private files, settings and browser data. Uninstalling also removes app-private data. Save anything you want to keep first. Shared movies, other exported files and records held by external services are separate. Use the provider's own controls or contact it to request deletion there.</li>
+  </ul>
+
+  <h2>Windows and Linux</h2>
+  <p>The desktop app checks GitHub Releases for newer versions and when you use <b>Check for updates</b>. Your effect settings, saved keys, queue, watched folders and web song bookmarks are saved locally between sessions. Removing the local data folder deletes those settings.</p>
+
+  <h2>This website</h2>
+  <p>This site uses <a href="https://www.cloudflare.com/web-analytics/">Cloudflare Web Analytics</a> for aggregate page views and performance measurements. Visiting this policy page is a website visit.</p>
 
   <h2>Children</h2>
-  <p>SingComfy collects no data from anyone, including children.</p>
+  <p>The Android app includes access to the open web. Sites may show content for different ages and have their own age requirements. Take care before recording other people or sharing recordings, especially if children could be seen or heard.</p>
 
   <h2>Changes and contact</h2>
-  <p>Changes to this policy will be posted on this page. Questions? Open an issue at <a href="https://github.com/WinThiha/singcomfy/issues">github.com/WinThiha/singcomfy/issues</a>.</p>
+  <p>We post updates to this policy here. For privacy questions, contact the SingComfy developer through <a href="https://github.com/WinThiha/singcomfy/issues">the project's issue tracker</a>. Issues are public. Please keep questions general and do not post recordings, account details or private links.</p>
 </div>
 <!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "0a92769ac8c0482285da32ce3ba747d5"}'></script><!-- End Cloudflare Web Analytics -->
 </body>
