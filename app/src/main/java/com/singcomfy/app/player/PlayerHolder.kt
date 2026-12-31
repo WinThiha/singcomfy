@@ -137,6 +137,7 @@ object PlayerHolder {
         }.setEnableDecoderFallback(true)
 
         val p = ExoPlayer.Builder(appContext, renderers)
+            .setUsePlatformDiagnostics(false)
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory()))
             .setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),

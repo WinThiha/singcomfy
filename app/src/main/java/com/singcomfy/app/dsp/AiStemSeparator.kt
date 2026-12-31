@@ -415,7 +415,7 @@ object AiStemSeparator {
         mediaId: String,
     ): Pair<FloatArray, FloatArray> {
         jobState.value = StemJobState.Separating(mediaId, 0.10f, "Loading AI model...")
-        val env = OrtEnvironment.getEnvironment()
+        val env = OrtEnvironment.getEnvironment().apply { setTelemetry(false) }
         val opts = OrtSession.SessionOptions().apply {
             setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(2, 4))
             setOptimizationLevel(OrtSession.SessionOptions.OptLevel.ALL_OPT)
