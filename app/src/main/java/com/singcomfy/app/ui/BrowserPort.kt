@@ -28,7 +28,8 @@ internal class BrowserPort {
         // All message channel operations have framework support since API 23.
         val (native, remote) = WebViewCompat.createWebMessageChannel(view)
         native.setWebMessageCallback(object : WebMessagePortCompat.WebMessageCallbackCompat() {
-            override fun onMessage(port: WebMessagePortCompat, message: WebMessageCompat) {
+            override fun onMessage(port: WebMessagePortCompat, message: WebMessageCompat?) {
+                if (message == null) return
                 val transferred = message.ports
                 if (!transferred.isNullOrEmpty()) {
                     transferred.forEach { it.close() }
