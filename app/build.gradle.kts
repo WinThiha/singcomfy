@@ -7,12 +7,13 @@ plugins {
 }
 
 // Release signing: keystore.properties (not in git) points at a keystore kept outside the repo.
+val signWithDebug = project.hasProperty("signWithDebug")
 val signingProps = Properties().apply {
+    if (signWithDebug) return@apply
     val f = rootProject.file("keystore.properties")
     if (f.exists()) f.inputStream().use { load(it) }
 }
-val signWithDebug = project.hasProperty("signWithDebug")
-val hasReleaseKey = !signingProps.getProperty("storeFile").isNullOrBlank() && !signWithDebug
+val hasReleaseKey = !signingProps.getProperty("storeFile").isNullOrBlank()
 
 android {
     namespace = "com.singcomfy.app"
@@ -110,7 +111,8 @@ dependencies {
     implementation("androidx.camera:camera-lifecycle:$camerax")
     implementation("androidx.camera:camera-view:$camerax")
     implementation("com.google.mediapipe:tasks-vision:0.10.35")
-    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.20.0")
+    // 16 KB-aligned JNI. Recheck Android telemetry before adopting 1.29+.
+    implementation("com.microsoft.onnxruntime:onnxruntime-android:1.28.0")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.4")
 }
 
