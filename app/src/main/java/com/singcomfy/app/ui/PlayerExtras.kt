@@ -67,6 +67,17 @@ fun AiStemCard(
     val stems by AiStemSeparator.savedStems.collectAsState()
     val jobState by AiStemSeparator.jobState.collectAsState()
     val saved = stems[mediaId]
+    var showDownload by remember(mediaId) { mutableStateOf(false) }
+    var showRemove by remember { mutableStateOf(false) }
+    var modelPresent by remember { mutableStateOf(AiStemSeparator.hasModelFile(ctx)) }
+    LaunchedEffect(jobState is StemJobState.DownloadingModel) {
+        modelPresent = AiStemSeparator.hasModelFile(ctx)
+    }
+    fun separate(allowDownload: Boolean) {
+        AiStemSeparator.startSeparation(ctx, mediaId, mediaUri, allowDownload) {
+            PlayerHolder.refreshActiveStem()
+        }
+    }
 
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("audio/mp4"),
@@ -100,7 +111,7 @@ fun AiStemCard(
                                 saved.sizeBytes / 1_000_000.0,
                             )
                         } else {
-                            "Generate a clean offline instrumental saved on this device"
+                            "Create and save an instrumental on this device"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = if (saved != null) Color(0xFF6EE7B7) else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -168,29 +179,69 @@ fun AiStemCard(
                             )
                             AssistChip(
                                 onClick = {
-                                    AiStemSeparator.deleteStem(ctx, mediaId)
-                                    PlayerHolder.refreshActiveStem()
-                                    Toast.makeText(ctx, "Deleted saved instrumental", Toast.LENGTH_SHORT).show()
+                                    val deleted = AiStemSeparator.deleteStem(ctx, mediaId)
+                                    if (deleted) PlayerHolder.refreshActiveStem()
+                                    Toast.makeText(
+                                        ctx,
+                                        if (deleted) "Deleted saved instrumental" else "Could not delete instrumental",
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
                                 },
                                 label = { Text("Delete Stem") },
                             )
                         }
                     } else {
-                        val modelReady = remember(jobState) { AiStemSeparator.isModelDownloaded(ctx) }
                         AssistChip(
                             onClick = {
-                                AiStemSeparator.startSeparation(ctx, mediaId, mediaUri) {
-                                    PlayerHolder.refreshActiveStem()
-                                }
+                                if (modelPresent) separate(allowDownload = false) else showDownload = true
                             },
                             label = {
-                                Text(if (modelReady) "AI Separate Vocals (Offline)" else "AI Separate Vocals (~67 MB model)")
+                                Text(if (modelPresent) "Separate vocals offline" else "Get AI model (67 MB)")
                             },
                         )
+                    }
+                    if (modelPresent) {
+                        TextButton(onClick = { showRemove = true }) { Text("Remove AI model") }
                     }
                 }
             }
         }
+    }
+
+    if (showDownload) {
+        AlertDialog(
+            onDismissRequest = { showDownload = false },
+            title = { Text("Download the AI model?") },
+            text = {
+                Text(
+                    "SingComfy will download the 67 MB UVR-MDX-NET Inst HQ 3 model by the " +
+                        "Ultimate Vocal Remover team from Hugging Face, then separate this song on your device. " +
+                        "The host receives your IP address and download request. Your audio stays on this device.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    showDownload = false
+                    separate(allowDownload = true)
+                }) { Text("Download and separate") }
+            },
+            dismissButton = { TextButton(onClick = { showDownload = false }) { Text("Cancel") } },
+        )
+    }
+    if (showRemove) {
+        AlertDialog(
+            onDismissRequest = { showRemove = false },
+            title = { Text("Remove the AI model?") },
+            text = { Text("Your saved instrumentals will stay. To separate another song, download the model again.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showRemove = false
+                    if (AiStemSeparator.removeModel(ctx)) modelPresent = false
+                    else Toast.makeText(ctx, "Could not remove the AI model", Toast.LENGTH_SHORT).show()
+                }) { Text("Remove") }
+            },
+            dismissButton = { TextButton(onClick = { showRemove = false }) { Text("Cancel") } },
+        )
     }
 }
 

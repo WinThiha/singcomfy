@@ -20,10 +20,11 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import okhttp3.Call
 import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
-import java.io.FileOutputStream
+import java.io.IOException
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -56,14 +57,8 @@ sealed interface StemJobState {
  * On-device offline AI vocal separation using an on-demand downloadable MDX-Net ONNX model
  * (UVR-MDX-NET-Inst_HQ_3.onnx). Saves separated instrumentals persistently as compressed
  * AAC-LC .m4a files in filesDir/stems/ with measured AAC priming delay.
- *
- * 100% Google Play compliant: no bundled ML model, no restricted permissions, HTTPS-only download.
  */
 object AiStemSeparator {
-    const val MODEL_FILENAME = "UVR-MDX-NET-Inst_HQ_3.onnx"
-    const val MODEL_URL =
-        "https://huggingface.co/seanghay/uvr_models/resolve/main/UVR-MDX-NET-Inst_HQ_3.onnx"
-
     private const val SAMPLE_RATE = 44100
     private const val N_FFT = 6144
     private const val M_FFT = 2048 // 3 * 2048 = 6144
@@ -78,16 +73,22 @@ object AiStemSeparator {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var activeJob: Job? = null
+    @Volatile private var downloadCall: Call? = null
     private var initialized = false
 
     private fun stemsDir(ctx: Context): File = File(ctx.filesDir, "stems").apply { mkdirs() }
     private fun modelsDir(ctx: Context): File = File(ctx.filesDir, "models").apply { mkdirs() }
-    private fun modelFile(ctx: Context): File = File(modelsDir(ctx), MODEL_FILENAME)
+    private fun modelFile(ctx: Context): File = File(modelsDir(ctx), StemModel.FILENAME)
     private fun manifestFile(ctx: Context): File = File(stemsDir(ctx), "manifest.json")
 
-    fun isModelDownloaded(ctx: Context): Boolean {
-        val f = modelFile(ctx)
-        return f.isFile && f.length() > 1_000_000L
+    fun hasModelFile(ctx: Context): Boolean = modelFile(ctx).isFile
+
+    @Synchronized
+    fun removeModel(ctx: Context): Boolean {
+        if (activeJob?.isCompleted == false) return false
+        val file = modelFile(ctx)
+        val part = File(file.parentFile, "${file.name}.part")
+        return (!part.exists() || part.delete()) && (!file.exists() || file.delete())
     }
 
     @Synchronized
@@ -95,6 +96,9 @@ object AiStemSeparator {
         if (initialized) return
         initialized = true
         val appCtx = ctx.applicationContext
+        // Previous versions left the last decoded stem and interrupted downloads in app storage.
+        File(appCtx.cacheDir, "active_stem_blend.pcm").delete()
+        File(modelsDir(appCtx), "${StemModel.FILENAME}.part").delete()
         val f = manifestFile(appCtx)
         if (!f.isFile) return
         val loaded = mutableMapOf<String, SavedStemMeta>()
@@ -151,7 +155,8 @@ object AiStemSeparator {
         init(ctx)
         val appCtx = ctx.applicationContext
         val existing = savedStems.value[mediaId] ?: return false
-        File(existing.filePath).delete()
+        val file = File(existing.filePath)
+        if (file.exists() && !file.delete()) return false
         val next = savedStems.value.toMutableMap().apply { remove(mediaId) }
         savedStems.value = next
         persistManifest(appCtx, next)
@@ -170,19 +175,28 @@ object AiStemSeparator {
         }.getOrDefault(false)
     }
 
+    @Synchronized
     fun cancel() {
+        // Let the worker close its files before a second job can reuse them.
         activeJob?.cancel()
-        activeJob = null
-        jobState.value = StemJobState.Idle
+        downloadCall?.cancel()
     }
 
-    fun startSeparation(ctx: Context, mediaId: String, sourceUri: Uri, onCompleted: (SavedStemMeta) -> Unit = {}) {
+    @Synchronized
+    fun startSeparation(
+        ctx: Context,
+        mediaId: String,
+        sourceUri: Uri,
+        allowDownload: Boolean,
+        onCompleted: (SavedStemMeta) -> Unit = {},
+    ) {
         init(ctx)
-        if (activeJob?.isActive == true) return
+        if (activeJob?.isCompleted == false) return
         val appCtx = ctx.applicationContext
         activeJob = scope.launch {
             try {
-                val model = ensureModelDownloaded(appCtx, mediaId)
+                jobState.value = StemJobState.Separating(mediaId, 0f, "Checking AI model...")
+                val model = ensureModelDownloaded(appCtx, mediaId, allowDownload)
                 coroutineContext.ensureActive()
 
                 jobState.value = StemJobState.Separating(mediaId, 0.05f, "Decoding audio...")
@@ -196,9 +210,14 @@ object AiStemSeparator {
                 val hash = sha256Hex(mediaId).take(20)
                 val outFile = File(stemsDir(appCtx), "$hash.m4a")
                 val tmpFile = File(stemsDir(appCtx), "$hash.m4a.tmp")
-                val primingSamples = encodeToAacM4a(separated.first, separated.second, SAMPLE_RATE, tmpFile)
-                if (outFile.exists()) outFile.delete()
-                tmpFile.renameTo(outFile)
+                val primingSamples = try {
+                    val delay = encodeToAacM4a(separated.first, separated.second, SAMPLE_RATE, tmpFile)
+                    coroutineContext.ensureActive()
+                    if (!tmpFile.renameTo(outFile)) error("Could not save the instrumental")
+                    delay
+                } finally {
+                    tmpFile.delete()
+                }
 
                 val meta = SavedStemMeta(
                     mediaId = mediaId,
@@ -217,58 +236,52 @@ object AiStemSeparator {
             } catch (_: CancellationException) {
                 jobState.value = StemJobState.Idle
             } catch (e: Throwable) {
-                jobState.value = StemJobState.Error(mediaId, e.message ?: "AI vocal separation failed")
-            } finally {
-                activeJob = null
+                jobState.value = if (coroutineContext[Job]?.isCancelled == true) StemJobState.Idle
+                else StemJobState.Error(mediaId, e.message ?: "AI vocal separation failed")
             }
         }
     }
 
-    private suspend fun ensureModelDownloaded(ctx: Context, mediaId: String): File {
+    private suspend fun ensureModelDownloaded(ctx: Context, mediaId: String, allowDownload: Boolean): File {
         val target = modelFile(ctx)
-        if (target.isFile && target.length() > 1_000_000L) return target
-        val part = File(modelsDir(ctx), "$MODEL_FILENAME.part")
-        if (part.exists()) part.delete()
+        val model = StemModel.UVR
+        if (target.isFile) {
+            try {
+                model.verify(target)
+            } catch (_: IOException) {
+                error("Cannot verify the saved AI model. Remove the model and download it again.")
+            }
+            return target
+        }
+        check(allowDownload) { "Model missing. Choose Download to get it again." }
+        check(target.parentFile!!.usableSpace >= model.bytes) { "Free up at least 67 MB for the AI model." }
 
-        jobState.value = StemJobState.DownloadingModel(mediaId, 0L, 0L)
-        val req = Request.Builder().url(MODEL_URL).header("User-Agent", Http.USER_AGENT).build()
-        val call = Http.client.newCall(req)
+        jobState.value = StemJobState.DownloadingModel(mediaId, 0L, model.bytes)
+        val request = Request.Builder().url(StemModel.URL).header("User-Agent", Http.APP_USER_AGENT).build()
+        val call = Http.client.newCall(request)
+        downloadCall = call
         try {
-            call.execute().use { resp ->
-                if (!resp.isSuccessful) error("Model download failed (HTTP ${resp.code})")
-                val body = resp.body ?: error("Empty model response")
-                val total = body.contentLength().coerceAtLeast(0L)
-                var downloaded = 0L
+            coroutineContext.ensureActive()
+            call.execute().use { response ->
+                check(response.code == 200 && response.request.url.isHttps) {
+                    "Model download failed (HTTP ${response.code})"
+                }
+                val body = response.body ?: error("Empty model response")
                 var lastEmit = 0L
-                val buf = ByteArray(64 * 1024)
-                body.byteStream().use { input ->
-                    FileOutputStream(part).use { out ->
-                        while (true) {
-                            coroutineContext.ensureActive()
-                            val n = input.read(buf)
-                            if (n < 0) break
-                            out.write(buf, 0, n)
-                            downloaded += n
-                            val now = System.currentTimeMillis()
-                            if (now - lastEmit >= 120L) {
-                                lastEmit = now
-                                jobState.value = StemJobState.DownloadingModel(mediaId, downloaded, total)
-                            }
-                        }
+                model.install(body.byteStream(), body.contentLength(), target) { downloaded ->
+                    val now = System.currentTimeMillis()
+                    if (now - lastEmit >= 120L) {
+                        lastEmit = now
+                        jobState.value = StemJobState.DownloadingModel(mediaId, downloaded, model.bytes)
                     }
                 }
             }
-            if (part.length() < 1_000_000L) {
-                part.delete()
-                error("Downloaded model file is incomplete")
-            }
-            if (target.exists()) target.delete()
-            part.renameTo(target)
             return target
-        } catch (e: Throwable) {
-            call.cancel()
-            part.delete()
-            throw e
+        } catch (_: IOException) {
+            coroutineContext.ensureActive()
+            error("Could not download and verify the AI model. Check your connection and storage, then retry.")
+        } finally {
+            downloadCall = null
         }
     }
 

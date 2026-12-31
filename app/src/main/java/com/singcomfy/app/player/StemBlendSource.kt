@@ -12,7 +12,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import java.io.File
-import java.io.FileOutputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -33,7 +32,6 @@ object StemBlendSource {
         val mediaId: String,
         val sampleRate: Int,
         val totalFrames: Long,
-        val raf: RandomAccessFile,
         val map: MappedByteBuffer,
     )
 
@@ -52,15 +50,14 @@ object StemBlendSource {
         val appCtx = ctx.applicationContext
         loadJob = scope.launch {
             val decoded = runCatching { decodeStemToMappedPcm(appCtx, meta) }.getOrNull() ?: return@launch
+            coroutineContext.ensureActive()
             active = decoded
         }
     }
 
     @Synchronized
     fun clear() {
-        val prev = active
         active = null
-        runCatching { prev?.raf?.close() }
     }
 
     fun isActiveFor(mediaId: String?): Boolean {
@@ -110,9 +107,6 @@ object StemBlendSource {
     private suspend fun decodeStemToMappedPcm(ctx: Context, meta: SavedStemMeta): ActiveStem? {
         val stemFile = File(meta.filePath)
         if (!stemFile.isFile) return null
-        val pcmFile = File(ctx.cacheDir, "active_stem_blend.pcm")
-        if (pcmFile.exists()) pcmFile.delete()
-
         val extractor = MediaExtractor()
         var srcSr = meta.sampleRate
         var srcCh = 2
@@ -143,7 +137,11 @@ object StemBlendSource {
                 val info = MediaCodec.BufferInfo()
                 var inputDone = false
                 var outputDone = false
-                FileOutputStream(pcmFile).use { out ->
+                val pcmFile = File.createTempFile("stem-blend-", ".pcm", ctx.cacheDir)
+                RandomAccessFile(pcmFile, "rw").use { out ->
+                    // Android keeps the open descriptor and its mapping alive after unlink.
+                    // No decoded copy is left on disk after cancellation or process death.
+                    check(pcmFile.delete()) { "Cannot unlink temporary audio" }
                     while (!outputDone) {
                         coroutineContext.ensureActive()
                         if (!inputDone) {
@@ -206,6 +204,10 @@ object StemBlendSource {
                             }
                         }
                     }
+                    if (writtenFrames <= 0L) return null
+                    val map = out.channel.map(FileChannel.MapMode.READ_ONLY, 0L, out.length())
+                    map.order(ByteOrder.LITTLE_ENDIAN)
+                    return ActiveStem(meta.mediaId, srcSr, writtenFrames, map)
                 }
             } finally {
                 runCatching { codec.stop() }
@@ -214,11 +216,5 @@ object StemBlendSource {
         } finally {
             extractor.release()
         }
-
-        if (writtenFrames <= 0L) return null
-        val raf = RandomAccessFile(pcmFile, "r")
-        val map = raf.channel.map(FileChannel.MapMode.READ_ONLY, 0L, raf.length())
-        map.order(ByteOrder.LITTLE_ENDIAN)
-        return ActiveStem(meta.mediaId, srcSr, writtenFrames, raf, map)
     }
 }
