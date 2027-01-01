@@ -1,3 +1,5 @@
+import java.security.MessageDigest
+import java.util.HexFormat
 import java.util.Properties
 
 plugins {
@@ -80,6 +82,39 @@ android {
     }
 }
 
+// Local source builds only. The published Tasks Core factory sends usage reports.
+// See guides/play/mediapipe.md for source pins, verification and license notices.
+val mediaPipeAars = mapOf(
+    file("libs/tasks-core-0.10.35-nolog.aar") to
+        "d3238f06a889d621e215d5735622f8e84d237e2ab355840e12bf547149a9b043",
+    file("libs/tasks-vision-0.10.35.aar") to
+        "e2f0e0b63dea220d0424802fbbd4050dfb3b19c616b969c48f12d6c49cf94cde",
+)
+
+val verifyMediaPipe by tasks.registering {
+    val archives = mediaPipeAars
+    inputs.files(archives.keys)
+    doLast {
+        for ((archive, expected) in archives) {
+            check(archive.isFile) { "Missing ${archive.name}. See guides/play/mediapipe.md" }
+            val digest = MessageDigest.getInstance("SHA-256")
+            archive.forEachBlock { block, size -> digest.update(block, 0, size) }
+            check(HexFormat.of().formatHex(digest.digest()) == expected) {
+                "Unexpected ${archive.name}. Verify the source build before changing its hash."
+            }
+        }
+    }
+}
+tasks.named("preBuild") { dependsOn(verifyMediaPipe) }
+
+configurations.configureEach {
+    resolutionStrategy.eachDependency {
+        if (requested.group == "com.google.mediapipe" || requested.group == "com.google.android.datatransport") {
+            throw GradleException("Unexpected reporting dependency $requested. See guides/play/mediapipe.md")
+        }
+    }
+}
+
 dependencies {
     val media3 = "1.10.1"
     implementation("androidx.core:core-ktx:1.15.0")
@@ -110,7 +145,12 @@ dependencies {
     implementation("androidx.camera:camera-camera2:$camerax")
     implementation("androidx.camera:camera-lifecycle:$camerax")
     implementation("androidx.camera:camera-view:$camerax")
-    implementation("com.google.mediapipe:tasks-vision:0.10.35")
+    implementation(files(mediaPipeAars.keys))
+    // Local AARs have no Maven POM. Keep the Java support libraries explicit.
+    implementation("com.google.flogger:flogger:0.6")
+    implementation("com.google.flogger:flogger-system-backend:0.6")
+    implementation("com.google.guava:guava:33.3.1-android")
+    implementation("com.google.protobuf:protobuf-javalite:4.28.3")
     // 16 KB-aligned JNI. Recheck Android telemetry before adopting 1.29+.
     implementation("com.microsoft.onnxruntime:onnxruntime-android:1.28.0")
     coreLibraryDesugaring("com.android.tools:desugar_jdk_libs_nio:2.1.4")

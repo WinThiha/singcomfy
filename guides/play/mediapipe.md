@@ -33,6 +33,13 @@ sha256sum "$work"/output/*.aar
 
 ## Inspect before replacing
 
+Both flavors use [the same pinned local archives](../../app/build.gradle.kts#L87). The pre-build check fails on missing or changed files. Dependency resolution also rejects the published MediaPipe group and Google Data Transport. Local AARs lack Maven metadata, so the app [declares the Java support libraries explicitly](../../app/build.gradle.kts#L148).
+
+| Archive | SHA-256 |
+| --- | --- |
+| [Tasks Core 0.10.35, four ABIs](../../app/libs/tasks-core-0.10.35-nolog.aar) | `d3238f06a889d621e215d5735622f8e84d237e2ab355840e12bf547149a9b043` |
+| [Tasks Vision 0.10.35](../../app/libs/tasks-vision-0.10.35.aar) | `e2f0e0b63dea220d0424802fbbd4050dfb3b19c616b969c48f12d6c49cf94cde` |
+
 [pack.py](../../tools/mediapipe/pack.py) checks the archive member list, reviews actual JVM bytecode using javap, scans uncompressed Java class files and native binaries for reporting markers, checks ELF CPU identity, system dependencies, EGL/GLES, common network imports and every load segment. It then combines all four ABIs, ordering the core entries and normalizing ZIP member timestamps. It preserves the source-built Vision AAR. Use the verification steps even after a successful compile.
 
 ```bash
