@@ -9,8 +9,10 @@ import { isDirectMediaUrl, normalizeInputToUrl } from '../shared/songKey'
 import type { AbLoop, ActivePlaybackTarget, AppStateSnapshot, BrowserTelemetryUpdate, FxParams, LocalPlayRequest, LocalTrack, SingBrowserTelemetry, SongFxMemory, WebOpenRequest } from '../shared/types'
 import { GlobalHotkeys, type TransportHotkey } from './hotkeys'
 import { LibraryIndexer } from './library'
-import { installMediaProtocol, registerMediaScheme } from './protocol'
+import { LyricsManager } from './lyrics'
+import { installMediaProtocol, registerMediaScheme, setStemProtocolResolvers } from './protocol'
 import { SingBrowserController } from './singBrowser'
+import { StemManager } from './stems'
 import {
   asRecord, httpsUrl, isSongKey, MAX_IMPORTED_FILES, MAX_TEXT_LENGTH, MAX_URL_LENGTH,
   sanitizeEqPreset, sanitizeFx, sanitizePaths, sanitizeQueueItem, songbookTrimMessage, StateStore, type WindowBounds,
@@ -85,6 +87,11 @@ async function createStudio(): Promise<void> {
   const updater = new DesktopUpdater((snapshot) => {
     if (!win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send('singcomfy:updater:state', snapshot)
   })
+  const stems = new StemManager((status) => {
+    if (!win.isDestroyed() && !win.webContents.isDestroyed()) win.webContents.send('singcomfy:stems:progress', status)
+  })
+  setStemProtocolResolvers((trackId) => stems.getStemPath(trackId), () => stems.getModelPath())
+  const lyrics = new LyricsManager()
   let updateTimer: ReturnType<typeof setTimeout> | undefined
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (event) => event.preventDefault())
@@ -113,7 +120,6 @@ async function createStudio(): Promise<void> {
   })
   win.once('closed', () => { mainWindow = null })
 
-  const liveRunning = false
   let browserTelemetry: SingBrowserTelemetry
   let loop: AbLoop
   let activeTarget: ActivePlaybackTarget = { kind: 'web', key: null }
@@ -134,7 +140,6 @@ async function createStudio(): Promise<void> {
   function snapshot(): AppStateSnapshot {
     return {
       fx: state.fx,
-      liveRunning,
       activeTarget,
       bookmarks: state.bookmarks,
       localBookmarks: state.localBookmarks,
@@ -218,7 +223,6 @@ async function createStudio(): Promise<void> {
 
   const browser = new SingBrowserController(win, join(__dirname, '../preload/singBrowser.js'), {
     getFx: () => state.fx,
-    isLiveRunning: () => liveRunning,
     getOutputDeviceId: () => state.settings.outputDeviceId,
     getOutputDeviceLabel: () => state.settings.outputDeviceLabel,
     onTelemetryChanged: (telemetry, nextLoop) => {
@@ -304,7 +308,7 @@ async function createStudio(): Promise<void> {
     const validKey = isSongKey(key) ? key : null
     if (activeTarget.kind === 'web' && activeTarget.key === validKey) return null
     const memory = restoreTarget({ kind: 'web', key: validKey })
-    browser.applyFx(state.fx, liveRunning)
+    browser.applyFx(state.fx)
     return memory
   }
 
@@ -331,7 +335,7 @@ async function createStudio(): Promise<void> {
       store.saveMemory(activeTarget.key, fx)
     }
     store.save()
-    if (activeTarget.kind === 'web') browser.applyFx(fx, liveRunning)
+    if (activeTarget.kind === 'web') browser.applyFx(fx)
     broadcast()
   }
 
@@ -847,6 +851,59 @@ async function createStudio(): Promise<void> {
     const revision = playbackRevision
     const tracks = await withDialogFeedback(() => library.ingestPaths([filePath]), 'Could not open recording.')
     if (tracks?.length) playFirstOpened(tracks, revision)
+  })
+
+  // Offline AI Stems
+  handle('stems:list', () => stems.list())
+  handle('stems:getModelStatus', () => stems.getModelStatus())
+  handle('stems:downloadModel', () => stems.downloadModel())
+  handle('stems:cancelModelDownload', () => stems.cancelModelDownload())
+  handle('stems:saveStem', async (trackId, data, meta) => {
+    if (typeof trackId !== 'string' || !(data instanceof Uint8Array) || !meta || typeof meta !== 'object') {
+      throw new Error('Invalid stem payload')
+    }
+    const m = meta as { codec: 'aac' | 'opus'; sampleRate: number; primingSamples: number; durationSec: number }
+    return stems.saveStem(trackId, data, m)
+  })
+  handle('stems:exportStem', async (trackId, suggestedName) => {
+    if (typeof trackId !== 'string') return { canceled: false, error: 'Invalid track ID' }
+    return stems.exportStem(win, trackId, typeof suggestedName === 'string' ? suggestedName : 'instrumental')
+  })
+  handle('stems:deleteStem', async (trackId) => {
+    if (typeof trackId !== 'string') return false
+    return stems.deleteStem(trackId)
+  })
+
+  // Offline / Local Lyrics
+  handle('lyrics:load', async (trackId) => {
+    if (typeof trackId !== 'string') return null
+    const track = library.getTracks().find((t) => t.id === trackId)
+    return lyrics.load(trackId, track?.filePath)
+  })
+  handle('lyrics:save', async (trackId, rawText, offsetSec) => {
+    if (typeof trackId !== 'string' || typeof rawText !== 'string') throw new Error('Invalid lyrics payload')
+    return lyrics.save(trackId, rawText, typeof offsetSec === 'number' ? offsetSec : undefined)
+  })
+  handle('lyrics:setOffset', async (trackId, offsetSec) => {
+    if (typeof trackId !== 'string' || typeof offsetSec !== 'number') return
+    await lyrics.setOffset(trackId, offsetSec)
+  })
+  handle('lyrics:importFile', async (trackId) => {
+    if (typeof trackId !== 'string') return null
+    return lyrics.importFile(win, trackId)
+  })
+  handle('lyrics:fetchLrclib', async (trackId, title, artist, durationSec) => {
+    if (typeof trackId !== 'string') return null
+    return lyrics.fetchLrclib(
+      trackId,
+      typeof title === 'string' ? title : '',
+      typeof artist === 'string' ? artist : '',
+      typeof durationSec === 'number' ? durationSec : 0,
+    )
+  })
+  handle('lyrics:clear', async (trackId) => {
+    if (typeof trackId !== 'string') return
+    await lyrics.clear(trackId)
   })
 
   shutdown = async () => {

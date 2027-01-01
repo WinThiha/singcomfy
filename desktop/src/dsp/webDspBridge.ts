@@ -4,6 +4,7 @@ import { CAPTURE_MODULE_URL, createBackingTap, type BackingTap } from './backing
 import type { AbLoop, FxParams, RecorderVideoRect, SingBrowserTelemetry } from '../shared/types'
 
 export const STRETCH_MODULE_URL = 'singcomfy-dsp://worklet/stretch.mjs'
+export const VOCAL_MODULE_URL = 'singcomfy-dsp://worklet/vocal.js'
 export const BROWSER_STATE_CHANNEL = 'singcomfy:browser:state'
 export const BROWSER_COMMAND_CHANNEL = 'singcomfy:browser:cmd'
 export const BROWSER_ACTION_CHANNEL = 'singcomfy:browser:action'
@@ -86,7 +87,7 @@ export function isBrowserDspState(value: unknown): value is BrowserDspState {
 }
 
 export type BrowserDspCommand =
-  | { type: 'fx'; fx: FxParams; liveBypass: boolean }
+  | { type: 'fx'; fx: FxParams }
   | { type: 'loop'; loop: AbLoop; revision: number }
   | { type: 'setLoopA' | 'setLoopB'; sec?: number; revision: number }
   | ({ type: 'output' } & BrowserOutputDevice)
@@ -169,9 +170,9 @@ export function createMediaDsp(
   el: HTMLMediaElement,
   loadStretch: () => Promise<StretchFactory>,
   initialFx: FxParams,
-  initialLiveBypass: boolean,
   onMode: (mode: DspMode) => void,
   existingSource?: MediaElementAudioSourceNode,
+  vocalModuleUrl: string = VOCAL_MODULE_URL,
 ) {
   const gains: GainNode[] = []
   const gain = (value = 1) => {
@@ -184,39 +185,18 @@ export function createMediaDsp(
   inputBus.channelCount = 2
   inputBus.channelCountMode = 'explicit'
   inputBus.channelInterpretation = 'speakers'
-  const splitter = ctx.createChannelSplitter(2)
-  const mid = gain()
-  const side = gain()
-  inputBus.connect(splitter)
-  splitter.connect(gain(0.5), 0).connect(mid)
-  splitter.connect(gain(0.5), 1).connect(mid)
-  splitter.connect(gain(0.5), 0).connect(side)
-  splitter.connect(gain(-0.5), 1).connect(side)
 
-  const midLp = ctx.createBiquadFilter()
-  midLp.type = 'lowpass'
-  midLp.frequency.value = 160
-  midLp.Q.value = Math.SQRT1_2
-  const midDryGain = gain()
-  const midLpGain = gain(0)
-  const sideToL = gain()
-  const sideToR = gain(-1)
-  mid.connect(midDryGain)
-  mid.connect(midLp).connect(midLpGain)
-  side.connect(sideToL)
-  side.connect(sideToR)
-  const merger = ctx.createChannelMerger(2)
-  for (const channel of [0, 1]) {
-    midDryGain.connect(merger, 0, channel)
-    midLpGain.connect(merger, 0, channel)
-  }
-  sideToL.connect(merger, 0, 0)
-  sideToR.connect(merger, 0, 1)
+  const vocalDryGain = gain(1)
+  const vocalWetGain = gain(0)
+  const vocalOut = gain()
+  inputBus.connect(vocalDryGain)
+  vocalDryGain.connect(vocalOut)
+  vocalWetGain.connect(vocalOut)
 
   const pitchDryGain = gain()
   const pitchWetGain = gain(0)
   const pitchOut = gain()
-  merger.connect(pitchDryGain)
+  vocalOut.connect(pitchDryGain)
   pitchDryGain.connect(pitchOut)
   pitchWetGain.connect(pitchOut)
 
@@ -241,13 +221,17 @@ export function createMediaDsp(
   limiter.release.value = 0.15
   // Build the rest of the graph before taking ownership of the element's output.
   const source = existingSource ?? ctx.createMediaElementSource(el)
-  source.connect(inputBus)
+  const sourceGain = gain(1)
+  source.connect(sourceGain).connect(inputBus)
   limiter.connect(ctx.destination)
   let connected = true
   let disposed = false
   let engine: DspMode = 'loading'
   let fx = initialFx
-  let liveBypass = initialLiveBypass
+  let stemBypassVocal = false
+  let vocalWorklet: AudioWorkletNode | undefined
+  let vocalFallback: ScriptProcessorNode | undefined
+  let vocalValue = 0
   let stretch: StretchNode | undefined
   let fallback: ScriptProcessorNode | undefined
   let resetFallback: (() => void) | undefined
@@ -263,7 +247,7 @@ export function createMediaDsp(
   let resetPending = false
   const pitchFade = 0.025
 
-  const bypassed = () => fx.masterBypass || liveBypass
+  const bypassed = () => fx.masterBypass
   const semitones = () => bypassed() ? 0 : Math.max(-12, Math.min(12, fx.pitchSemitones))
   const mode = () => bypassed() ? 'bypass' : engine
 
@@ -325,7 +309,7 @@ export function createMediaDsp(
 
   function dropStretch(): void {
     if (!stretch) return
-    merger.disconnect(stretch)
+    vocalOut.disconnect(stretch)
     stretch.disconnect()
     closeStretch(stretch)
     stretch = undefined
@@ -345,7 +329,7 @@ export function createMediaDsp(
         process(left, inputBuffer.numberOfChannels > 1 ? inputBuffer.getChannelData(1) : left,
           outputBuffer.getChannelData(0), outputBuffer.getChannelData(1), fallbackRatio)
       }
-      merger.connect(fallback).connect(pitchWetGain)
+      vocalOut.connect(fallback).connect(pitchWetGain)
       engine = 'wsola_fallback'
       readyAt = ctx.currentTime + (fallback.bufferSize + 2048) / ctx.sampleRate
       updatePitch()
@@ -417,16 +401,21 @@ export function createMediaDsp(
     mixPitch(shifted, readyAt)
   }
 
-  const apply = (next: FxParams, bypass: boolean) => {
-    fx = next
-    liveBypass = bypass
+  function updateVocal(): void {
     const bypassedNow = bypassed()
-    const vocal = bypassedNow ? 0 : Math.min(1, Math.max(0, fx.vocalRemoval))
-    const sideGain = 1 + 0.6 * vocal
-    smooth(midDryGain.gain, 1 - vocal)
-    smooth(midLpGain.gain, vocal)
-    smooth(sideToL.gain, sideGain)
-    smooth(sideToR.gain, -sideGain)
+    vocalValue = bypassedNow || stemBypassVocal ? 0 : Math.min(1, Math.max(0, fx.vocalRemoval))
+    const active = vocalValue > 0.001 && (vocalWorklet !== undefined || vocalFallback !== undefined)
+    smooth(vocalDryGain.gain, active ? 0 : 1)
+    smooth(vocalWetGain.gain, active ? 1 : 0)
+    if (vocalWorklet) {
+      vocalWorklet.port.postMessage({ vocal: vocalValue, bypass: !active })
+    }
+  }
+
+  const apply = (next: FxParams) => {
+    fx = next
+    const bypassedNow = bypassed()
+    updateVocal()
     eqFilters.forEach((filter, i) => smooth(filter.gain, !bypassedNow && fx.eqEnabled ? fx.eqGains[i] ?? 0 : 0))
     smooth(panner.pan, bypassedNow ? 0 : Math.min(1, Math.max(-1, fx.balance)))
     smooth(master.gain, bypassedNow ? 1 : 10 ** (fx.gainDb / 20))
@@ -434,6 +423,203 @@ export function createMediaDsp(
     const tempo = bypassedNow ? 1 : Math.min(1.5, Math.max(0.5, fx.tempo))
     if (el.playbackRate !== tempo) el.playbackRate = tempo
     updatePitch()
+  }
+
+  function createFallbackVocal() {
+    const N = 2048
+    const HALF = N >> 1
+    const MASK = N - 1
+    const HOP = 512
+    const bitRev = new Int32Array(N)
+    const cosT = new Float32Array(HALF)
+    const sinT = new Float32Array(HALF)
+    const winA = new Float32Array(N)
+    const winS = new Float32Array(N)
+    const bandW = new Float32Array(HALF + 1)
+    for (let i = 0; i < N; i++) {
+      let rev = 0
+      let v = i
+      for (let b = 0; b < 11; b++) { rev = (rev << 1) | (v & 1); v >>>= 1 }
+      bitRev[i] = rev
+    }
+    for (let i = 0; i < HALF; i++) {
+      const ang = (-2 * Math.PI * i) / N
+      cosT[i] = Math.cos(ang)
+      sinT[i] = Math.sin(ang)
+    }
+    for (let i = 0; i < N; i++) {
+      const w = 0.5 * (1 - Math.cos((2 * Math.PI * i) / N))
+      winA[i] = w
+      winS[i] = w * (2 / 3)
+    }
+    const binHz = ctx.sampleRate / N
+    for (let k = 0; k <= HALF; k++) {
+      const f = k * binHz
+      if (f < 140) bandW[k] = 0
+      else if (f < 240) bandW[k] = 0.5 * (1 - Math.cos((Math.PI * (f - 140)) / 100))
+      else if (f <= 4500) bandW[k] = 1
+      else if (f < 9000) bandW[k] = 0.15 + 0.85 * 0.5 * (1 + Math.cos((Math.PI * (f - 4500)) / 4500))
+      else bandW[k] = 0.15
+    }
+    const inL = new Float32Array(N)
+    const inR = new Float32Array(N)
+    const outL = new Float32Array(N)
+    const outR = new Float32Array(N)
+    const re = new Float32Array(N)
+    const im = new Float32Array(N)
+    const smoothG = new Float32Array(HALF + 1)
+    smoothG.fill(1)
+    let wp = 0
+    let hc = 0
+
+    const fft = (inverse: boolean) => {
+      for (let i = 0; i < N; i++) {
+        const j = bitRev[i]
+        if (j > i) {
+          const tr = re[i]; re[i] = re[j]; re[j] = tr
+          const ti = im[i]; im[i] = im[j]; im[j] = ti
+        }
+      }
+      for (let len = 2; len <= N; len <<= 1) {
+        const halfLen = len >>> 1
+        const step = N / len
+        for (let i = 0; i < N; i += len) {
+          let t = 0
+          for (let j = 0; j < halfLen; j++) {
+            const wr = cosT[t]
+            const wi = inverse ? -sinT[t] : sinT[t]
+            t += step
+            const u = i + j
+            const v = u + halfLen
+            const vr = re[v] * wr - im[v] * wi
+            const vi = re[v] * wi + im[v] * wr
+            re[v] = re[u] - vr
+            im[v] = im[u] - vi
+            re[u] += vr
+            im[u] += vi
+          }
+        }
+      }
+      if (inverse) {
+        const invN = 1 / N
+        for (let i = 0; i < N; i++) { re[i] *= invN; im[i] *= invN }
+      }
+    }
+
+    const frame = (vocal: number) => {
+      for (let i = 0; i < N; i++) {
+        const idx = (wp + i) & MASK
+        const w = winA[i]
+        re[i] = inL[idx] * w
+        im[i] = inR[idx] * w
+      }
+      fft(false)
+      for (let k = 1; k < HALF; k++) {
+        const bw = bandW[k]
+        if (bw <= 0) continue
+        const nk = N - k
+        const aRe = re[k], aIm = im[k], bRe = re[nk], bIm = im[nk]
+        const lRe = 0.5 * (aRe + bRe), lIm = 0.5 * (aIm - bIm)
+        const rRe = 0.5 * (aIm + bIm), rIm = 0.5 * (bRe - aRe)
+        const mRe = 0.5 * (lRe + rRe), mIm = 0.5 * (lIm + rIm)
+        const sRe = 0.5 * (lRe - rRe), sIm = 0.5 * (lIm - rIm)
+        const mPow = mRe * mRe + mIm * mIm
+        const sPow = sRe * sRe + sIm * sIm
+        const rawMask = Math.max(0, Math.min(1, (mPow - sPow) / (mPow + sPow + 1e-12)))
+        const centerMask = rawMask * Math.sqrt(rawMask)
+        const target = Math.max(0, Math.min(1, 1 - vocal * bw * centerMask))
+        const g = 0.55 * smoothG[k] + 0.45 * target
+        smoothG[k] = g
+        const sg = 1 + 0.25 * vocal * bw
+        const nmRe = mRe * g, nmIm = mIm * g
+        const nsRe = sRe * sg, nsIm = sIm * sg
+        const nlRe = nmRe + nsRe, nlIm = nmIm + nsIm
+        const nrRe = nmRe - nsRe, nrIm = nmIm - nsIm
+        re[k] = nlRe - nrIm
+        im[k] = nlIm + nrRe
+        re[nk] = nlRe + nrIm
+        im[nk] = nrRe - nlIm
+      }
+      fft(true)
+      for (let i = 0; i < N; i++) {
+        const idx = (wp + i) & MASK
+        const w = winS[i]
+        outL[idx] += re[i] * w
+        outR[idx] += im[i] * w
+      }
+    }
+
+    return (srcL: Float32Array, srcR: Float32Array, dstL: Float32Array, dstR: Float32Array, vocal: number) => {
+      if (vocal <= 0.001) {
+        dstL.set(srcL)
+        dstR.set(srcR)
+        return
+      }
+      for (let i = 0; i < dstL.length; i++) {
+        inL[wp] = srcL[i]
+        inR[wp] = srcR[i]
+        dstL[i] = outL[wp]
+        dstR[i] = outR[wp]
+        outL[wp] = 0
+        outR[wp] = 0
+        wp = (wp + 1) & MASK
+        if (++hc >= HOP) { hc = 0; frame(vocal) }
+      }
+    }
+  }
+
+  function useVocalFallback(): void {
+    if (disposed || vocalFallback || vocalWorklet) return
+    try {
+      const proc = ctx.createScriptProcessor(2048, 2, 2)
+      const remover = createFallbackVocal()
+      proc.onaudioprocess = ({ inputBuffer, outputBuffer }) => {
+        const left = inputBuffer.getChannelData(0)
+        remover(
+          left,
+          inputBuffer.numberOfChannels > 1 ? inputBuffer.getChannelData(1) : left,
+          outputBuffer.getChannelData(0),
+          outputBuffer.getChannelData(1),
+          vocalValue,
+        )
+      }
+      inputBus.connect(proc).connect(vocalWetGain)
+      vocalFallback = proc
+      updateVocal()
+    } catch {
+      // Leave dry pass-through if ScriptProcessor is unavailable
+    }
+  }
+
+  async function initVocal(): Promise<void> {
+    try {
+      if (!ctx.audioWorklet) throw new Error('AudioWorklet unavailable')
+      await withTimeout(ctx.audioWorklet.addModule(vocalModuleUrl))
+      if (disposed) return
+      const node = new AudioWorkletNode(ctx, 'singcomfy-vocal', {
+        numberOfInputs: 1,
+        numberOfOutputs: 1,
+        outputChannelCount: [2],
+      })
+      if (disposed) {
+        node.port.close()
+        return
+      }
+      vocalWorklet = node
+      inputBus.connect(node).connect(vocalWetGain)
+      node.addEventListener('processorerror', () => {
+        if (vocalWorklet === node) {
+          try { inputBus.disconnect(node) } catch { /* ignore */ }
+          node.disconnect()
+          node.port.close()
+          vocalWorklet = undefined
+          useVocalFallback()
+        }
+      }, { once: true })
+      updateVocal()
+    } catch {
+      useVocalFallback()
+    }
   }
 
   async function initStretch(): Promise<void> {
@@ -449,7 +635,7 @@ export function createMediaDsp(
       const node = await withTimeout(pending)
       if (disposed) return
       stretch = node
-      merger.connect(node).connect(pitchWetGain)
+      vocalOut.connect(node).connect(pitchWetGain)
       node.addEventListener('processorerror', () => { if (stretch === node) useFallback() }, { once: true })
       await configureStretch(node)
     } catch {
@@ -557,13 +743,21 @@ export function createMediaDsp(
     }
   }
 
-  apply(fx, liveBypass)
+  apply(fx)
+  void initVocal()
   void initStretch()
   return {
     apply,
     mode,
     source,
+    sourceGain,
+    inputBus,
     outputNode: limiter,
+    setStemBypassVocal(bypass: boolean) {
+      if (stemBypassVocal === bypass || disposed) return
+      stemBypassVocal = bypass
+      updateVocal()
+    },
     resetHistory() {
       if (disposed) return
       if (fallback) {
@@ -587,12 +781,24 @@ export function createMediaDsp(
       if (disposed) return
       disposed = true
       dropStretch()
+      if (vocalWorklet) {
+        try { inputBus.disconnect(vocalWorklet) } catch { /* ignore */ }
+        vocalWorklet.disconnect()
+        vocalWorklet.port.close()
+        vocalWorklet = undefined
+      }
+      if (vocalFallback) {
+        vocalFallback.onaudioprocess = null
+        try { inputBus.disconnect(vocalFallback) } catch { /* ignore */ }
+        vocalFallback.disconnect()
+        vocalFallback = undefined
+      }
       if (fallback) {
         fallback.onaudioprocess = null
-        merger.disconnect(fallback)
+        vocalOut.disconnect(fallback)
         fallback.disconnect()
       }
-      for (const node of [source, splitter, merger, midLp, ...gains, ...eqFilters, panner, limiter]) node.disconnect()
+      for (const node of [source, ...gains, ...eqFilters, panner, limiter]) node.disconnect()
     },
   }
 }
@@ -603,7 +809,6 @@ export function installBrowserDsp(
   loadFactory: (context: AudioContext) => Promise<StretchFactory>,
 ): void {
   let fx = initialFx
-  let liveBypass = false
   let loop: AbLoop = { a: null, b: null }
   let loopRevision = -1
   let output: BrowserOutputDevice = { deviceId: '', revision: -1 }
@@ -840,7 +1045,7 @@ export function installBrowserDsp(
       return
     }
     try {
-      state.graph = createMediaDsp(context, el, loadStretch, fx, liveBypass, report, sources.get(el))
+      state.graph = createMediaDsp(context, el, loadStretch, fx, report, sources.get(el))
       sources.set(el, state.graph.source)
       if (recordTapActive) ensureRecordTapGraph()
     } catch {
@@ -889,7 +1094,7 @@ export function installBrowserDsp(
     let dspMode: BrowserDspState['dspMode'] = 'idle'
     if (el) {
       if (state?.blocked) dspMode = 'cors_unsupported'
-      else if (fx.masterBypass || liveBypass) dspMode = 'bypass'
+      else if (fx.masterBypass) dspMode = 'bypass'
       else if (state?.unsupported) dspMode = 'unsupported'
       else dspMode = state?.graph?.mode() ?? 'loading'
     }
@@ -926,7 +1131,7 @@ export function installBrowserDsp(
 
   function applyTempo(el: HTMLMediaElement): void {
     el.preservesPitch = true
-    const tempo = fx.masterBypass || liveBypass ? 1 : Math.min(1.5, Math.max(0.5, fx.tempo))
+    const tempo = fx.masterBypass ? 1 : Math.min(1.5, Math.max(0.5, fx.tempo))
     if (el.playbackRate !== tempo) el.playbackRate = tempo
   }
 
@@ -1179,9 +1384,8 @@ export function installBrowserDsp(
     switch (command.type) {
       case 'fx':
         fx = command.fx
-        liveBypass = command.liveBypass
         for (const [media, state] of elements) {
-          if (state.graph) state.graph.apply(fx, liveBypass)
+          if (state.graph) state.graph.apply(fx)
           else if (hasSource(media)) applyTempo(media)
         }
         updateOverlay()

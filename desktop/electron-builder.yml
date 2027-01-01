@@ -8,6 +8,10 @@ files:
   - out/**
   - build/icon.ico
   - build/icon.png
+  - '!node_modules/onnxruntime-web/**'
+  - '!node_modules/onnxruntime-common/**'
+  - '!out/renderer/assets/ort-wasm-*.wasm'
+  - '!out/renderer/assets/ort-wasm-*.mjs'
 win:
   icon: build/icon.ico
   target:

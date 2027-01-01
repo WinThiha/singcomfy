@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react'
-import type { AbLoop, LocalBookmark, LocalTrack, SongFxMemory } from '@shared/types'
+import type { AbLoop, LocalBookmark, LocalTrack, SavedStem, SongFxMemory, StemModelStatus } from '@shared/types'
 import { Icon } from './Icons'
+import { LyricsPanel } from './LyricsPanel'
 import { RangeSlider } from './RangeSlider'
 import { fmtSec, fmtSemis } from './SoundStudioDock'
 
@@ -9,6 +10,10 @@ interface LibraryViewProps {
   watchedFolders: string[]
   memories: Record<string, SongFxMemory>
   localBookmarks: LocalBookmark[]
+  savedStems: Record<string, SavedStem>
+  stemModelStatus: StemModelStatus | null
+  separatingTrackId: string | null
+  separationProgress: { progress: number; message: string } | null
   activeTrack: LocalTrack | null
   directStreamTitle: string | null
   playing: boolean
@@ -22,6 +27,14 @@ interface LibraryViewProps {
   onSeek: (sec: number) => void
   onAddToQueue: (track: LocalTrack) => void
   onToggleBookmark: (track: LocalTrack) => void
+  onSeparateTrack: (track: LocalTrack) => void
+  onCancelSeparate: () => void
+  onExportStem: (track: LocalTrack) => void
+  onDeleteStem: (track: LocalTrack) => void
+  isLocalActive: boolean
+  vocalRemoval: number
+  onSetVocalRemoval: (value: number) => void
+  onToast: (message: string, tone?: 'info' | 'warning' | 'error') => void
   onOpenFiles: () => void
   onOpenDirectLink: (url: string) => void
   onAddFolder: () => void
@@ -34,6 +47,10 @@ export function LibraryView({
   watchedFolders,
   memories,
   localBookmarks,
+  savedStems,
+  stemModelStatus,
+  separatingTrackId,
+  separationProgress,
   activeTrack,
   directStreamTitle,
   playing,
@@ -47,6 +64,14 @@ export function LibraryView({
   onSeek,
   onAddToQueue,
   onToggleBookmark,
+  onSeparateTrack,
+  onCancelSeparate,
+  onExportStem,
+  onDeleteStem,
+  isLocalActive,
+  vocalRemoval,
+  onSetVocalRemoval,
+  onToast,
   onOpenFiles,
   onOpenDirectLink,
   onAddFolder,
@@ -166,88 +191,189 @@ export function LibraryView({
           style={{ display: hasPlayer && isVideoActive ? 'block' : 'none', background: '#000' }}
         />
         {hasPlayer ? (
-          <div className="local-transport">
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-              <span className="art-thumb">
-                {activeTrack?.coverDataUrl ? (
-                  <img src={activeTrack.coverDataUrl} alt="" />
-                ) : (
-                  <Icon name={isVideoActive ? 'video' : 'music'} />
-                )}
-              </span>
-              <div className="song-text">
-                <div className="song-name">{activeTrack?.title ?? directStreamTitle}</div>
-                <div className="song-artist">
-                  {activeTrack
-                    ? `${activeTrack.artist || 'Local file'} · ${activeTrack.format}`
-                    : 'Direct HTTPS Stream'}
+          <div className="lib-stage-grid">
+            <div className="lib-now-playing">
+              <div className="lib-track-head">
+                <span className="art-thumb lib-art-lg">
+                  {activeTrack?.coverDataUrl ? (
+                    <img src={activeTrack.coverDataUrl} alt="" />
+                  ) : (
+                    <Icon name={isVideoActive ? 'video' : 'music'} />
+                  )}
+                </span>
+                <div className="song-text">
+                  <div className="song-name lib-song-title">{activeTrack?.title ?? directStreamTitle}</div>
+                  <div className="song-artist">
+                    {activeTrack
+                      ? (activeTrack.artist || 'Local file')
+                      : 'Direct HTTPS Stream'}
+                  </div>
+                  <div className="lib-meta-pills">
+                    {activeTrack ? (
+                      <span className="badge mono">{activeTrack.format}</span>
+                    ) : null}
+                    {loop.a !== null ? (
+                      <span className="badge gold mono">
+                        A-B {fmtSec(loop.a)}{loop.b !== null ? ` - ${fmtSec(loop.b)}` : '...'}
+                      </span>
+                    ) : null}
+                  </div>
                 </div>
+                {activeTrack ? (
+                  <div className="lib-track-actions">
+                    <button
+                      type="button"
+                      className="icon-btn bordered"
+                      aria-label={bookmarkedIds.has(activeTrack.id) ? 'Remove from Songbook' : 'Save to Songbook'}
+                      title={bookmarkedIds.has(activeTrack.id) ? 'Saved in Songbook' : 'Save to Songbook'}
+                      onClick={() => onToggleBookmark(activeTrack)}
+                      style={bookmarkedIds.has(activeTrack.id) ? { color: 'var(--gold)' } : undefined}
+                    >
+                      <Icon name="star" />
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-soft"
+                      onClick={() => onAddToQueue(activeTrack)}
+                    >
+                      <Icon name="plus" />
+                      Queue
+                    </button>
+                  </div>
+                ) : null}
               </div>
-              {activeTrack ? (
-                <div style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
-                  <button
-                    type="button"
-                    className="icon-btn bordered"
-                    aria-label={bookmarkedIds.has(activeTrack.id) ? 'Remove from Songbook' : 'Save to Songbook'}
-                    title={bookmarkedIds.has(activeTrack.id) ? 'Saved in Songbook' : 'Save to Songbook'}
-                    onClick={() => onToggleBookmark(activeTrack)}
-                    style={bookmarkedIds.has(activeTrack.id) ? { color: 'var(--gold)' } : undefined}
-                  >
-                    <Icon name="star" />
-                  </button>
-                  <button
-                    type="button"
-                    className="btn-soft"
-                    onClick={() => onAddToQueue(activeTrack)}
-                  >
-                    <Icon name="plus" />
-                    Queue
-                  </button>
-                </div>
-              ) : null}
-            </div>
 
-            <div className="seek-box">
-              {aPct !== null && bPct !== null ? (
-                <span
-                  className="loop-overlay"
-                  style={{ left: `${aPct}%`, width: `${Math.max(1, bPct - aPct)}%` }}
+              <div className="seek-box">
+                {aPct !== null && bPct !== null ? (
+                  <span
+                    className="loop-overlay"
+                    style={{ left: `${aPct}%`, width: `${Math.max(1, bPct - aPct)}%` }}
+                  />
+                ) : null}
+                {aPct !== null ? <span className="loop-pin" style={{ left: `${aPct}%` }} /> : null}
+                {bPct !== null ? <span className="loop-pin" style={{ left: `${bPct}%` }} /> : null}
+                <RangeSlider
+                  min={0}
+                  max={safeDur}
+                  step={0.25}
+                  value={Math.min(currentTime, safeDur)}
+                  ariaLabel="Playback position"
+                  ariaValueText={`${fmtSec(currentTime)} of ${fmtSec(safeDur)}`}
+                  onChange={onSeek}
                 />
+              </div>
+
+              <div className="lib-transport-row">
+                <span className="mono lib-time">{fmtSec(currentTime)}</span>
+                <div className="lib-transport-center">
+                  <button
+                    type="button"
+                    className="mini-chip mono"
+                    onClick={() => onSeek(Math.max(0, currentTime - 5))}
+                  >
+                    -5s
+                  </button>
+                  <button
+                    type="button"
+                    className="play-btn lib-play-btn"
+                    onClick={onTogglePlay}
+                    aria-label={playing ? 'Pause' : 'Play'}
+                  >
+                    <Icon name={playing ? 'pause' : 'play'} />
+                  </button>
+                  <button
+                    type="button"
+                    className="mini-chip mono"
+                    onClick={() => onSeek(Math.min(safeDur, currentTime + 5))}
+                  >
+                    +5s
+                  </button>
+                </div>
+                <span className="mono lib-time">{fmtSec(safeDur)}</span>
+              </div>
+
+              {activeTrack ? (
+                <div className="lib-stem-card">
+                  {savedStems[activeTrack.id] ? (
+                    <>
+                      <div className="lib-stem-head">
+                        <span className="badge lib-stem-ready">
+                          AI Stem Ready · {(savedStems[activeTrack.id].sizeBytes / 1_000_000).toFixed(1)} MB
+                        </span>
+                        <div className="lib-stem-utils">
+                          <button type="button" className="mini-chip" onClick={() => onExportStem(activeTrack)}>
+                            Export
+                          </button>
+                          <button type="button" className="mini-chip lib-stem-del" onClick={() => onDeleteStem(activeTrack)}>
+                            Delete
+                          </button>
+                        </div>
+                      </div>
+                      <div className="lib-stem-toggle" role="group" aria-label="AI stem playback mode">
+                        <button
+                          type="button"
+                          className={isLocalActive && vocalRemoval >= 0.99 ? 'active' : ''}
+                          aria-pressed={isLocalActive && vocalRemoval >= 0.99}
+                          disabled={!isLocalActive}
+                          title={isLocalActive ? undefined : 'Play this track first to switch between original and instrumental'}
+                          onClick={() => onSetVocalRemoval(1)}
+                        >
+                          Play Instrumental
+                        </button>
+                        <button
+                          type="button"
+                          className={isLocalActive && vocalRemoval < 0.99 ? 'active' : ''}
+                          aria-pressed={isLocalActive && vocalRemoval < 0.99}
+                          disabled={!isLocalActive}
+                          title={isLocalActive ? undefined : 'Play this track first to switch between original and instrumental'}
+                          onClick={() => onSetVocalRemoval(0)}
+                        >
+                          {isLocalActive && vocalRemoval > 0.01 && vocalRemoval < 0.99
+                            ? `Guide Vocal (${Math.round((1 - vocalRemoval) * 100)}%)`
+                            : 'Play Original'}
+                        </button>
+                      </div>
+                    </>
+                  ) : separatingTrackId === activeTrack.id || stemModelStatus?.downloading ? (
+                    <div className="lib-stem-head">
+                      <span className="lib-stem-progress">
+                        {stemModelStatus?.downloading
+                          ? `Downloading AI model (${(stemModelStatus.bytesDownloaded / 1_000_000).toFixed(1)} / ${(stemModelStatus.totalBytes / 1_000_000).toFixed(1)} MB)...`
+                          : separationProgress?.message || 'Separating vocals...'}
+                      </span>
+                      <button type="button" className="mini-chip" onClick={onCancelSeparate}>
+                        Cancel
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="lib-stem-head">
+                      <span className="lib-stem-hint">
+                        {stemModelStatus?.downloaded ? 'Offline AI model ready' : 'First run downloads ~67 MB model'}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn-soft"
+                        disabled={Boolean(separatingTrackId)}
+                        onClick={() => onSeparateTrack(activeTrack)}
+                      >
+                        AI Separate Vocals
+                      </button>
+                    </div>
+                  )}
+                </div>
               ) : null}
-              {aPct !== null ? <span className="loop-pin" style={{ left: `${aPct}%` }} /> : null}
-              {bPct !== null ? <span className="loop-pin" style={{ left: `${bPct}%` }} /> : null}
-              <RangeSlider
-                min={0}
-                max={safeDur}
-                step={0.25}
-                value={Math.min(currentTime, safeDur)}
-                ariaLabel="Playback position"
-                ariaValueText={`${fmtSec(currentTime)} of ${fmtSec(safeDur)}`}
-                onChange={onSeek}
-              />
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-                <button
-                  type="button"
-                  className="play-btn"
-                  onClick={onTogglePlay}
-                  aria-label={playing ? 'Pause' : 'Play'}
-                >
-                  <Icon name={playing ? 'pause' : 'play'} />
-                </button>
-                <span className="mono" style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>
-                  {fmtSec(currentTime)} / {fmtSec(safeDur)}
-                </span>
+            {activeTrack ? (
+              <div className="lib-lyrics-col">
+                <LyricsPanel
+                  track={activeTrack}
+                  currentTime={currentTime}
+                  onSeek={onSeek}
+                  onToast={onToast}
+                />
               </div>
-              {loop.a !== null ? (
-                <span className="badge gold mono">
-                  A–B {fmtSec(loop.a)}
-                  {loop.b !== null ? `–${fmtSec(loop.b)}` : '…'}
-                </span>
-              ) : null}
-            </div>
+            ) : null}
           </div>
         ) : null}
       </section>

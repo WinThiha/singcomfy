@@ -2,19 +2,48 @@ import { ProfileSetup } from './ProfileSetup'
 import { cameraTiming, profiles, newProfile, type CaptureSetup } from '../recorder/profiles'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import brandIconUrl from '../../../build/icons/64x64.png'
-import type { FxParams, RecorderLayout, RecorderVideoRect } from '@shared/types'
+import type {
+  ExportAspectRatio,
+  FxParams,
+  PipCorner,
+  RecorderLayout,
+  RecorderVideoRect,
+  VinylStyle,
+  VisualizerPalette,
+} from '@shared/types'
 import type { LocalAudioEngine } from '../audio/localAudioEngine'
 import { formatVoiceGain, startMixPlayback, styles, type ListeningMode, type StyleSelection } from '../recorder/mixEngine'
 import { MIX_PRESETS_EVENT, isCustomStyle, loadCustomPresets, presetFromSelection, customPresetId } from '../recorder/mixPresets'
-import { cameraFilter, CameraBackground, defaultCamera, looks, type CameraEffects } from '../recorder/cameraEffects'
+import { applyLutToThumbnail, CameraBackground, defaultCamera, looks, type CameraEffects } from '../recorder/cameraEffects'
 import { RangeSlider } from './RangeSlider'
+import { FocalCropPicker } from './FocalCropPicker'
+import { ActiveStyleRow, StylePickerModal } from './StylePickerModal'
 import {
+  ASPECT_RATIO_OPTIONS,
+  PIP_CORNER_OPTIONS,
+  RECORDING_STYLE_OPTIONS,
+  VINYL_STYLE_OPTIONS,
+  getAspectDimensions,
+  getCornerPipCircle,
+  getFloatingCardRect,
   renderCompositorFrame,
   RecorderSession,
   type CompositorFrameState,
+  type NormalizedPoint,
   type RecordedTake,
 } from '../recorder/recorderEngine'
-import { VISUALIZER_OPTIONS, type VisualizerStyle } from '../recorder/visualizers'
+import {
+  VISUALIZER_OPTIONS,
+  VISUALIZER_PALETTES,
+  type VisualizerStyle,
+} from '../recorder/visualizers'
+import {
+  buildLogBandEdges,
+  createSpectrumBallistics,
+  mapAnalyserToLogBands,
+  resetSpectrumBallistics,
+  updateSpectrumBallistics,
+} from '../recorder/fft'
 import { Icon } from './Icons'
 import { fmtSemis } from './SoundStudioDock'
 
@@ -81,13 +110,14 @@ export function RecorderDockPanel({
   children,
 }: RecorderDockPanelProps): React.ReactElement {
   const [layout, setLayout] = useState<RecorderLayout>('split')
+  const [aspectRatio, setAspectRatio] = useState<ExportAspectRatio>('9:16')
+  const [pipCorner, setPipCorner] = useState<PipCorner>('bottom-right')
   const [fallbackMode, setListeningMode] = useState<ListeningMode>('headphones')
   const [style, setStyle] = useState<StyleSelection>('Studio Pop')
   const [customPresets, setCustomPresets] = useState(loadCustomPresets)
   const [effects, setEffects] = useState(defaultCamera)
   const [fineTuneOpen, setFineTuneOpen] = useState(false)
   const [personStatus, setPersonStatus] = useState('')
-  const [faceStatus, setFaceStatus] = useState('')
   const [monitor, setMonitor] = useState(false)
   const [checking, setChecking] = useState(false)
   const [level, setLevel] = useState<number>()
@@ -97,6 +127,15 @@ export function RecorderDockPanel({
   const effectsRef = useRef(effects)
   effectsRef.current = effects
   const [visualizerStyle, setVisualizerStyle] = useState<VisualizerStyle>('bars')
+  const [vinylStyle, setVinylStyle] = useState<VinylStyle>('classic')
+  const [visualizerPalette, setVisualizerPalette] = useState<VisualizerPalette>('neon')
+  const [cardPos, setCardPos] = useState<NormalizedPoint | undefined>(undefined)
+  const [pipPos, setPipPos] = useState<NormalizedPoint | undefined>(undefined)
+  const [backdropFocus, setBackdropFocus] = useState<NormalizedPoint>({ x: 0.5, y: 0.5 })
+  const [backdropPreview, setBackdropPreview] = useState<{ url: string; type: 'image' | 'video' } | null>(null)
+  const [draggingOverlay, setDraggingOverlay] = useState(false)
+  const [stylePickerOpen, setStylePickerOpen] = useState(false)
+  const dragOffsetRef = useRef<{ dx: number; dy: number } | null>(null)
   const [showTitle, setShowTitle] = useState(false)
   const [customTitle, setCustomTitle] = useState('')
   const [showWatermark, setShowWatermark] = useState(true)
@@ -122,6 +161,7 @@ export function RecorderDockPanel({
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const backdropInputRef = useRef<HTMLInputElement | null>(null)
   const backdropMediaRef = useRef<HTMLImageElement | HTMLVideoElement | null>(null)
+  const backdropFileRef = useRef<File | null>(null)
   const backdropUrlRef = useRef<string | null>(null)
   const cameraVideoRef = useRef<HTMLVideoElement | null>(null)
   const browserVideoRef = useRef<HTMLVideoElement | null>(null)
@@ -131,7 +171,8 @@ export function RecorderDockPanel({
   const browserRectRef = useRef<RecorderVideoRect | null>(null)
   const meterCtxRef = useRef<AudioContext | null>(null)
   const analyserRef = useRef<AnalyserNode | null>(null)
-  const visualizerBinsRef = useRef<Float32Array>(new Float32Array(28))
+  const spectrumRef = useRef(createSpectrumBallistics(28))
+  const bandEdgesRef = useRef<Int32Array | null>(null)
   const brandImgRef = useRef<HTMLImageElement | null>(null)
   const sessionRef = useRef<RecorderSession | null>(null)
   const countdownTimerRef = useRef<number | null>(null)
@@ -139,6 +180,8 @@ export function RecorderDockPanel({
   const recordStartMsRef = useRef<number>(0)
 
   const layoutRef = useRef(layout)
+  const aspectRatioRef = useRef(aspectRatio)
+  const pipCornerRef = useRef(pipCorner)
   const mic = micStreamRef.current?.getAudioTracks()[0]
   const cam = cameraStreamRef.current?.getVideoTracks()[0]
   const outputLabel = output?.label || (outputDeviceId ? outputDeviceLabel : 'System output')
@@ -210,6 +253,11 @@ export function RecorderDockPanel({
 
   const listeningModeRef = useRef(listeningMode)
   const visualizerStyleRef = useRef(visualizerStyle)
+  const vinylStyleRef = useRef(vinylStyle)
+  const visualizerPaletteRef = useRef(visualizerPalette)
+  const cardPosRef = useRef(cardPos)
+  const pipPosRef = useRef(pipPos)
+  const backdropFocusRef = useRef(backdropFocus)
   const showTitleRef = useRef(showTitle)
   const customTitleRef = useRef(customTitle)
   const watermarkRef = useRef(showWatermark)
@@ -217,8 +265,15 @@ export function RecorderDockPanel({
   const targetKindRef = useRef(activeTargetKind)
   const localVideoRef = useRef(localVideoEl)
   layoutRef.current = layout
+  aspectRatioRef.current = aspectRatio
+  pipCornerRef.current = pipCorner
   listeningModeRef.current = listeningMode
   visualizerStyleRef.current = visualizerStyle
+  vinylStyleRef.current = vinylStyle
+  visualizerPaletteRef.current = visualizerPalette
+  cardPosRef.current = cardPos
+  pipPosRef.current = pipPos
+  backdropFocusRef.current = backdropFocus
   showTitleRef.current = showTitle
   customTitleRef.current = customTitle
   watermarkRef.current = showWatermark
@@ -239,10 +294,12 @@ export function RecorderDockPanel({
     return () => { void window.singcomfy.recorder.setRecording(false) }
   }, [isRecording])
 
+  const isAudioOnlyLayout = layout === 'visualizer' || layout === 'vinyl_card'
+  const needsKaraokeLayout = layout === 'split' || layout === 'floating_card' || layout === 'corner_pip'
   const studioActive = visible || isRecording || countdown !== null
   const needsDevices = studioActive || profileModalOpen
-  const needsCamera = needsDevices && layout !== 'visualizer'
-  const needsBrowserVideo = studioActive && activeTargetKind === 'web' && layout === 'split'
+  const needsCamera = needsDevices && !isAudioOnlyLayout
+  const needsBrowserVideo = studioActive && activeTargetKind === 'web' && needsKaraokeLayout
 
   // Enumerate cameras & microphones when panel or profile modal is active
   const refreshDevices = useCallback(async () => {
@@ -295,10 +352,13 @@ export function RecorderDockPanel({
         meterCtxRef.current = ctx
         const src = ctx.createMediaStreamSource(stream)
         const analyser = ctx.createAnalyser()
-        analyser.fftSize = 256
-        analyser.smoothingTimeConstant = 0.72
+        analyser.fftSize = 2048
+        analyser.smoothingTimeConstant = 0.25
+        analyser.minDecibels = -82
+        analyser.maxDecibels = -18
         src.connect(analyser)
         analyserRef.current = analyser
+        bandEdgesRef.current = buildLogBandEdges(analyser.fftSize, ctx.sampleRate, 28)
       } catch {
         if (!cancelled) setDeviceError('Microphone unavailable. Check OS mic permissions.')
       }
@@ -381,13 +441,10 @@ export function RecorderDockPanel({
   }, [selectedCameraId, needsCamera])
 
   const trackPerson = needsCamera && effects.background !== 'None'
-  const trackFace = needsCamera && effects.beautify > 0
   useEffect(() => {
     if (trackPerson) return background.track('person', setPersonStatus)
   }, [background, trackPerson, selectedCameraId])
-  useEffect(() => {
-    if (trackFace) return background.track('face', setFaceStatus)
-  }, [background, trackFace, selectedCameraId])
+  useEffect(() => () => background.dispose(), [background])
 
   // Acquire webcam when needed
   useEffect(() => {
@@ -501,24 +558,38 @@ export function RecorderDockPanel({
 
   const getFrameState = useCallback((): CompositorFrameState => {
     const isWeb = targetKindRef.current === 'web'
+    const currentLayout = layoutRef.current
+    const isAudioOnly = currentLayout === 'visualizer' || currentLayout === 'vinyl_card'
+    const wantsKaraoke = currentLayout === 'split' || currentLayout === 'floating_card' || currentLayout === 'corner_pip'
     const karaokeVideo = isWeb ? browserVideoRef.current : localVideoRef.current
     const karaokeCrop = isWeb ? browserRectRef.current : null
     const rawTitle = customTitleRef.current.trim() || songTitleRef.current.trim()
-    const displayTitle = layoutRef.current === 'visualizer'
+    const displayTitle = currentLayout === 'visualizer'
       ? (showTitleRef.current ? rawTitle : '')
       : rawTitle
+    const spec = spectrumRef.current
     return {
-      layout: layoutRef.current,
+      layout: currentLayout,
+      aspectRatio: aspectRatioRef.current,
+      pipCorner: pipCornerRef.current,
+      cardPos: cardPosRef.current,
+      pipPos: pipPosRef.current,
+      backdropFocus: backdropFocusRef.current,
       showWatermark: watermarkRef.current,
+      showTitle: currentLayout === 'visualizer' || currentLayout === 'floating_card' ? showTitleRef.current || currentLayout === 'floating_card' : true,
       songTitle: displayTitle,
       effects: effectsRef.current,
       background,
-      cameraVideo: layoutRef.current === 'visualizer' ? null : cameraVideoRef.current,
-      karaokeVideo: layoutRef.current === 'split' ? karaokeVideo : null,
+      cameraVideo: isAudioOnly ? null : cameraVideoRef.current,
+      karaokeVideo: wantsKaraoke ? karaokeVideo : null,
       karaokeCrop,
       backdropMedia: backdropMediaRef.current,
       visualizerStyle: visualizerStyleRef.current,
-      visualizerBins: visualizerBinsRef.current,
+      vinylStyle: vinylStyleRef.current,
+      visualizerPalette: visualizerPaletteRef.current,
+      visualizerBins: spec.bins,
+      visualizerPeaks: spec.peaks,
+      bassEnergy: spec.bass,
       timeSec: performance.now() / 1000,
       brandIcon: brandImgRef.current,
     }
@@ -531,11 +602,14 @@ export function RecorderDockPanel({
       backdropMediaRef.current.load()
     }
     backdropMediaRef.current = null
+    backdropFileRef.current = null
     if (backdropUrlRef.current) {
       URL.revokeObjectURL(backdropUrlRef.current)
       backdropUrlRef.current = null
     }
     setBackdropName(null)
+    setBackdropPreview(null)
+    setBackdropFocus({ x: 0.5, y: 0.5 })
   }, [])
 
   const handleBackdropFile = useCallback((file: File | null) => {
@@ -543,8 +617,12 @@ export function RecorderDockPanel({
     if (!file) return
     const url = URL.createObjectURL(file)
     backdropUrlRef.current = url
+    backdropFileRef.current = file
     setBackdropName(file.name)
-    if (file.type.startsWith('video/')) {
+    const isVid = file.type.startsWith('video/')
+    setBackdropPreview({ url, type: isVid ? 'video' : 'image' })
+    setBackdropFocus({ x: 0.5, y: 0.5 })
+    if (isVid) {
       const video = document.createElement('video')
       video.src = url
       video.muted = true
@@ -561,27 +639,35 @@ export function RecorderDockPanel({
 
   useEffect(() => clearBackdrop, [clearBackdrop])
 
-  // Preview animation loop + mic meter + visualizer bins
+  // Preview animation loop + mic meter + real 28-band log-spaced FFT spectrum with peak-hold
   useEffect(() => {
     if (!needsDevices) return
     let rafId = 0
-    const freqData = new Uint8Array(128)
-    const timeData = new Uint8Array(128)
+    let freqData = new Uint8Array(1024)
+    let timeData = new Uint8Array(2048)
+    const rawBands = new Float32Array(28)
     let lastMeterUpdate = 0
+    let lastFrameTime = performance.now()
     let lastThumbnail = 0
 
     const renderLoop = (now: number): void => {
+      const dtSec = Math.max(0.008, Math.min(0.1, (now - lastFrameTime) / 1000))
+      lastFrameTime = now
       const analyser = analyserRef.current
-      const bins = visualizerBinsRef.current
+      const spec = spectrumRef.current
       if (analyser) {
+        if (freqData.length !== analyser.frequencyBinCount) {
+          freqData = new Uint8Array(analyser.frequencyBinCount)
+        }
+        if (timeData.length !== analyser.fftSize) {
+          timeData = new Uint8Array(analyser.fftSize)
+        }
         analyser.getByteFrequencyData(freqData)
         analyser.getByteTimeDomainData(timeData)
-        const binCount = bins.length
-        const step = Math.max(1, Math.floor(48 / binCount))
-        for (let i = 0; i < binCount; i++) {
-          const val = freqData[Math.min(freqData.length - 1, 2 + i * step)] / 255
-          bins[i] = bins[i] * 0.65 + val * 0.35
-        }
+        const edges = bandEdgesRef.current ?? buildLogBandEdges(analyser.fftSize, analyser.context.sampleRate, 28)
+        bandEdgesRef.current = edges
+        mapAnalyserToLogBands(freqData, edges, rawBands)
+        updateSpectrumBallistics(spec, rawBands, dtSec)
         if (now - lastMeterUpdate > (sessionRef.current ? 180 : 80)) {
           lastMeterUpdate = now
           let sumSq = 0
@@ -595,7 +681,7 @@ export function RecorderDockPanel({
           setMicLevel(Math.round(Math.min(1, rms * 3.4) * 50) / 50)
         }
       } else {
-        for (let i = 0; i < bins.length; i++) bins[i] *= 0.85
+        resetSpectrumBallistics(spec)
       }
 
       const cameraEl = cameraVideoRef.current
@@ -604,9 +690,14 @@ export function RecorderDockPanel({
         lastThumbnail = now
         const side = Math.min(cameraEl.videoWidth, cameraEl.videoHeight)
         const x = (cameraEl.videoWidth - side) / 2, y = (cameraEl.videoHeight - side) / 2
-        for (const preview of strip.querySelectorAll('canvas')) {
-          preview.getContext('2d')?.drawImage(cameraEl, x, y, side, side, 0, 0, preview.width, preview.height)
-        }
+        const canvases = strip.querySelectorAll('canvas')
+        canvases.forEach((preview, idx) => {
+          const pctx = preview.getContext('2d', { willReadFrequently: true })
+          if (!pctx) return
+          pctx.drawImage(cameraEl, x, y, side, side, 0, 0, preview.width, preview.height)
+          const look = looks[idx]
+          if (look) applyLutToThumbnail(pctx, look, 0.85)
+        })
       }
       const canvas = previewCanvasRef.current
       if (canvas && studioActive && !sessionRef.current) {
@@ -629,10 +720,12 @@ export function RecorderDockPanel({
       session = new RecorderSession(
         layoutRef.current,
         listeningModeRef.current,
-        songTitleRef.current,
+        customTitleRef.current.trim() || songTitleRef.current,
         getFrameState,
         micStreamRef.current,
         previewCanvasRef.current,
+        outputDeviceId,
+        aspectRatioRef.current,
       )
       sessionRef.current = session
       await session.start()
@@ -697,7 +790,17 @@ export function RecorderDockPanel({
       const take = await session.stop()
       setIsRecording(false)
       onRecordingStateChange(false)
-      onTakeCompleted({ ...take, setup: snapshot.current && { ...snapshot.current }, style, checkedLevel: style === 'Raw' ? undefined : level })
+      const bFile = backdropFileRef.current
+      const backdropSnapshotUrl = bFile ? URL.createObjectURL(bFile) : undefined
+      const backdropSnapshotType = bFile ? (bFile.type.startsWith('video/') ? 'video' as const : 'image' as const) : undefined
+      onTakeCompleted({
+        ...take,
+        backdropSnapshotUrl,
+        backdropSnapshotType,
+        setup: snapshot.current && { ...snapshot.current },
+        style,
+        checkedLevel: style === 'Raw' ? undefined : level,
+      })
     } catch (err) {
       setIsRecording(false)
       onRecordingStateChange(false)
@@ -723,54 +826,152 @@ export function RecorderDockPanel({
   const musicPct = Math.min(100, Math.round(musicLevel * 100))
   const vocalPct = Math.round(fx.vocalRemoval * 100)
   const isLiveOrCounting = isRecording || countdown !== null
+  const canDragOverlay = layout === 'floating_card' || layout === 'corner_pip'
+
+  const handlePreviewPointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!canDragOverlay) return
+    const rect = e.currentTarget.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return
+    const dims = getAspectDimensions(aspectRatio)
+    const px = ((e.clientX - rect.left) / rect.width) * dims.width
+    const py = ((e.clientY - rect.top) / rect.height) * dims.height
+    if (layout === 'floating_card') {
+      const card = getFloatingCardRect(dims.width, dims.height, showWatermark, cardPos)
+      if (px < card.x || px > card.x + card.w || py < card.y || py > card.y + card.h) return
+      dragOffsetRef.current = { dx: px - (card.x + card.w / 2), dy: py - (card.y + card.h / 2) }
+    } else {
+      const pip = getCornerPipCircle(dims.width, dims.height, showWatermark, pipCorner, pipPos)
+      if (Math.hypot(px - pip.cx, py - pip.cy) > pip.r * 1.15) return
+      dragOffsetRef.current = { dx: px - pip.cx, dy: py - pip.cy }
+    }
+    e.currentTarget.setPointerCapture(e.pointerId)
+    setDraggingOverlay(true)
+  }
+
+  const handlePreviewPointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!draggingOverlay || !dragOffsetRef.current) return
+    const rect = e.currentTarget.getBoundingClientRect()
+    if (rect.width <= 0 || rect.height <= 0) return
+    const dims = getAspectDimensions(aspectRatio)
+    const px = ((e.clientX - rect.left) / rect.width) * dims.width - dragOffsetRef.current.dx
+    const py = ((e.clientY - rect.top) / rect.height) * dims.height - dragOffsetRef.current.dy
+    const next = {
+      x: Math.max(0.05, Math.min(0.95, px / dims.width)),
+      y: Math.max(0.05, Math.min(0.95, py / dims.height)),
+    }
+    if (layout === 'floating_card') setCardPos(next)
+    else setPipPos(next)
+  }
+
+  const handlePreviewPointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+      e.currentTarget.releasePointerCapture(e.pointerId)
+    }
+    dragOffsetRef.current = null
+    setDraggingOverlay(false)
+  }
 
   return (
     <div className="studio-workspace">
       <div className="studio-stage-row">
         {children}
 
-        {studioActive ? (
-          <aside className="rec-preview-pane" aria-label="9:16 live recording preview">
-            <div className="rec-preview-header">
-              <div className="seg" role="group" aria-label="Recording layout">
-                <button
-                  type="button"
-                  aria-pressed={layout === 'split'}
-                  disabled={isLiveOrCounting}
-                  onClick={() => setLayout('split')}
-                >
-                  Split
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={layout === 'camera'}
-                  disabled={isLiveOrCounting}
-                  onClick={() => setLayout('camera')}
-                >
-                  Selfie
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={layout === 'visualizer'}
-                  disabled={isLiveOrCounting}
-                  onClick={() => setLayout('visualizer')}
-                >
-                  Audio
-                </button>
+        {studioActive ? (() => {
+          const aspectDims = ASPECT_RATIO_OPTIONS.find((a) => a.id === aspectRatio) ?? ASPECT_RATIO_OPTIONS[0]
+          const previewScale = Math.min(360 / aspectDims.width, 480 / aspectDims.height)
+          const previewW = Math.round(aspectDims.width * previewScale)
+          const previewH = Math.round(aspectDims.height * previewScale)
+          return (
+          <aside className="rec-preview-pane" aria-label="Live recording preview">
+            <div className="rec-preview-header stacked">
+              <div className="rec-style-strip" role="group" aria-label="Recording style">
+                {RECORDING_STYLE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    className="rec-style-chip"
+                    aria-pressed={layout === opt.id}
+                    disabled={isLiveOrCounting}
+                    title={opt.label}
+                    onClick={() => setLayout(opt.id)}
+                  >
+                    {opt.short}
+                  </button>
+                ))}
               </div>
-              <span className="rec-preview-status mono">
-                {isRecording ? `REC ${fmtElapsed(elapsedSec)}` : '9:16'}
-              </span>
+              <div className="rec-aspect-row">
+                <div className="rec-aspect-strip" role="group" aria-label="Export aspect ratio">
+                  {ASPECT_RATIO_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      className="rec-mini-seg"
+                      aria-pressed={aspectRatio === opt.id}
+                      disabled={isLiveOrCounting}
+                      onClick={() => setAspectRatio(opt.id)}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+                {layout === 'corner_pip' ? (
+                  <div className="rec-corner-strip" role="group" aria-label="PiP corner">
+                    {PIP_CORNER_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        className="rec-mini-seg"
+                        aria-pressed={!pipPos && pipCorner === opt.id}
+                        disabled={isLiveOrCounting}
+                        onClick={() => { setPipPos(undefined); setPipCorner(opt.id) }}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
+                    {pipPos ? (
+                      <button
+                        type="button"
+                        className="rec-mini-seg"
+                        onClick={() => setPipPos(undefined)}
+                        title="Snap PiP back to corner"
+                      >
+                        Reset
+                      </button>
+                    ) : null}
+                  </div>
+                ) : layout === 'floating_card' && cardPos ? (
+                  <button
+                    type="button"
+                    className="rec-mini-seg"
+                    onClick={() => setCardPos(undefined)}
+                    title="Reset Floating Card position"
+                  >
+                    Reset card
+                  </button>
+                ) : (
+                  <span className="rec-preview-status mono">
+                    {isRecording ? `REC ${fmtElapsed(elapsedSec)}` : `${aspectDims.width}×${aspectDims.height}`}
+                  </span>
+                )}
+              </div>
             </div>
 
             <div className="rec-preview-stage">
-              <div className="rec-preview-wrap">
+              <div
+                className="rec-preview-wrap"
+                style={{ aspectRatio: `${aspectDims.width} / ${aspectDims.height}` }}
+              >
                 <canvas
                   ref={previewCanvasRef}
-                  width={270}
-                  height={480}
-                  className="rec-preview-canvas"
-                  aria-label="9:16 vertical recording preview"
+                  width={previewW}
+                  height={previewH}
+                  className={`rec-preview-canvas${canDragOverlay ? ' draggable' : ''}${draggingOverlay ? ' dragging' : ''}`}
+                  aria-label={`${aspectRatio} live recording preview`}
+                  title={canDragOverlay ? `Drag to reposition ${layout === 'floating_card' ? 'card' : 'PiP circle'}` : undefined}
+                  onPointerDown={handlePreviewPointerDown}
+                  onPointerMove={handlePreviewPointerMove}
+                  onPointerUp={handlePreviewPointerUp}
+                  onPointerCancel={handlePreviewPointerUp}
                 />
                 {isRecording ? (
                   <span className="rec-live-pill">
@@ -807,15 +1008,15 @@ export function RecorderDockPanel({
               </div>
             </div>
 
-            {(deviceError || personStatus || faceStatus) ? (
+            {(deviceError || personStatus) ? (
               <div className="rec-preview-notices">
                 {deviceError ? <div className="rec-warn">{deviceError}</div> : null}
                 {personStatus ? <small role="status">{personStatus}</small> : null}
-                {faceStatus ? <small role="status">{faceStatus}</small> : null}
               </div>
             ) : null}
           </aside>
-        ) : null}
+          )
+        })() : null}
       </div>
 
       {studioActive ? (
@@ -847,17 +1048,55 @@ export function RecorderDockPanel({
                 ) : null}
               </div>
 
-              <span className="badge key mono">KEY {fmtSemis(fx.pitchSemitones)}</span>
-              <span className="mini-chip mono">Vocal {vocalPct === 0 ? 'Off' : `${vocalPct}%`}</span>
+              <div className="rec-live-key" role="group" aria-label="Live key transpose" style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                <button
+                  type="button"
+                  className="mini-chip mono"
+                  title="Lower key by 1 semitone"
+                  onClick={() => onStepPitch(-1)}
+                >
+                  −
+                </button>
+                <button
+                  type="button"
+                  className="badge key mono"
+                  title="Reset key to 0"
+                  onClick={() => onUpdateFx({ pitchSemitones: 0 })}
+                >
+                  KEY {fmtSemis(fx.pitchSemitones)}
+                </button>
+                <button
+                  type="button"
+                  className="mini-chip mono"
+                  title="Raise key by 1 semitone"
+                  onClick={() => onStepPitch(1)}
+                >
+                  +
+                </button>
+              </div>
+              <button
+                type="button"
+                className="mini-chip mono"
+                aria-pressed={vocalPct > 5}
+                title="Toggle vocal removal"
+                onClick={() => onUpdateFx({ vocalRemoval: fx.vocalRemoval > 0.05 ? 0 : 0.85 })}
+              >
+                Vocal {vocalPct === 0 ? 'Off' : `${vocalPct}%`}
+              </button>
               {isRecording && peaking ? (
                 <span className="rec-warn compact">High input · move back</span>
               ) : null}
             </div>
 
             <div className="rec-live-right">
-              {isRecording && monitor ? (
-                <button type="button" className="btn-soft" onClick={() => setMonitor(false)}>
-                  Mute voice monitor
+              {isRecording && listeningMode === 'headphones' && headphones ? (
+                <button
+                  type="button"
+                  className="btn-soft"
+                  aria-pressed={monitor}
+                  onClick={() => setMonitor((v) => !v)}
+                >
+                  {monitor ? 'Mute monitor' : 'Monitor off'}
                 </button>
               ) : null}
               {countdown !== null ? (
@@ -975,9 +1214,9 @@ export function RecorderDockPanel({
               ) : null}
             </div>
 
-            {/* Card 2: Camera & Look (or Audio Visualizer when in Audio layout) */}
+            {/* Card 2: Camera & Look (or Audio Visualizer / Vinyl when in Audio layout) */}
             <div className="rack-card">
-              {layout !== 'visualizer' ? (
+              {!isAudioOnlyLayout ? (
                 <>
                   <div className="rack-card-head">
                     <span className="rack-label">2 · Camera &amp; Look</span>
@@ -1008,7 +1247,6 @@ export function RecorderDockPanel({
                           width={64}
                           height={64}
                           aria-hidden="true"
-                          style={{ filter: cameraFilter({ ...defaultCamera, look }) }}
                         />
                         <span>{look}</span>
                       </button>
@@ -1017,16 +1255,6 @@ export function RecorderDockPanel({
 
                   <div className="rack-cam-controls">
                     <div className="rack-slider-pair">
-                      <label className="rack-mini-slider">
-                        <span>Beautify <strong className="mono">{effects.beautify}%</strong></span>
-                        <RangeSlider
-                          ariaLabel="Beautify"
-                          min={0}
-                          max={100}
-                          value={effects.beautify}
-                          onChange={value => setEffects({ ...effects, beautify: value })}
-                        />
-                      </label>
                       <label className="rack-mini-slider">
                         <span>Light <strong className="mono">{effects.light}%</strong></span>
                         <RangeSlider
@@ -1037,6 +1265,18 @@ export function RecorderDockPanel({
                           onChange={value => setEffects({ ...effects, light: value })}
                         />
                       </label>
+                      {effects.look !== 'Original' ? (
+                        <label className="rack-mini-slider">
+                          <span>Filter <strong className="mono">{effects.strength}%</strong></span>
+                          <RangeSlider
+                            ariaLabel="Filter strength"
+                            min={0}
+                            max={100}
+                            value={effects.strength}
+                            onChange={value => setEffects({ ...effects, strength: value })}
+                          />
+                        </label>
+                      ) : null}
                     </div>
 
                     <div className="rack-footer-row">
@@ -1063,74 +1303,119 @@ export function RecorderDockPanel({
                         </button>
                       ) : null}
 
-                      <button
-                        type="button"
-                        className="mini-chip"
-                        onClick={() => setFineTuneOpen(true)}
-                      >
-                        Fine-tune…
-                      </button>
+                      {effects.look !== 'Original' ? (
+                        <button
+                          type="button"
+                          className="mini-chip"
+                          onClick={() => setFineTuneOpen(true)}
+                        >
+                          Fine-tune…
+                        </button>
+                      ) : null}
+                    </div>
+                    <div className="rec-palette-row" role="group" aria-label="Accent color palette">
+                      <span className="rack-subtle">Accent</span>
+                      <div className="rec-palette-swatches">
+                        {VISUALIZER_PALETTES.map((pal) => (
+                          <button
+                            key={pal.id}
+                            type="button"
+                            className="rec-palette-dot"
+                            aria-label={`${pal.label} palette`}
+                            aria-pressed={visualizerPalette === pal.id}
+                            title={pal.label}
+                            style={{ background: pal.swatch }}
+                            onClick={() => setVisualizerPalette(pal.id)}
+                          />
+                        ))}
+                      </div>
                     </div>
                   </div>
                 </>
               ) : (
                 <>
                   <div className="rack-card-head">
-                    <span className="rack-label">2 · Audio Visualizer</span>
-                    <span className="rack-subtle">9:16 Audio Mode</span>
-                  </div>
-
-                  <div className="rack-two-col">
-                    <select
-                      className="rec-select"
-                      aria-label="Visualizer style"
-                      value={visualizerStyle}
-                      onChange={(e) => setVisualizerStyle(e.target.value as VisualizerStyle)}
-                    >
-                      {VISUALIZER_OPTIONS.map((opt) => (
-                        <option key={opt.id} value={opt.id}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-
-                    <div className="rack-upload-inline">
-                      <button
-                        type="button"
-                        className="btn-soft"
-                        style={{ flex: 1, minInlineSize: 0, justifyContent: 'center' }}
-                        onClick={() => backdropInputRef.current?.click()}
-                      >
-                        <Icon name="upload" />
-                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {backdropName ?? 'Backdrop'}
-                        </span>
-                      </button>
-                      {backdropName ? (
+                    <span className="rack-label">
+                      {layout === 'vinyl_card' ? '2 · Vinyl Card & Cover' : '2 · Audio Visualizer'}
+                    </span>
+                    <div className="rec-palette-swatches" role="group" aria-label="Visualizer palette">
+                      {VISUALIZER_PALETTES.map((pal) => (
                         <button
+                          key={pal.id}
                           type="button"
-                          className="icon-btn"
-                          aria-label="Clear background"
-                          onClick={clearBackdrop}
-                        >
-                          <Icon name="close" />
-                        </button>
-                      ) : null}
+                          className="rec-palette-dot"
+                          aria-label={`${pal.label} palette`}
+                          aria-pressed={visualizerPalette === pal.id}
+                          title={pal.label}
+                          style={{ background: pal.swatch }}
+                          onClick={() => setVisualizerPalette(pal.id)}
+                        />
+                      ))}
                     </div>
                   </div>
 
+                  {layout === 'visualizer' ? (
+                    <ActiveStyleRow
+                      kind="viz"
+                      value={visualizerStyle}
+                      palette={visualizerPalette}
+                      onOpen={() => setStylePickerOpen(true)}
+                    />
+                  ) : layout === 'vinyl_card' ? (
+                    <ActiveStyleRow
+                      kind="vinyl"
+                      value={vinylStyle}
+                      palette={visualizerPalette}
+                      onOpen={() => setStylePickerOpen(true)}
+                    />
+                  ) : null}
+
+                  <div className="rack-upload-inline">
+                    <button
+                      type="button"
+                      className="btn-soft"
+                      style={{ flex: 1, minInlineSize: 0, justifyContent: 'center' }}
+                      onClick={() => backdropInputRef.current?.click()}
+                    >
+                      <Icon name="upload" />
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {backdropName ?? (layout === 'vinyl_card' ? 'Cover art / loop' : 'Backdrop')}
+                      </span>
+                    </button>
+                    {backdropName ? (
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        aria-label="Clear background"
+                        onClick={clearBackdrop}
+                      >
+                        <Icon name="close" />
+                      </button>
+                    ) : null}
+                  </div>
+                  {backdropPreview ? (
+                    <FocalCropPicker
+                      mediaUrl={backdropPreview.url}
+                      mediaType={backdropPreview.type}
+                      focus={backdropFocus}
+                      onChange={setBackdropFocus}
+                      label={layout === 'vinyl_card' ? 'Cover Focal Point' : 'Backdrop Focal Point'}
+                    />
+                  ) : null}
+
                   <div className="rack-footer-row">
                     <div className="switch-row compact">
-                      <span>Show title</span>
+                      <span>{layout === 'vinyl_card' ? 'Title' : 'Show title'}</span>
                       <button
                         type="button"
                         className="switch"
                         aria-label="Show song title overlay"
-                        aria-pressed={showTitle}
+                        aria-pressed={layout === 'vinyl_card' ? true : showTitle}
+                        disabled={layout === 'vinyl_card'}
                         onClick={() => setShowTitle((v) => !v)}
                       />
                     </div>
-                    {showTitle ? (
+                    {(showTitle || layout === 'vinyl_card') ? (
                       <input
                         type="text"
                         className="rec-select compact"
@@ -1229,7 +1514,7 @@ export function RecorderDockPanel({
               <button
                 type="button"
                 className="btn primary rec-start-btn"
-                disabled={settingUp || isFinishing || checking || !!(personStatus || faceStatus)}
+                disabled={settingUp || isFinishing || checking || !!personStatus}
                 onClick={handleStartClick}
               >
                 <Icon name="record" />
@@ -1299,27 +1584,6 @@ export function RecorderDockPanel({
                   />
                 </div>
               ) : null}
-              {(['smoothing', 'tone', 'lighting', 'eyes', 'glow'] as const).map(key => {
-                const label = {
-                  smoothing: 'Skin smoothing',
-                  tone: 'Skin tone',
-                  lighting: 'Face lighting',
-                  eyes: 'Eye detail',
-                  glow: 'Soft glow',
-                }[key]
-                return (
-                  <div className="rec-field" key={key}>
-                    <span>{label} · {effects[key]}%</span>
-                    <RangeSlider
-                      ariaLabel={label}
-                      min={0}
-                      max={100}
-                      value={effects[key]}
-                      onChange={value => setEffects({ ...effects, [key]: value })}
-                    />
-                  </div>
-                )
-              })}
               <div className="profile-wizard-actions" style={{ justifyContent: 'flex-end' }}>
                 <button
                   type="button"
@@ -1340,6 +1604,22 @@ export function RecorderDockPanel({
           </div>
         </div>
       ) : null}
+
+      <StylePickerModal
+        open={stylePickerOpen && (layout === 'vinyl_card' || layout === 'visualizer')}
+        kind={layout === 'vinyl_card' ? 'vinyl' : 'viz'}
+        value={layout === 'vinyl_card' ? vinylStyle : visualizerStyle}
+        palette={visualizerPalette}
+        songTitle={customTitle.trim() || songTitle}
+        backdropMedia={backdropMediaRef.current}
+        backdropFocus={backdropFocus}
+        onChange={(id) => {
+          if (layout === 'vinyl_card') setVinylStyle(id)
+          else setVisualizerStyle(id)
+        }}
+        onPaletteChange={setVisualizerPalette}
+        onClose={() => setStylePickerOpen(false)}
+      />
     </div>
   )
 }

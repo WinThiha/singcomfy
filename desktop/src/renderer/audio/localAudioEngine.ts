@@ -1,5 +1,6 @@
 import { createBackingTap, type BackingTap } from '../../dsp/backingTap'
 import captureUrl from '../../dsp/capture.js?url&no-inline'
+import vocalUrl from '../../dsp/vocalRemover.js?url&no-inline'
 import Hls from 'hls.js'
 import stretchModuleUrl from 'signalsmith-stretch?url'
 import { createMediaDsp } from '../../dsp/webDspBridge'
@@ -34,7 +35,6 @@ export class LocalAudioEngine {
   private nativeClock?: GainNode
   private terminalError = false
   private fx = DEFAULT_FX
-  private liveBypass = false
   private mode: LocalDspMode = 'idle'
   private deviceId = ''
   private outputRouting = Promise.resolve(true)
@@ -45,6 +45,11 @@ export class LocalAudioEngine {
   private audioTapCb: ((sampleRate: number, left: Float32Array, right: Float32Array, sourceTime: number, capturedAt: number) => void) | null = null
   private audioTap?: BackingTap
   private audioTapAttachedTo?: AudioNode
+  private stemEl?: HTMLAudioElement
+  private stemSource?: MediaElementAudioSourceNode
+  private stemGain?: GainNode
+  private stemUrl: string | null = null
+  private stemOffsetSec = 0
 
   constructor(
     private readonly mediaEl: HTMLMediaElement,
@@ -61,6 +66,7 @@ export class LocalAudioEngine {
     mediaEl.addEventListener('loadedmetadata', this.onMetadata)
     for (const event of ['playing', 'waiting', 'seeking', 'seeked', 'ratechange', 'volumechange', 'timeupdate']) {
       mediaEl.addEventListener(event, this.syncNativeAudio)
+      mediaEl.addEventListener(event, this.syncStemAudio)
     }
   }
 
@@ -72,6 +78,7 @@ export class LocalAudioEngine {
     this.finishSourceLoad?.()
     this.corsAttemptUrl = undefined
     this.releaseNativeAudio()
+    this.clearInstrumentalStem()
     this.graph?.setConnected(false)
     this.terminalError = false
     this.setMode('loading')
@@ -99,21 +106,117 @@ export class LocalAudioEngine {
       this.mediaEl.src = url
       this.mediaEl.load()
     }
-    this.applyFx(this.fx, this.liveBypass)
+    this.applyFx(this.fx)
   }
 
-  applyFx(fx: FxParams, liveBypass = false): void {
+  applyFx(fx: FxParams): void {
     if (this.disposed) return
     this.fx = fx
-    this.liveBypass = liveBypass
     if (this.graph && this.mediaEl.readyState >= HTMLMediaElement.HAVE_METADATA && this.mode !== 'cors_unsupported') {
-      this.graph.apply(fx, liveBypass)
+      this.graph.apply(fx)
+      this.applyStemBlend()
       this.setMode(this.graph.mode())
     } else {
       this.mediaEl.preservesPitch = true
-      this.mediaEl.playbackRate = fx.masterBypass || liveBypass ? 1 : Math.max(0.5, Math.min(1.5, fx.tempo))
+      this.mediaEl.playbackRate = fx.masterBypass ? 1 : Math.max(0.5, Math.min(1.5, fx.tempo))
     }
     this.syncNativeAudio()
+    this.syncStemAudio()
+  }
+
+  setInstrumentalStem(stemUrl: string | null, primingSamples = 0, sampleRate = 44100): void {
+    if (this.disposed) return
+    const nextOffset = sampleRate > 0 ? Math.max(0, primingSamples / sampleRate) : 0
+    if (this.stemUrl === stemUrl && Math.abs(this.stemOffsetSec - nextOffset) < 0.0005) return
+    this.clearInstrumentalStem()
+    if (!stemUrl) {
+      this.graph?.setStemBypassVocal(false)
+      this.applyStemBlend()
+      return
+    }
+    this.stemUrl = stemUrl
+    this.stemOffsetSec = nextOffset
+    const el = new Audio()
+    el.crossOrigin = 'anonymous'
+    el.preload = 'auto'
+    el.src = stemUrl
+    el.addEventListener('loadedmetadata', this.syncStemAudio)
+    el.addEventListener('canplay', this.syncStemAudio)
+    el.load()
+    this.stemEl = el
+    this.attachStemToGraph()
+    this.syncStemAudio()
+  }
+
+  private clearInstrumentalStem(): void {
+    this.stemUrl = null
+    this.stemOffsetSec = 0
+    if (this.stemGain) {
+      try { this.stemGain.disconnect() } catch { /* ignore */ }
+      this.stemGain = undefined
+    }
+    if (this.stemSource) {
+      try { this.stemSource.disconnect() } catch { /* ignore */ }
+      this.stemSource = undefined
+    }
+    if (this.stemEl) {
+      this.stemEl.removeEventListener('loadedmetadata', this.syncStemAudio)
+      this.stemEl.removeEventListener('canplay', this.syncStemAudio)
+      this.stemEl.pause()
+      this.stemEl.removeAttribute('src')
+      this.stemEl.load()
+      this.stemEl = undefined
+    }
+    if (this.graph && this.ctx) {
+      this.graph.setStemBypassVocal(false)
+      this.graph.sourceGain.gain.setTargetAtTime(1, this.ctx.currentTime, 0.015)
+    }
+  }
+
+  private attachStemToGraph(): void {
+    if (!this.stemEl || !this.ctx || !this.graph || this.stemSource) return
+    try {
+      this.stemSource = this.ctx.createMediaElementSource(this.stemEl)
+      this.stemGain = this.ctx.createGain()
+      this.stemGain.gain.value = 0
+      this.stemSource.connect(this.stemGain).connect(this.graph.inputBus)
+      this.graph.setStemBypassVocal(true)
+      this.applyStemBlend()
+    } catch {
+      this.clearInstrumentalStem()
+    }
+  }
+
+  private applyStemBlend(): void {
+    if (!this.graph || !this.ctx) return
+    const now = this.ctx.currentTime
+    if (this.stemGain && this.stemUrl) {
+      const vocal = this.fx.masterBypass ? 0 : Math.min(1, Math.max(0, this.fx.vocalRemoval))
+      this.graph.setStemBypassVocal(true)
+      this.graph.sourceGain.gain.setTargetAtTime(1 - vocal, now, 0.015)
+      this.stemGain.gain.setTargetAtTime(vocal, now, 0.015)
+    } else {
+      this.graph.setStemBypassVocal(false)
+      this.graph.sourceGain.gain.setTargetAtTime(1, now, 0.015)
+    }
+  }
+
+  private syncStemAudio = (): void => {
+    const stem = this.stemEl
+    if (!stem) return
+    const el = this.mediaEl
+    stem.preservesPitch = true
+    const rate = el.playbackRate
+    if (stem.playbackRate !== rate) stem.playbackRate = rate
+    const targetTime = Math.max(0, el.currentTime + this.stemOffsetSec)
+    if (stem.readyState >= HTMLMediaElement.HAVE_METADATA && !stem.seeking && Math.abs(stem.currentTime - targetTime) > 0.045) {
+      stem.currentTime = targetTime
+    }
+    if (this.wantPlay && !el.paused && !el.ended && !el.seeking && el.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA) {
+      if (stem.paused) void stem.play().catch(() => {})
+    } else if (!stem.paused) {
+      stem.pause()
+    }
   }
 
   setLoop(a: number | null, b: number | null): void {
@@ -180,6 +283,7 @@ export class LocalAudioEngine {
     this.playRevision++
     this.mediaEl.pause()
     this.nativeAudio?.pause()
+    this.stemEl?.pause()
     this.watchLoop()
   }
 
@@ -240,12 +344,14 @@ export class LocalAudioEngine {
     this.mediaEl.removeEventListener('loadedmetadata', this.onMetadata)
     for (const event of ['playing', 'waiting', 'seeking', 'seeked', 'ratechange', 'volumechange', 'timeupdate']) {
       this.mediaEl.removeEventListener(event, this.syncNativeAudio)
+      this.mediaEl.removeEventListener(event, this.syncStemAudio)
     }
     cancelAnimationFrame(this.loopFrame)
     this.pause()
     this.destroyHls()
     this.finishSourceLoad?.()
     this.releaseNativeAudio()
+    this.clearInstrumentalStem()
     this.mediaEl.removeAttribute('src')
     this.mediaEl.load()
     this.teardownAudioTap()
@@ -259,12 +365,13 @@ export class LocalAudioEngine {
     try {
       const ctx = new AudioContext()
       this.ctx = ctx
-      this.graph = createMediaDsp(ctx, this.mediaEl, loadStretch, this.fx, this.liveBypass, (mode) => {
+      this.graph = createMediaDsp(ctx, this.mediaEl, loadStretch, this.fx, (mode) => {
         if (this.graph && this.mode !== 'cors_unsupported' && this.mediaEl.readyState >= HTMLMediaElement.HAVE_METADATA) {
           this.setMode(mode)
         }
-      })
+      }, undefined, vocalUrl)
       if (this.audioTapCb) this.attachAudioTap()
+      if (this.stemEl) this.attachStemToGraph()
       this.setMode(this.graph.mode())
     } catch {
       if (this.ctx) void this.ctx.close().catch(() => {})
@@ -385,7 +492,9 @@ export class LocalAudioEngine {
       this.ensureGraph()
       if (this.graph) {
         this.graph.setConnected(true)
-        this.graph.apply(this.fx, this.liveBypass)
+        this.graph.apply(this.fx)
+        this.attachStemToGraph()
+        this.applyStemBlend()
         this.setMode(this.graph.mode())
       }
       this.applyCurrentOutputDevice()
