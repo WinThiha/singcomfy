@@ -168,8 +168,8 @@ object WebHolder {
     private val clearHintRunnable = Runnable { restoredHint.value = null }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    val url = mutableStateOf(HOME)
-    val title = mutableStateOf("YouTube")
+    val url = mutableStateOf("")
+    val title = mutableStateOf("")
     val progress = mutableStateOf(100)
     val canGoBack = mutableStateOf(false)
     val customView = mutableStateOf<View?>(null)
@@ -733,8 +733,9 @@ fun WebScreen(
     val activity = ctx as? Activity
     val focus = LocalFocusManager.current
     val isCrashed by WebHolder.crashed
-    val web = if (!isCrashed) WebHolder.get(ctx) else null
     val currentUrl by WebHolder.url
+    val hasPage = currentUrl.isNotBlank()
+    val web = if (!isCrashed && hasPage) WebHolder.get(ctx) else null
     val pageTitle by WebHolder.title
     val progress by WebHolder.progress
     val canGoBack by WebHolder.canGoBack
@@ -869,7 +870,7 @@ fun WebScreen(
                     }
                 }
             }
-        } else {
+        } else if (hasPage || isCrashed) {
             Column(Modifier.fillMaxSize().background(Bg)) {
                 // Slim 48 dp top app bar
                 Row(
@@ -1150,11 +1151,13 @@ fun WebScreen(
             }
         }
 
-        // Fullscreen Search & Songbook Overlay
-        if (showSearchSheet && custom == null) {
+        // Fullscreen Search & Songbook Overlay (also serves as the offline start screen before any page loads)
+        if (((!hasPage && !isCrashed) || showSearchSheet) && custom == null) {
             SearchSongbookOverlay(
                 initialText = "",
                 bookmarks = bookmarks,
+                showBack = hasPage,
+                autoFocus = showSearchSheet,
                 onDismiss = {
                     focus.clearFocus()
                     showSearchSheet = false
@@ -1167,6 +1170,7 @@ fun WebScreen(
                 onRemoveBookmark = { targetUrl ->
                     SongMemoryStore.removeBookmark(ctx, targetUrl)
                 },
+                onShowAbout = { showAbout = true },
             )
         }
     }
@@ -1275,16 +1279,20 @@ fun WebScreen(
 private fun SearchSongbookOverlay(
     initialText: String,
     bookmarks: List<com.singcomfy.app.dsp.WebBookmark>,
+    showBack: Boolean = true,
+    autoFocus: Boolean = true,
     onDismiss: () -> Unit,
     onNavigate: (String) -> Unit,
     onRemoveBookmark: (String) -> Unit,
+    onShowAbout: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
     var query by remember { mutableStateOf(initialText) }
+    var showMenu by remember { mutableStateOf(false) }
     val focusRequester = remember { FocusRequester() }
 
-    LaunchedEffect(Unit) {
-        runCatching { focusRequester.requestFocus() }
+    LaunchedEffect(autoFocus) {
+        if (autoFocus) runCatching { focusRequester.requestFocus() }
     }
 
     fun submit(karaokeSuffix: Boolean) {
@@ -1316,8 +1324,10 @@ private fun SearchSongbookOverlay(
     ) {
         Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                IconButton(onClick = onDismiss) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Close search")
+                if (showBack) {
+                    IconButton(onClick = onDismiss) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Close search")
+                    }
                 }
                 OutlinedTextField(
                     value = query,
@@ -1335,6 +1345,23 @@ private fun SearchSongbookOverlay(
                     keyboardActions = KeyboardActions(onSearch = { submit(karaokeSuffix = false) }),
                     modifier = Modifier.weight(1f).focusRequester(focusRequester),
                 )
+                if (!showBack) {
+                    Box {
+                        IconButton(onClick = { showMenu = true }) {
+                            Icon(Icons.Default.MoreVert, contentDescription = "More options")
+                        }
+                        DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                            FlavorFeature.DonateMenuItem(onCloseMenu = { showMenu = false })
+                            DropdownMenuItem(
+                                text = { Text("About SingComfy") },
+                                onClick = {
+                                    showMenu = false
+                                    onShowAbout()
+                                },
+                            )
+                        }
+                    }
+                }
             }
 
             if (query.isNotBlank()) {
