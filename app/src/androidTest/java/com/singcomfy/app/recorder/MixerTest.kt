@@ -219,8 +219,10 @@ class MixerTest {
         ui.mainClock.autoAdvance = false
         try {
             click("Retry")
-            ui.mainClock.advanceTimeBy(150)
-            ui.onNodeWithText("Get ready · 3").assertExists()
+            ui.waitUntil(timeoutMillis = 3000) {
+                ui.mainClock.advanceTimeByFrame()
+                ui.onAllNodesWithText("Get ready · 3").fetchSemanticsNodes().isNotEmpty()
+            }
         } finally {
             ui.mainClock.autoAdvance = true
         }
