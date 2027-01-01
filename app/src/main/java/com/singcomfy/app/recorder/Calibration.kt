@@ -132,6 +132,7 @@ internal fun ProfileSetup(initial: DeviceProfile, store: Profiles, route: Route,
     var includeCamera by remember { mutableStateOf(camera != null) }
     var step by remember { mutableIntStateOf(0) }
     var running by remember { mutableStateOf(false) }
+    var attempt by remember { mutableIntStateOf(0) }
     var phase by remember { mutableStateOf(CameraPhase.Ready) }
     var cue by remember { mutableIntStateOf(3) }
     var manual by remember { mutableStateOf(false) }
@@ -172,7 +173,8 @@ internal fun ProfileSetup(initial: DeviceProfile, store: Profiles, route: Route,
             delay(60)
         }
     }
-    LaunchedEffect(running) {
+    // A quick retry can set running back to true before this scope observes false.
+    LaunchedEffect(running, attempt) {
         if (!running) return@LaunchedEffect
         var clip: RecordedTake? = null
         val frames = mutableListOf<Pair<Int, Bitmap>>()
@@ -367,7 +369,7 @@ internal fun ProfileSetup(initial: DeviceProfile, store: Profiles, route: Route,
                     Text("Vocal sync moves the whole room recording, including the music.",
                         color = SetupMuted, style = MaterialTheme.typography.bodySmall)
                 }
-                SetupActions(if (retry) "Retry" else "Start check", { running = true },
+                SetupActions(if (retry) "Retry" else "Start check", { attempt++; running = true },
                     enabled = micAvailable, skip = ::advance)
             }
         }
