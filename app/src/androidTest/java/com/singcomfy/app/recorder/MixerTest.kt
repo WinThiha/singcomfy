@@ -216,8 +216,14 @@ class MixerTest {
         }
         // No microphone is attached to this test engine. The user must be able to retry.
         ui.waitUntil(15000) { ui.onAllNodesWithText("Retry").fetchSemanticsNodes().isNotEmpty() }
-        click("Retry")
-        ui.onNodeWithText("Get ready · 3").assertExists()
+        ui.mainClock.autoAdvance = false
+        try {
+            click("Retry")
+            ui.mainClock.advanceTimeBy(150)
+            ui.onNodeWithText("Get ready · 3").assertExists()
+        } finally {
+            ui.mainClock.autoAdvance = true
+        }
         assertTrue(store.all.isEmpty())
     }
 
