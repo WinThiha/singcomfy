@@ -2,6 +2,9 @@
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
 
+# Flogger identifies its caller from stack frames during MediaPipe Graph initialization.
+-keep class com.google.common.flogger.** { *; }
+
 # ONNX Runtime looks up Java classes and methods by name from its JNI library.
 # https://onnxruntime.ai/docs/build/android.html
 -keep class ai.onnxruntime.** { *; }
