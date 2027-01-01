@@ -1,6 +1,6 @@
 # Web karaoke and recording rights
 
-**Hold the current Play submission for a product and rights decision.** Keep the working recorder for testing. The best route to a high-quality, shareable cover is a master supplied independently by a creator who can authorize the intended uses, or a track the singer already has permission to use. Retain split video, direct digital backing, Smart Mix, pitch controls and MP4 quality for those sources. A service that permits playback may reserve recording, adaptation and export rights.
+**Owner decision (January 1, 2027):** Keep YouTube recording as currently implemented and attempt Google Play submission with the complete feature set (YouTube browsing, live DSP, digital backing capture, karaoke video frame capture, camera/split-screen recording, Studio Mixer, and MP4 export/sharing). The owner accepts the policy and licensing risk pending Google's review outcome. Google Play acceptance would not establish copyright permission. The factual risk assessment below is preserved unchanged.
 
 Research snapshot dated 31 December 2026. This is a technical and product risk assessment. Local counsel should check territory, exceptions and agreements before release. No licence, exception, approval, or rejection has been established for this app. No competitor binary was installed or instrumented. No songs were fetched for this research.
 

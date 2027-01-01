@@ -19,7 +19,7 @@ Architecture notes for optional online AI features if SingComfy adds a Pro tier 
 ## 2. Burmese Synced Lyrics (Gemini Flash + Paste-to-Sync)
 
 - **Why not Whisper or standard lyric APIs for Burmese:**
-  - `LRCLIB` is strong for English/K-pop/J-pop (~80-90%) but sparse for Burmese.
+  - Online lyrics APIs like `LRCLIB` were removed from the Android app because they were sparse for Burmese and added third-party licensing risk.
   - `Musixmatch` free tier truncates at 30% and commercial licensing is expensive.
   - `Whisper` (`tiny`/`base`/`small`) performs poorly on Burmese speech and fails badly on Burmese singing.
 - **Two-stage online pipeline for Burmese (`မြန်မာဘာသာ`):**
@@ -31,4 +31,4 @@ Architecture notes for optional online AI features if SingComfy adds a Pro tier 
 ## 3. Combined Pro Economics
 
 - **Total cloud cost per song (RoFormer + Gemini Flash):** ~$0.005 to $0.015 (~65-200 songs per $1).
-- **Fallback order:** Local `.lrc` / embedded tags -> Free `LRCLIB` lookup (international songs) -> Pro AI stem + Burmese lyrics (cached permanently on device).
+- **Fallback order:** Local `.lrc` / embedded tags / pasted lyrics -> future AI stem + Burmese lyrics generation (cached permanently on device).

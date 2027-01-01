@@ -2,7 +2,7 @@
 
 Use these after the [rights decisions](youtube-rights.md) and [release checks](../07-play-store.md). They describe the current Android build, including the ability to capture backing audio and video from web playback. Revise both versions if the product changes. The listing translation does not imply a translated app interface.
 
-Google allows 30 characters for the name, 80 for the short description and 4,000 for the full description. Paste only the text inside each block. The English name, short and full texts use 9, 71 and 1,393 characters. The Burmese versions use 9, 66 and 2,049, counting newlines. Recheck the live counters and line breaks, especially on a Myanmar-language phone. [Store listing fields](https://support.google.com/googleplay/android-developer/answer/9859152?hl=en) and [supported translations](https://support.google.com/googleplay/android-developer/answer/9844778?hl=en) include Burmese (`my-MM`).
+Google allows 30 characters for the name, 80 for the short description and 4,000 for the full description. Paste only the text inside each block. The English name, short and full texts use 9, 71 and 1,288 characters. The Burmese versions use 9, 66 and 1,892, counting newlines. Recheck the live counters and line breaks, especially on a Myanmar-language phone. [Store listing fields](https://support.google.com/googleplay/android-developer/answer/9859152?hl=en) and [supported translations](https://support.google.com/googleplay/android-developer/answer/9844778?hl=en) include Burmese (`my-MM`).
 
 ## English (en-US)
 
@@ -27,14 +27,14 @@ Practice with your own music
 Open an audio or video file on your phone, play a direct HTTPS media link or visit a compatible site in the Sing browser. Adjust the key and tempo, turn down the lead vocal and shape the sound with a 10-band EQ. Set A and B to repeat a section.
 
 Sing along with lyrics
-Open a lyrics file, paste your own words or check for lyrics in the track. You can also choose to send track details to LRCLIB to look up and save a match. For local songs, an optional model download of about 67 MB lets you separate vocals on your phone. Results vary by song.
+Open a lyrics file, paste your own words or check for lyrics in the track. For local songs, an optional model download of about 67 MB lets you separate vocals on your phone. Results vary by song.
 
 Record and mix a take
 Use the microphone on its own or add the camera. Try a background effect or a visualizer, then balance your voice and the backing track in the Studio Mixer. Review the result, save an MP4 to your phone or choose an app to share it with.
 
 Recordings can include backing audio and video from local files or web playback. Only record, edit and share material you have permission to use. Websites may limit playback, effects or recording.
 
-SingComfy requires no account and adds no ads of its own. Websites may show ads. Browsing, streaming, online lyrics searches and the model download use the internet.
+SingComfy requires no account and adds no ads of its own. Websites may show ads. Browsing, streaming and the model download use the internet.
 ```
 
 ## Burmese (my-MM)
@@ -60,7 +60,7 @@ SingComfy
 ဖုန်းထဲက သီချင်းဖိုင်၊ ဗီဒီယိုဖိုင်ကို ဖွင့်နိုင်သလို HTTPS လင့်ခ်ကနေ တိုက်ရိုက်ဖွင့်တာ၊ Sing ထဲကနေ သီချင်းဆိုလို့ရတဲ့ ဝက်ဘ်ဆိုက်တွေကို သွားတာလည်း လုပ်နိုင်ပါတယ်။ ကီးနဲ့ သီချင်းအမြန်နှုန်းကို ကိုယ်ကြိုက်သလို ညှိပါ။ မူရင်းအဆိုတော်ရဲ့အသံကို လျှော့ပြီး 10-band EQ နဲ့ အသံအနိမ့်အမြင့်ကို ချိန်လို့ရပါတယ်။ အပိုဒ်တစ်ပိုဒ်ကို ထပ်ခါထပ်ခါ ဆိုချင်ရင် အစနဲ့အဆုံးမှာ A နဲ့ B ကို မှတ်လိုက်ပါ။
 
 စာသားကြည့်ပြီး လိုက်ဆိုမယ်
-သီချင်းဖိုင်ထဲမှာပါတဲ့ စာသားကို ကြည့်လို့ရပါတယ်။ စာသားဖိုင် သီးသန့်ဖွင့်လို့လည်းရသလို ကိုယ့်မှာရှိတဲ့ စာသားကို ကူးထည့်လို့လည်း ရပါတယ်။ LRCLIB မှာ ရှာချင်ရင် ဘာအချက်အလက်တွေ ပို့မလဲဆိုတာ အရင်ပြပေးပါတယ်။ ကိုယ်က အတည်ပြုမှ သီချင်းအချက်အလက်တွေ ပို့ပြီး တွေ့တဲ့စာသားကို သိမ်းပေးပါတယ်။
+သီချင်းဖိုင်ထဲမှာပါတဲ့ စာသားကို ကြည့်လို့ရပါတယ်။ စာသားဖိုင် သီးသန့်ဖွင့်လို့လည်းရသလို ကိုယ့်မှာရှိတဲ့ စာသားကို ကူးထည့်လို့လည်း ရပါတယ်။
 
 ဖုန်းထဲက သီချင်းကို တီးလုံးသီးသန့် ခွဲထုတ်ချင်ရင် 67 MB လောက်ရှိတဲ့ AI မော်ဒယ်ကို ဒေါင်းလုဒ်လုပ်ထားနိုင်ပါတယ်။ ပြီးရင် အင်တာနက်မလိုဘဲ ဖုန်းပေါ်မှာပဲ ခွဲထုတ်လို့ရပါတယ်။ သီချင်းပေါ်မူတည်ပြီး ရလဒ် ကွာနိုင်ပါတယ်။
 
@@ -69,7 +69,7 @@ SingComfy
 
 အသံသွင်းတဲ့အခါ ဖုန်းထဲကဖိုင် ဒါမှမဟုတ် ဝက်ဘ်ဆိုက်မှာ ဖွင့်ထားတဲ့ သီချင်းရဲ့ တီးလုံးနဲ့ ဗီဒီယိုပါ ပါလာနိုင်ပါတယ်။ ကိုယ်အသုံးပြုခွင့်ရှိတာတွေကိုပဲ အသံသွင်း၊ ဗီဒီယိုရိုက်၊ တည်းဖြတ်ပြီး မျှဝေပါ။ ဝက်ဘ်ဆိုက်အလိုက် ဖွင့်ကြည့်တာ၊ အသံညှိတာနဲ့ အသံသွင်းတာတွေကို ကန့်သတ်ထားနိုင်ပါတယ်။
 
-SingComfy အကောင့် ဖွင့်စရာမလိုပါဘူး။ အက်ပ်ထဲမှာ ကြော်ငြာမထည့်ထားပေမဲ့ ကိုယ်ဖွင့်တဲ့ ဝက်ဘ်ဆိုက်တွေမှာ ကြော်ငြာပါနိုင်ပါတယ်။ ဝက်ဘ်ဆိုက်ကြည့်ဖို့၊ အွန်လိုင်းက သီချင်းဖွင့်ဖို့၊ စာသားရှာဖို့နဲ့ AI မော်ဒယ် ဒေါင်းလုဒ်လုပ်ဖို့ အင်တာနက်လိုပါတယ်။
+SingComfy အကောင့် ဖွင့်စရာမလိုပါဘူး။ အက်ပ်ထဲမှာ ကြော်ငြာမထည့်ထားပေမဲ့ ကိုယ်ဖွင့်တဲ့ ဝက်ဘ်ဆိုက်တွေမှာ ကြော်ငြာပါနိုင်ပါတယ်။ ဝက်ဘ်ဆိုက်ကြည့်ဖို့၊ အွန်လိုင်းက သီချင်းဖွင့်ဖို့နဲ့ AI မော်ဒယ် ဒေါင်းလုဒ်လုပ်ဖို့ အင်တာနက်လိုပါတယ်။
 ```
 
 ## Store setup and graphics

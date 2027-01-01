@@ -36,25 +36,14 @@ class PlayerConsentTest {
         }
     }
 
-    @Test fun searchShowsMetadataAndCanBeCancelled() {
-        ui.setContent { LocalLyricsCard(id, null, "test-name.flac", "Test artist", 0, 123_456) {} }
-        ui.onNodeWithText("LRCLIB").performClick()
-        ui.onNodeWithText("test-name.flac · Test artist · 123 s", substring = true).assertExists()
-        ui.onNodeWithText("Search and save").assertExists()
-        ui.onNodeWithText("Cancel").performClick()
-        ui.onNodeWithText("Search and save").assertDoesNotExist()
-        assertNull(runBlocking { LyricsStore.load(context, id, null) })
-    }
-
-    @Test fun cachedSourceAndTimingAreClearedTogether() = runBlocking {
-        // Simulate a response locally. Never contact the provider during tests.
+    @Test fun savedSourceAndTimingAreClearedTogether() = runBlocking {
         val cue = "[00:01.00]က"
         try {
-            LyricsStore.save(context, id, cue, 500L, fromLrclib = true)
-            val cached = checkNotNull(LyricsStore.load(context, id, null))
-            assertEquals("lrclib", cached.source)
-            assertEquals(500L, cached.offsetMs)
-            assertEquals("က", cached.lines.single().text)
+            LyricsStore.save(context, id, cue, 500L)
+            val saved = checkNotNull(LyricsStore.load(context, id, null))
+            assertEquals("saved", saved.source)
+            assertEquals(500L, saved.offsetMs)
+            assertEquals("က", saved.lines.single().text)
             LyricsStore.clear(context, id)
             assertNull(LyricsStore.load(context, id, null))
             val replacement = LyricsStore.save(context, id, cue)

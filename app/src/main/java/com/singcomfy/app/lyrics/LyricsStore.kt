@@ -4,24 +4,14 @@ import android.content.Context
 import android.net.Uri
 import android.provider.MediaStore
 import android.provider.OpenableColumns
-import com.singcomfy.app.net.Http
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.Request
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.IOException
 import java.nio.charset.Charset
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
-import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
-import kotlin.coroutines.coroutineContext
 
 data class LyricLine(
     val timeMs: Long, // < 0 means unsynced plain line
@@ -30,7 +20,7 @@ data class LyricLine(
 
 data class TrackLyrics(
     val mediaId: String,
-    val source: String, // "saved" | "sidecar" | "embedded" | "lrclib"
+    val source: String, // "saved" | "sidecar" | "embedded" (extensible for future AI lyrics)
     val synced: Boolean,
     val lines: List<LyricLine>,
     val rawText: String,
@@ -43,10 +33,6 @@ object LyricsStore {
     private val META_TAG_RE = Regex("""^\[[a-z]{2,8}:[^\]]*]$""", RegexOption.IGNORE_CASE)
 
     private fun lyricsDir(ctx: Context): File = File(ctx.filesDir, "lyrics").apply { mkdirs() }
-    private fun lrclibPrefs(ctx: Context) = ctx.getSharedPreferences("lrclib", Context.MODE_PRIVATE)
-    private val lrclibLock = Mutex()
-    // Keep search metadata on the requested host, even in case of a redirect.
-    private val lrclibClient by lazy { Http.client.newBuilder().followRedirects(false).build() }
 
     private fun offsetsFile(ctx: Context): File = File(lyricsDir(ctx), "offsets.json")
 
@@ -166,8 +152,7 @@ object LyricsStore {
         if (saved.isFile) {
             val text = runCatching { saved.readText(StandardCharsets.UTF_8) }.getOrNull()
             if (!text.isNullOrBlank()) {
-                val source = if (lrclibPrefs(appCtx).getBoolean(saved.name, false)) "lrclib" else "saved"
-                return@withContext buildLyrics(appCtx, mediaId, text, source)
+                return@withContext buildLyrics(appCtx, mediaId, text, "saved")
             }
         }
 
@@ -192,7 +177,6 @@ object LyricsStore {
         mediaId: String,
         rawText: String,
         offsetMs: Long? = null,
-        fromLrclib: Boolean = false,
     ): TrackLyrics =
         withContext(Dispatchers.IO) {
             val appCtx = ctx.applicationContext
@@ -204,15 +188,12 @@ object LyricsStore {
             } finally {
                 tmp.delete()
             }
-            lrclibPrefs(appCtx).edit().apply {
-                if (fromLrclib) putBoolean(target.name, true) else remove(target.name)
-            }.apply()
             if (offsetMs != null) {
                 val map = readOffsets(appCtx)
                 map[mediaId] = offsetMs.coerceIn(-30_000L, 30_000L)
                 writeOffsets(appCtx, map)
             }
-            buildLyrics(appCtx, mediaId, rawText, if (fromLrclib) "lrclib" else "saved")
+            buildLyrics(appCtx, mediaId, rawText, "saved")
         }
 
     suspend fun setOffset(ctx: Context, mediaId: String, offsetMs: Long) = withContext(Dispatchers.IO) {
@@ -234,109 +215,8 @@ object LyricsStore {
         val appCtx = ctx.applicationContext
         val saved = savedFile(appCtx, mediaId)
         if (saved.exists() && !saved.delete()) throw IOException("Could not clear lyrics")
-        lrclibPrefs(appCtx).edit().remove(saved.name).apply()
         val map = readOffsets(appCtx)
         if (map.remove(mediaId) != null) writeOffsets(appCtx, map)
-    }
-
-    class LrcLibBusy : IOException()
-
-    internal fun retryAt(header: String?, now: Long): Long {
-        val seconds = header?.trim()?.toLongOrNull()
-        if (seconds != null && seconds in 0..(Long.MAX_VALUE - now) / 1000L) return now + seconds * 1000L
-        val date = header?.let {
-            runCatching { ZonedDateTime.parse(it, DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli() }
-                .getOrNull()
-        }
-        return date ?: (now + 60_000L)
-    }
-
-    suspend fun fetchLrclib(
-        ctx: Context,
-        mediaId: String,
-        title: String,
-        artist: String,
-        durationMs: Long,
-    ): TrackLyrics? = lrclibLock.withLock {
-        withContext(Dispatchers.IO) {
-            val text = searchLrclib(ctx, title.trim(), artist.trim(), durationMs) ?: return@withContext null
-            save(ctx, mediaId, text, fromLrclib = true)
-        }
-    }
-
-    private suspend fun searchLrclib(
-        ctx: Context,
-        cleanTitle: String,
-        cleanArtist: String,
-        durationMs: Long,
-    ): String? {
-        if (cleanTitle.isEmpty()) return null
-        val prefs = lrclibPrefs(ctx)
-        if (System.currentTimeMillis() < prefs.getLong("retryAfter", 0L)) throw LrcLibBusy()
-
-        suspend fun fetchString(url: String): String? {
-            coroutineContext.ensureActive()
-            val req = Request.Builder().url(url).header("User-Agent", Http.APP_USER_AGENT).build()
-            return lrclibClient.newCall(req).execute().use { resp ->
-                val retry = resp.header("Retry-After")
-                if (resp.code == 429 || resp.code == 503 || (!resp.isSuccessful && retry != null)) {
-                    prefs.edit().putLong("retryAfter", retryAt(retry, System.currentTimeMillis())).apply()
-                    throw LrcLibBusy()
-                }
-                if (resp.code == 404) return@use null
-                if (!resp.isSuccessful) throw IOException("LRCLIB request failed")
-                val body = resp.body ?: return@use null
-                if (body.source().request(2 * 1024 * 1024L + 1)) throw IOException("LRCLIB response is too large")
-                body.string()
-            }
-        }
-
-        var rawLrc: String? = null
-        if (cleanArtist.isNotEmpty()) {
-            val urlBuilder = "https://lrclib.net/api/get".toHttpUrl().newBuilder()
-                .addQueryParameter("track_name", cleanTitle)
-                .addQueryParameter("artist_name", cleanArtist)
-            if (durationMs / 1000L in 1L..3600L) {
-                urlBuilder.addQueryParameter("duration", (durationMs / 1000L).toString())
-            }
-            val body = fetchString(urlBuilder.build().toString())
-            if (!body.isNullOrBlank()) {
-                runCatching {
-                    val obj = JSONObject(body)
-                    rawLrc = obj.optString("syncedLyrics").takeIf { it.isNotBlank() && it != "null" }
-                        ?: obj.optString("plainLyrics").takeIf { it.isNotBlank() && it != "null" }
-                }
-            }
-        }
-
-        if (rawLrc.isNullOrBlank()) {
-            val q = if (cleanArtist.isNotEmpty()) "$cleanArtist $cleanTitle" else cleanTitle
-            val url = "https://lrclib.net/api/search".toHttpUrl().newBuilder()
-                .addQueryParameter("q", q)
-                .build()
-                .toString()
-            val body = fetchString(url)
-            if (!body.isNullOrBlank()) {
-                runCatching {
-                    val arr = JSONArray(body)
-                    var plainFallback: String? = null
-                    for (i in 0 until arr.length()) {
-                        val obj = arr.optJSONObject(i) ?: continue
-                        val synced = obj.optString("syncedLyrics").takeIf { it.isNotBlank() && it != "null" }
-                        if (synced != null) {
-                            rawLrc = synced
-                            break
-                        }
-                        if (plainFallback == null) {
-                            plainFallback = obj.optString("plainLyrics").takeIf { it.isNotBlank() && it != "null" }
-                        }
-                    }
-                    if (rawLrc == null) rawLrc = plainFallback
-                }
-            }
-        }
-
-        return rawLrc?.trim()?.takeIf { it.isNotBlank() }
     }
 
     private fun readSidecarLrc(ctx: Context, uri: Uri): String? {

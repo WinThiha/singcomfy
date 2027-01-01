@@ -1,13 +1,13 @@
 # 7. SingComfy Android Play readiness
 
-**Hold submission.** The Android preparation branch is for testing. The integrated app still records web backing audio and video. The rights to capture, mix, export and share that material remain unresolved. Separate decisions are needed for the instrumental model, online lyrics and data disclosures. Free distribution and non-trader status do not remove those obligations.
+**Owner decisions in progress (updated January 1, 2027).** The owner has chosen to keep YouTube recording and the optional `UVR-MDX-NET-Inst_HQ_3.onnx` download (accepting the associated review and licensing risks) and to remove LRCLIB online lyrics search in favor of local `.lrc`, embedded, imported and pasted lyrics. Remaining Phase A item: resolve the outstanding provider privacy and Data safety questions before finalizing the policy and store submission. Free distribution and non-trader status do not remove legal or policy obligations.
 
-Reviewed December 31, 2026. Scope starts at Android integration commit `033080b`. The owner retains control of product choices, testing, signing, account settings, production merging and publication.
+Reviewed December 31, 2026 and updated January 1, 2027. Scope starts at Android integration commit `033080b`. The owner retains control of product choices, testing, signing, account settings, production merging and publication.
 
-## Decisions before any external test
+## Owner decisions
 
-1. **Web sources.** Decide which sites and materials have documented permission for real-time effects, digital backing and video capture, mixing, MP4 export and sharing. The recommended first partner pilot uses original masters from Myanmar creators with the necessary rights. Review synchronized replay separately. [Rights analysis and competitor evidence](play/youtube-rights.md).
-2. **Model and lyrics.** Establish permission for the exact UVR-MDX-NET Inst HQ 3 weights and lyric display, caching and other uses. If either cannot be established, decide on a licensed replacement or revised scope. [Source files, checksums and unresolved grants](play/models-and-lyrics.md).
+1. **Web sources (decided: keep).** Retain YouTube browsing, live DSP, digital backing capture, karaoke video frame capture, camera/split-screen recording, Studio Mixer, and MP4 export/sharing as implemented, and attempt Google Play review with the full feature set. Owner accepts the policy and licensing risk; Google Play acceptance does not establish copyright permission. [Rights analysis and competitor evidence](play/youtube-rights.md).
+2. **Model and lyrics (decided).** Keep the optional, user-initiated `UVR-MDX-NET-Inst_HQ_3.onnx` download as an accepted residual licensing risk while free and unbundled (revisit if monetizing, flagged in review, or contested). Remove LRCLIB online lyrics search; keep local `.lrc` sidecars, embedded tags, import, and paste, leaving room for future AI lyrics generation. [Source files, checksums and decisions](play/models-and-lyrics.md).
 3. **Privacy.** Resolve provider retention and sharing, default WebView traffic, embedded ads and system crash reports. Provide a private support contact, approve the [policy draft](../docs/privacy.html) and have the owner publish it at [the in-app URL](https://singcomfy.winthiha.com/privacy.html) before submission. [Data safety worksheet](play/data-safety.md).
 4. **Account and signing.** Confirm the audience, trader status across all apps, Myanmar country targeting and signing custody. Keep the production package ID and the existing GitHub app-signing certificate if feasible. The published 1.7.2 APK already uses code 13. Allocate a higher unused code before the first Play release. [Signing plan and public fingerprint](play/signing.md).
 
@@ -17,7 +17,7 @@ Reviewed December 31, 2026. Scope starts at Android integration commit `033080b`
 | --- | --- | --- |
 | Sing browser, real-time effects, local media and Songbook | Yes | Yes |
 | Recorder, microphone preview, optional camera, effects, Studio Mixer, web backing and MP4 | Yes | Yes |
-| Local model-assisted separation after an optional download and optional lyrics search | Yes | Yes |
+| Local model-assisted separation after an optional download and local lyrics (.lrc / embedded / paste) | Yes | Yes |
 | Audio library scanning with permission and individual file selection | Yes | Yes |
 | Broad video library permission and direct APK updater | No | Available |
 | Live FX, accessibility interception, overlays and screen projection | Removed | Removed |

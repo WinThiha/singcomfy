@@ -261,8 +261,6 @@ fun LocalLyricsCard(
     val scope = rememberCoroutineScope()
     var lyrics by remember(mediaId) { mutableStateOf<TrackLyrics?>(null) }
     var loading by remember(mediaId) { mutableStateOf(true) }
-    var fetchingOnline by remember(mediaId) { mutableStateOf(false) }
-    var showSearch by remember(mediaId, trackTitle, trackArtist) { mutableStateOf(false) }
     var showPasteDialog by remember(mediaId) { mutableStateOf(false) }
     var pasteDraft by remember(mediaId) { mutableStateOf("") }
 
@@ -391,11 +389,6 @@ fun LocalLyricsCard(
                     onClick = { importLauncher.launch(arrayOf("text/*", "application/octet-stream")) },
                     label = { Text("Import .lrc", fontSize = 12.sp) },
                 )
-                AssistChip(
-                    enabled = !fetchingOnline && trackTitle.isNotBlank(),
-                    onClick = { showSearch = true },
-                    label = { Text(if (fetchingOnline) "Searching..." else "LRCLIB", fontSize = 12.sp) },
-                )
             }
 
             Spacer(Modifier.height(6.dp))
@@ -430,56 +423,12 @@ fun LocalLyricsCard(
                     }
                 }
                 else -> Text(
-                    "No .lrc sidecar or embedded lyrics found. Paste Burmese/English lyrics, import .lrc, or try LRCLIB.",
+                    "No .lrc sidecar or embedded lyrics found. Paste Burmese/English lyrics or import an .lrc file.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
-    }
-
-    if (showSearch) {
-        val seconds = (durationMs / 1000L).takeIf { it in 1L..3600L && trackArtist.isNotBlank() }
-        val details = listOfNotNull(
-            trackTitle.trim(),
-            trackArtist.trim().takeIf { it.isNotEmpty() },
-            seconds?.let { "$it s" },
-        ).joinToString(" · ")
-        AlertDialog(
-            onDismissRequest = { showSearch = false },
-            title = { Text("Search LRCLIB for lyrics?") },
-            text = {
-                Text(
-                    "SingComfy will send these track details to LRCLIB for a lyrics search. " +
-                        "Search terms may become public.\n\n$details\n\n" +
-                        "A match replaces saved lyrics for this track on this device.",
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    showSearch = false
-                    fetchingOnline = true
-                    scope.launch {
-                        val message = try {
-                            val found = LyricsStore.fetchLrclib(ctx, mediaId, trackTitle, trackArtist, durationMs)
-                            if (found == null) "Not found on LRCLIB. Try Paste or Import .lrc."
-                            else {
-                                lyrics = found
-                                "Saved lyrics from LRCLIB"
-                            }
-                        } catch (_: LyricsStore.LrcLibBusy) {
-                            "LRCLIB is busy. Please try again later."
-                        } catch (_: IOException) {
-                            "Could not load or save lyrics from LRCLIB"
-                        } finally {
-                            fetchingOnline = false
-                        }
-                        Toast.makeText(ctx, message, Toast.LENGTH_SHORT).show()
-                    }
-                }) { Text("Search and save") }
-            },
-            dismissButton = { TextButton(onClick = { showSearch = false }) { Text("Cancel") } },
-        )
     }
 
     if (showPasteDialog) {
@@ -509,7 +458,7 @@ fun LocalLyricsCard(
             },
             dismissButton = {
                 Row {
-                    if (lyrics != null && (lyrics?.source == "saved" || lyrics?.source == "lrclib")) {
+                    if (lyrics?.source == "saved") {
                         TextButton(onClick = {
                             changeLyrics {
                                 LyricsStore.clear(ctx, mediaId)
