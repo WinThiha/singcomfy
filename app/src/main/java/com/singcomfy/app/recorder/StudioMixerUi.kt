@@ -465,6 +465,14 @@ internal fun SlimWaveformScrubBar(
             Modifier
                 .weight(1f)
                 .height(32.dp)
+                .semantics {
+                    contentDescription = "Preview position"
+                    progressBarRangeInfo = ProgressBarRangeInfo(progress, 0f..1f)
+                    if (enabled) setProgress { fraction ->
+                        onSeek((fraction.coerceIn(0f, 1f) * safeDur).toLong())
+                        true
+                    }
+                }
                 .pointerInput(safeDur, enabled) {
                     if (!enabled) return@pointerInput
                     detectTapGestures { offset ->

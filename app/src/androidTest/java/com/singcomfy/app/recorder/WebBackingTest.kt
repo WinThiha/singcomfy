@@ -43,6 +43,15 @@ class WebBackingTest {
             view = WebView(context)
             view.settings.javaScriptEnabled = true
             view.settings.mediaPlaybackRequiresUserGesture = false
+            val html = """
+                <audio loop src="data:audio/wav;base64,$tone"></audio>
+                <script>$bridge</script>
+                <script>
+                document.querySelector('audio').play();
+                setTimeout(() => window.__singcomfyApi.setRecordTap(true), 900);
+                setTimeout(() => { const until = performance.now() + 260; while (performance.now() < until) {} }, 1500);
+                </script>
+            """.trimIndent()
             view.webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView, url: String) {
                     port.connect(view, "https://test.invalid/") { raw ->
@@ -60,21 +69,14 @@ class WebBackingTest {
                 }
 
                 override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                    if (request.isForMainFrame) return WebResourceResponse("text/html", "UTF-8", html.byteInputStream())
                     if (request.url.path != "/__singcomfy_worklet_v1.js") return null
                     val script = if (fallback) "".byteInputStream() else context.assets.open("web_dsp_worklet.js")
                     return WebResourceResponse("application/javascript", "UTF-8", if (fallback) 404 else 200,
                         if (fallback) "Blocked" else "OK", emptyMap(), script)
                 }
             }
-            view.loadDataWithBaseURL("https://test.invalid/", """
-                <audio loop src="data:audio/wav;base64,$tone"></audio>
-                <script>$bridge</script>
-                <script>
-                document.querySelector('audio').play();
-                setTimeout(() => window.__singcomfyApi.setRecordTap(true), 900);
-                setTimeout(() => { const until = performance.now() + 260; while (performance.now() < until) {} }, 1500);
-                </script>
-            """.trimIndent(), "text/html", "UTF-8", null)
+            view.loadUrl("https://test.invalid/")
         }
         try {
             val complete = ready.await(15, TimeUnit.SECONDS)

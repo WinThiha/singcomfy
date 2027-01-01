@@ -6,6 +6,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
@@ -96,7 +97,7 @@ class MixerTest {
     }
 
     private fun click(text: String) = ui.onAllNodes(hasText(text) and hasClickAction()).onFirst()
-        .performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        .performSemanticsAction(SemanticsActions.OnClick)
     private fun slide(label: String, value: Float) = ui.onNodeWithContentDescription(label)
         .performScrollTo().performSemanticsAction(SemanticsActions.SetProgress) { it(value) }
 
@@ -286,20 +287,24 @@ class MixerTest {
         val other = clip.copyTo(File(dir, "other.mp4"), overwrite = true)
         val t = source.copy(splitVideoFile = clip, cameraVideoFile = other)
         ui.setContent { RecorderReviewScreen(t, null, {}, {}, {}) }
-        fun playPause(label: String) = ui.onAllNodesWithContentDescription(label).onLast().performScrollTo().performClick()
-        click("+5s")
-        click("−5s")
+        fun playPause(label: String) = ui.onAllNodesWithContentDescription(label).onLast().performClick()
+        val timeline = ui.onNodeWithContentDescription("Preview position")
+        fun seek(fraction: Float) = timeline.performSemanticsAction(SemanticsActions.SetProgress) { it(fraction) }
+        click("Layout")
+        seek(5000f / t.durationMs)
+        seek(0f)
         playPause("Play preview")
         repeat(10) { i ->
-            ui.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.SetProgress)).onFirst()
-                .performSemanticsAction(SemanticsActions.SetProgress) { it(((i * 37) % 63) / 100f) }
+            seek(((i * 37) % 63) / 100f)
             if (i == 3) click("Selfie")
             if (i == 6) click("Split")
         }
-        click("−5s")
-        ui.waitUntil(10000) { ui.onAllNodesWithText("00:01").fetchSemanticsNodes().isNotEmpty() }
+        seek(0f)
+        ui.waitUntil(10000) {
+            timeline.fetchSemanticsNode().config[SemanticsProperties.ProgressBarRangeInfo].current >= 1000f / t.durationMs
+        }
         playPause("Pause preview")
-        click("−5s")
+        seek(0f)
         ui.onAllNodesWithContentDescription("Play preview").onLast().assertExists()
     }
 
