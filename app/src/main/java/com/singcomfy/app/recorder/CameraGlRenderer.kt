@@ -103,6 +103,7 @@ internal class CameraGlRenderer : Closeable {
     private var lastMaskGen = -1L
     private var hasSegMask = false
     private var lastBackdropRef: Bitmap? = null
+    private var lastBackdropGen = -1
 
     init {
         available = runCatching {
@@ -404,11 +405,13 @@ internal class CameraGlRenderer : Closeable {
         var bgSx = 1f
         var bgSy = 1f
         if (bgMode == 2 && backdrop != null && !backdrop.isRecycled && backdrop.width > 0 && backdrop.height > 0) {
-            if (backdrop !== lastBackdropRef) {
+            val curGen = backdrop.generationId
+            if (backdrop !== lastBackdropRef || curGen != lastBackdropGen) {
                 GLES30.glActiveTexture(GLES30.GL_TEXTURE3)
                 GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, backdropTex)
                 GLUtils.texImage2D(GLES30.GL_TEXTURE_2D, 0, backdrop, 0)
                 lastBackdropRef = backdrop
+                lastBackdropGen = curGen
             }
             val fxPt = backdropFocus.x.coerceIn(0f, 1f)
             val fyPt = backdropFocus.y.coerceIn(0f, 1f)

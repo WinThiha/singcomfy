@@ -236,6 +236,53 @@ internal class CameraStudio(private val context: Context) : Closeable {
         }
     }
 
+    fun resetTemporalState() {
+        latestSegMask.set(null)
+        maskW = 0
+        maskH = 0
+        smoothScores = FloatArray(0)
+        // Keep lastInferenceTime strictly monotonic for MediaPipe VIDEO mode!
+    }
+
+    fun currentVideoBackdrop(value: Uri, now: Long): Bitmap? = backdrop(value, now)
+
+    /** Submits a small RGBA frame (<= 256 px) to the single-flight MediaPipe worker. */
+    fun submitAsyncMask(sample: Bitmap, onReady: (() -> Unit)? = null) {
+        if (closed.get() || inferenceError.get() != null) {
+            runCatching { sample.recycle() }
+            return
+        }
+        if (!inferenceBusy.compareAndSet(false, true)) {
+            runCatching { sample.recycle() }
+            return
+        }
+        try {
+            inferenceExecutor.execute {
+                var image: MPImage? = null
+                try {
+                    if (closed.get()) return@execute
+                    image = BitmapImageBuilder(sample).build()
+                    val now = max(lastInferenceTime + 1L, SystemClock.uptimeMillis())
+                    lastInferenceTime = now
+                    updateSegMask(image, now)
+                    onReady?.invoke()
+                } catch (error: Throwable) {
+                    Log.e("CameraStudio", "Async camera inference failed", error)
+                    if (!closed.get()) inferenceError.compareAndSet(null, error)
+                } finally {
+                    image?.close()
+                    runCatching { sample.recycle() }
+                    inferenceBusy.set(false)
+                }
+            }
+        } catch (_: RejectedExecutionException) {
+            runCatching { sample.recycle() }
+            inferenceBusy.set(false)
+        }
+    }
+
+    fun currentSegMask(): CameraGlRenderer.SegMaskFrame? = latestSegMask.get()
+
     private fun scheduleInference(frame: Bitmap) {
         if (closed.get() || inferenceError.get() != null) return
         if (!inferenceBusy.compareAndSet(false, true)) return
@@ -278,13 +325,17 @@ internal class CameraStudio(private val context: Context) : Closeable {
         if (closed.get() || inferenceError.get() != null) return
         val w = frame.width
         val h = frame.height
-        val scale = min(1f, 256f / max(w, h))
-        val sample = Bitmap.createScaledBitmap(
-            frame,
-            (w * scale).roundToInt().coerceAtLeast(1),
-            (h * scale).roundToInt().coerceAtLeast(1),
-            true,
-        )
+        val sample = if (max(w, h) > 256) {
+            val scale = 256f / max(w, h)
+            Bitmap.createScaledBitmap(
+                frame,
+                (w * scale).roundToInt().coerceAtLeast(1),
+                (h * scale).roundToInt().coerceAtLeast(1),
+                true,
+            )
+        } else {
+            frame
+        }
         var image: MPImage? = null
         try {
             image = BitmapImageBuilder(sample).build()
@@ -334,11 +385,12 @@ internal class CameraStudio(private val context: Context) : Closeable {
         backdropOverride: Bitmap? = null,
         deterministicExport: Boolean = false,
         timestampMs: Long = SystemClock.uptimeMillis(),
+        skipSegmentation: Boolean = false,
     ): Bitmap {
         inferenceError.get()?.let { throw it }
         val needScene = fx.scene != CameraScene.None
 
-        if (needScene) {
+        if (needScene && !skipSegmentation) {
             if (deterministicExport) segmentSync(frame, timestampMs)
             else scheduleInference(frame)
         }

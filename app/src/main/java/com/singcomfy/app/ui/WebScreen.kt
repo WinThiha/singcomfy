@@ -1314,8 +1314,8 @@ private fun SearchSongbookOverlay(
             }
         }
         val fullQuery = if (karaokeSuffix && !t.contains("karaoke", ignoreCase = true)) "$t karaoke" else t
-        val ytUrl = "https://m.youtube.com/results?search_query=" + URLEncoder.encode(fullQuery, "UTF-8")
-        onNavigate(ytUrl)
+        val searchUrl = "https://www.google.com/search?q=" + URLEncoder.encode(fullQuery, "UTF-8")
+        onNavigate(searchUrl)
     }
 
     Surface(
@@ -1333,7 +1333,7 @@ private fun SearchSongbookOverlay(
                     value = query,
                     onValueChange = { query = it },
                     singleLine = true,
-                    placeholder = { Text("Search songs or paste https:// URL") },
+                    placeholder = { Text("Search Google or enter https:// URL") },
                     trailingIcon = {
                         if (query.isNotEmpty()) {
                             IconButton(onClick = { query = "" }) {
@@ -1386,7 +1386,6 @@ private fun SearchSongbookOverlay(
                 listOf(
                     "YouTube" to "https://m.youtube.com",
                     "Karaoke Picks" to "https://m.youtube.com/results?search_query=karaoke+lyrics",
-                    "YouTube Music" to "https://music.youtube.com",
                     "SoundCloud" to "https://soundcloud.com",
                 ).forEach { (label, dest) ->
                     FilterChip(

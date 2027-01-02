@@ -3,6 +3,7 @@ package com.singcomfy.app.recorder
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ImageFormat
 import android.graphics.LinearGradient
@@ -59,20 +60,31 @@ object OutputVideoExporter {
         outputMp4: File,
         onProgress: (Float) -> Unit = {},
     ) {
+        val startedMs = android.os.SystemClock.elapsedRealtime()
         val isDefaultAspect = audioConfig.aspect == ExportAspect.PORTRAIT_9_16
-        val cameraEffectsChanged = audioConfig.cameraEffects != take.initialCameraEffects ||
+        fun effective(fx: CameraEffectsSnapshot) = fx.copy(
+            strength = if (fx.look == CameraLook.Original) 0f else fx.strength,
+            light = if (fx.light <= 0.001f) 0f else fx.light,
+            backdropZoom = if (fx.scene == CameraScene.Replace) fx.backdropZoom else 1f,
+        )
+        val cameraEffectsChanged = effective(audioConfig.cameraEffects) != effective(take.initialCameraEffects) ||
             (audioConfig.cameraEffects.scene == CameraScene.Replace && (
                 audioConfig.backdropUri != take.initialBackdropUri ||
                     audioConfig.backdropType != take.initialBackdropType ||
                     audioConfig.backdropFocus != take.initialBackdropFocus
                 ))
+        val canRecomposeSplit = take.hasCameraVideo && take.hasKaraokeVideo
         when {
-            layout == RecorderLayout.SPLIT && isDefaultAspect && take.hasSplitVideo && !cameraEffectsChanged -> {
+            layout == RecorderLayout.SPLIT && isDefaultAspect && take.hasSplitVideo &&
+                ((!cameraEffectsChanged && audioConfig.showWatermark == take.showWatermark) || !canRecomposeSplit) -> {
+                android.util.Log.i("OutputVideoExporter", "Route=FAST_REMUX_SPLIT")
                 val src = take.splitVideoFile!!
                 AudioStemMixer.exportMixedMp4(src, take, mix, outputMp4, onProgress)
                 onProgress(1f)
             }
-            layout == RecorderLayout.CAMERA && isDefaultAspect && take.hasCameraVideo && !audioConfig.cameraEffects.active -> {
+            layout == RecorderLayout.CAMERA && isDefaultAspect && take.hasCameraVideo &&
+                !audioConfig.cameraEffects.active && !audioConfig.showWatermark -> {
+                android.util.Log.i("OutputVideoExporter", "Route=FAST_REMUX_CAMERA")
                 val src = take.cameraVideoFile!!
                 AudioStemMixer.exportMixedMp4(src, take, mix, outputMp4, onProgress)
                 onProgress(1f)
@@ -80,8 +92,25 @@ object OutputVideoExporter {
             else -> {
                 val tempVideo = File.createTempFile("style_render_", ".mp4", RecordingCache(context.cacheDir).workingDirectory())
                 try {
-                    renderStyledVideo(context, take, layout, mix, audioConfig, brandIcon, tempVideo) { p ->
-                        onProgress(p * 0.85f)
+                    val usedGpu = if (GpuVideoExporter.canHandle(take, layout, audioConfig)) {
+                        try {
+                            android.util.Log.i("OutputVideoExporter", "Route=GPU_EXPORT layout=$layout")
+                            GpuVideoExporter.exportVideo(context, take, layout, mix, audioConfig, brandIcon, tempVideo) { p ->
+                                onProgress(p * 0.85f)
+                            }
+                            true
+                        } catch (e: kotlinx.coroutines.CancellationException) {
+                            throw e
+                        } catch (t: Throwable) {
+                            android.util.Log.w("OutputVideoExporter", "GPU export failed, falling back to Canvas export", t)
+                            false
+                        }
+                    } else false
+                    if (!usedGpu) {
+                        android.util.Log.i("OutputVideoExporter", "Route=CANVAS_EXPORT layout=$layout")
+                        renderStyledVideo(context, take, layout, mix, audioConfig, brandIcon, tempVideo) { p ->
+                            onProgress(p * 0.85f)
+                        }
                     }
                     AudioStemMixer.exportMixedMp4(tempVideo, take, mix, outputMp4) { onProgress(0.85f + 0.15f * it) }
                     onProgress(1f)
@@ -90,6 +119,7 @@ object OutputVideoExporter {
                 }
             }
         }
+        android.util.Log.i("OutputVideoExporter", "Total export wallMs=${android.os.SystemClock.elapsedRealtime() - startedMs} layout=$layout")
     }
 
     private fun renderStyledVideo(
@@ -104,8 +134,11 @@ object OutputVideoExporter {
     ) {
         val outW = config.aspect.width
         val outH = config.aspect.height
-        val spectrum = AudioStemMixer.computeFrameSpectrum(take, mix, FPS)
-        val totalFrames = spectrum.bins.size.coerceAtLeast(1)
+        val needsSpectrum = layout != RecorderLayout.CAMERA && layout != RecorderLayout.SPLIT
+        val spectrum = if (needsSpectrum) AudioStemMixer.computeFrameSpectrum(take, mix, FPS) else null
+        val totalFrames = spectrum?.bins?.size?.coerceAtLeast(1)
+            ?: ((take.durationMs.coerceAtLeast(100L) * FPS) / 1000L).toInt().coerceAtLeast(1)
+        val emptyBins = FloatArray(0)
         val durationSec = take.durationMs / 1000f
 
         var staticImageBmp: Bitmap? = null
@@ -115,8 +148,12 @@ object OutputVideoExporter {
         var karaokeReader: LoopingVideoFrameReader? = null
         var cameraStudio: CameraStudio? = null
 
+        val needsBackdrop = layout == RecorderLayout.VINYL_CARD ||
+            layout == RecorderLayout.VISUALIZER ||
+            config.cameraEffects.scene == CameraScene.Replace
+
         try {
-            if (config.backdropUri != null) {
+            if (needsBackdrop && config.backdropUri != null) {
                 when (config.backdropType) {
                     BackdropMediaType.IMAGE -> {
                         val raw = decodeScaledImage(context, config.backdropUri, 1600)
@@ -131,7 +168,7 @@ object OutputVideoExporter {
                         }
                     }
                     BackdropMediaType.VIDEO -> {
-                        backdropReader = runCatching { LoopingVideoFrameReader(context, config.backdropUri) }.getOrNull()
+                        backdropReader = runCatching { LoopingVideoFrameReader(context, config.backdropUri, loop = true) }.getOrNull()
                     }
                     BackdropMediaType.NONE -> Unit
                 }
@@ -146,7 +183,7 @@ object OutputVideoExporter {
                 layout == RecorderLayout.CORNER_PIP
 
             if (needCamera && take.hasCameraVideo) {
-                cameraReader = runCatching { LoopingVideoFrameReader(context, Uri.fromFile(take.cameraVideoFile!!)) }.getOrNull()
+                cameraReader = runCatching { LoopingVideoFrameReader(context, Uri.fromFile(take.cameraVideoFile!!), loop = false) }.getOrNull()
                 if (config.cameraEffects.active) {
                     cameraStudio = runCatching { CameraStudio(context.applicationContext) }.getOrNull()
                 }
@@ -161,7 +198,7 @@ object OutputVideoExporter {
                 backdropZoom = config.cameraEffects.backdropZoom,
             )
             if (needKaraoke && take.hasKaraokeVideo) {
-                karaokeReader = runCatching { LoopingVideoFrameReader(context, Uri.fromFile(take.karaokeVideoFile!!)) }.getOrNull()
+                karaokeReader = runCatching { LoopingVideoFrameReader(context, Uri.fromFile(take.karaokeVideoFile!!), loop = false) }.getOrNull()
             }
 
             val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, outW, outH).apply {
@@ -238,11 +275,11 @@ object OutputVideoExporter {
                 for (frameIdx in 0 until totalFrames) {
                     val timeSec = frameIdx.toFloat() / FPS
                     val timeUs = (frameIdx * 1_000_000L) / FPS
-                    val bins = spectrum.bins[frameIdx]
-                    val peaks = spectrum.peaks[frameIdx]
-                    val bass = spectrum.bass[frameIdx]
+                    val bins = spectrum?.bins?.get(frameIdx) ?: emptyBins
+                    val peaks = spectrum?.peaks?.get(frameIdx) ?: emptyBins
+                    val bass = spectrum?.bass?.get(frameIdx) ?: 0f
                     val backdropBmp = backdropReader?.frameAtUs(timeUs) ?: staticImageBmp
-                    val camBackdropBmp = backdropReader?.frameAtUs(timeUs) ?: rawStaticImageBmp
+                    val camBackdropBmp = if (backdropReader != null) backdropBmp else rawStaticImageBmp
                     val rawCamBmp = cameraReader?.frameAtUs(timeUs)
                     val camBmp = if (rawCamBmp != null && cameraStudio != null && fxSettings.active) {
                         cameraStudio.render(
@@ -252,6 +289,7 @@ object OutputVideoExporter {
                             backdropOverride = if (fxSettings.scene == CameraScene.Replace) camBackdropBmp else null,
                             deterministicExport = true,
                             timestampMs = (timeUs / 1000L).coerceAtLeast(1L),
+                            skipSegmentation = (frameIdx % 2 != 0),
                         )
                     } else {
                         rawCamBmp
@@ -377,15 +415,20 @@ object OutputVideoExporter {
     /**
      * Decodes a user-uploaded video (or recorded auxiliary clip) sequentially and loops seamlessly.
      */
-    private class LoopingVideoFrameReader(context: Context, uri: Uri) {
+    private class LoopingVideoFrameReader(context: Context, uri: Uri, private val loop: Boolean = true) {
         private val extractor = MediaExtractor()
         private val decoder: MediaCodec
         private val rotationDegrees: Int
         private val videoDurationUs: Long
         private val info = MediaCodec.BufferInfo()
         private var inputEos = false
+        private var outputEos = false
         private var currentPtsUs = -1L
         private var currentBitmap: Bitmap? = null
+        private var workBitmap: Bitmap? = null
+        private var rotatedBitmap: Bitmap? = null
+        private var rotatedCanvas: Canvas? = null
+        private val rotateMatrix = Matrix()
         private var argbPixels: IntArray? = null
         private var loopOffsetUs = 0L
 
@@ -426,6 +469,7 @@ object OutputVideoExporter {
         }
 
         fun frameAtUs(targetUs: Long): Bitmap? {
+            if (outputEos && !loop) return currentBitmap
             var guard = 0
             while (currentPtsUs + loopOffsetUs < targetUs && guard < 40) {
                 guard++
@@ -446,21 +490,27 @@ object OutputVideoExporter {
 
                 val outIdx = decoder.dequeueOutputBuffer(info, 5_000)
                 if (outIdx >= 0) {
-                    if ((info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
-                        decoder.releaseOutputBuffer(outIdx, false)
-                        loopOffsetUs += max(currentPtsUs.coerceAtLeast(33_333L), videoDurationUs)
-                        currentPtsUs = -1L
-                        inputEos = false
-                        extractor.seekTo(0L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
-                        decoder.flush()
-                    } else {
+                    val isEos = (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0
+                    if (info.size > 0) {
                         val image = runCatching { decoder.getOutputImage(outIdx) }.getOrNull()
                         if (image != null) {
                             updateBitmapFromYuvImage(image)
                             image.close()
                         }
                         currentPtsUs = info.presentationTimeUs
-                        decoder.releaseOutputBuffer(outIdx, false)
+                    }
+                    decoder.releaseOutputBuffer(outIdx, false)
+                    if (isEos) {
+                        if (loop) {
+                            loopOffsetUs += max(currentPtsUs.coerceAtLeast(33_333L), videoDurationUs)
+                            currentPtsUs = -1L
+                            inputEos = false
+                            extractor.seekTo(0L, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+                            decoder.flush()
+                        } else {
+                            outputEos = true
+                            break
+                        }
                     }
                 } else if (outIdx == MediaCodec.INFO_TRY_AGAIN_LATER && inputEos) {
                     break
@@ -475,7 +525,7 @@ object OutputVideoExporter {
             val srcH = image.height
             if (srcW <= 0 || srcH <= 0) return
 
-            val step = max(1, max(srcW, srcH) / 720)
+            val step = max(1, max(srcW, srcH) / 960)
             val dstW = max(1, srcW / step)
             val dstH = max(1, srcH / step)
 
@@ -511,31 +561,51 @@ object OutputVideoExporter {
                     var r = (298 * c + 409 * v + 128) shr 8
                     var g = (298 * c - 100 * u - 208 * v + 128) shr 8
                     var b = (298 * c + 516 * u + 128) shr 8
-                    r = r.coerceIn(0, 255)
-                    g = g.coerceIn(0, 255)
-                    b = b.coerceIn(0, 255)
-                    pixels[dstRowOff + dx] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+                    if (r < 0) r = 0 else if (r > 255) r = 255
+                    if (g < 0) g = 0 else if (g > 255) g = 255
+                    if (b < 0) b = 0 else if (b > 255) b = 255
+                    pixels[dstRowOff + dx] = -0x1000000 or (r shl 16) or (g shl 8) or b
                 }
             }
 
-            val raw = Bitmap.createBitmap(pixels, dstW, dstH, Bitmap.Config.ARGB_8888)
-            val finalBmp = if (rotationDegrees != 0) {
-                val m = Matrix().apply { postRotate(rotationDegrees.toFloat()) }
-                val rotated = Bitmap.createBitmap(raw, 0, 0, dstW, dstH, m, true)
-                raw.recycle()
-                rotated
-            } else raw
+            // Reuse backing bitmaps across frames to avoid per-frame allocations and GC pauses.
+            val raw = workBitmap?.takeIf { !it.isRecycled && it.width == dstW && it.height == dstH }
+                ?: Bitmap.createBitmap(dstW, dstH, Bitmap.Config.ARGB_8888).also {
+                    workBitmap?.recycle()
+                    workBitmap = it
+                }
+            raw.setPixels(pixels, 0, dstW, 0, 0, dstW, dstH)
 
-            val prev = currentBitmap
-            currentBitmap = finalBmp
-            if (prev != null && prev !== finalBmp) prev.recycle()
+            currentBitmap = if (rotationDegrees != 0) {
+                val quarterTurn = rotationDegrees == 90 || rotationDegrees == 270
+                val rotW = if (quarterTurn) dstH else dstW
+                val rotH = if (quarterTurn) dstW else dstH
+                val dst = rotatedBitmap?.takeIf { !it.isRecycled && it.width == rotW && it.height == rotH }
+                    ?: Bitmap.createBitmap(rotW, rotH, Bitmap.Config.ARGB_8888).also {
+                        rotatedBitmap?.recycle()
+                        rotatedBitmap = it
+                        rotatedCanvas = Canvas(it)
+                    }
+                rotateMatrix.reset()
+                rotateMatrix.postTranslate(-dstW * 0.5f, -dstH * 0.5f)
+                rotateMatrix.postRotate(rotationDegrees.toFloat())
+                rotateMatrix.postTranslate(rotW * 0.5f, rotH * 0.5f)
+                rotatedCanvas?.drawBitmap(raw, rotateMatrix, null)
+                dst
+            } else {
+                raw
+            }
         }
 
         fun release() {
             runCatching { decoder.stop() }
             runCatching { decoder.release() }
             runCatching { extractor.release() }
-            runCatching { currentBitmap?.recycle() }
+            runCatching { workBitmap?.recycle() }
+            runCatching { rotatedBitmap?.recycle() }
+            workBitmap = null
+            rotatedBitmap = null
+            rotatedCanvas = null
             currentBitmap = null
         }
     }

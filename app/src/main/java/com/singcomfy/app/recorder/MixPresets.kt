@@ -162,7 +162,7 @@ internal class MixPresetStore(context: Context) {
 
     fun staticPreset(selection: StyleSelection, mode: ListeningMode): MixSettings = when (selection) {
         is StyleSelection.BuiltIn -> selection.style.preset(mode)
-        is StyleSelection.Custom -> find(selection.id)?.toStaticMix(mode) ?: VocalStyle.StudioPop.preset(mode)
+        is StyleSelection.Custom -> find(selection.id)?.toStaticMix(mode) ?: VocalStyle.Natural.preset(mode)
     }
 
     companion object {

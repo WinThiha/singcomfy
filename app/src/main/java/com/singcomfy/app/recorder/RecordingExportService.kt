@@ -24,8 +24,22 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+internal data class ExportStatus(
+    val id: String,
+    val title: String,
+    val percent: Int,
+    val queuedCount: Int,
+    val state: State,
+    val uri: Uri? = null,
+) {
+    enum class State { RUNNING, SAVED, CANCELLED, FAILED }
+}
 
 internal data class RecordingExport(
     val take: RecordedTake,
@@ -43,6 +57,21 @@ class RecordingExportService : Service() {
         private const val PROGRESS = 401
         private const val CANCEL_SAVE = "com.singcomfy.app.CANCEL_SAVE"
         private val pending = ArrayDeque<RecordingExport>()
+        private val _status = MutableStateFlow<ExportStatus?>(null)
+        internal val status: StateFlow<ExportStatus?> = _status.asStateFlow()
+
+        internal fun dismissStatus() {
+            if (_status.value?.state != ExportStatus.State.RUNNING) _status.value = null
+        }
+
+        internal fun cancelCurrent(context: Context) {
+            val cur = _status.value ?: return
+            if (cur.state != ExportStatus.State.RUNNING) return
+            val intent = Intent(context, RecordingExportService::class.java)
+                .setAction(CANCEL_SAVE)
+                .setIdentifier(cur.id)
+            context.startService(intent)
+        }
 
         internal fun enqueue(context: Context, job: RecordingExport) {
             val intent = Intent(context, RecordingExportService::class.java)
@@ -52,6 +81,10 @@ class RecordingExportService : Service() {
             }
             checkNotNull(context.startForegroundService(intent))
             pending.addLast(job)
+            val cur = _status.value
+            if (cur != null && cur.state == ExportStatus.State.RUNNING) {
+                _status.value = cur.copy(queuedCount = pending.size)
+            }
         }
     }
 
@@ -75,15 +108,11 @@ class RecordingExportService : Service() {
         .setContentIntent(returnToApp)
         .setOnlyAlertOnce(true)
 
-    private fun progressNotice(id: String, title: String, percent: Int): Notification {
-        val cancel = Intent(this, RecordingExportService::class.java)
-            .setAction(CANCEL_SAVE).setIdentifier(id)
-        val pendingCancel = PendingIntent.getService(this, PROGRESS, cancel, PendingIntent.FLAG_IMMUTABLE)
-        return notice("Exporting recording · $percent%", title)
+    private fun progressNotice(id: String, title: String, percent: Int, pendingCancel: PendingIntent): Notification =
+        notice("Exporting recording · $percent%", title)
             .setOngoing(true).setProgress(100, percent, false)
             .addAction(Notification.Action.Builder(null, "Cancel this save", pendingCancel).build())
             .build()
-    }
 
     private fun savedNotice(message: String, title: String, uri: Uri): Notification {
         val view = Intent(Intent.ACTION_VIEW)
@@ -124,13 +153,18 @@ class RecordingExportService : Service() {
                     val job = pending.removeFirst()
                     val title = job.take.songTitle
                     val id = UUID.randomUUID().toString()
+                    val cancelIntent = Intent(this@RecordingExportService, RecordingExportService::class.java)
+                        .setAction(CANCEL_SAVE).setIdentifier(id)
+                    val pendingCancel = PendingIntent.getService(this@RecordingExportService, PROGRESS, cancelIntent, PendingIntent.FLAG_IMMUTABLE)
                     currentSave = id
-                    notifications.notify(PROGRESS, progressNotice(id, title, 0))
+                    _status.value = ExportStatus(id, title, 0, pending.size, ExportStatus.State.RUNNING)
+                    notifications.notify(PROGRESS, progressNotice(id, title, 0, pendingCancel))
                     val uri = try {
-                        withContext(Dispatchers.IO) { save(job, id) }
+                        withContext(Dispatchers.IO) { save(job, id, pendingCancel) }
                     } catch (cancelled: CancellationException) {
                         scope.ensureActive()
                         if (cancelledSave != id) throw cancelled
+                        _status.value = ExportStatus(id, title, 0, pending.size, ExportStatus.State.CANCELLED)
                         notifications.notify(402, notice("Save cancelled", title).setAutoCancel(true).build())
                         continue
                     } catch (error: Exception) {
@@ -141,6 +175,14 @@ class RecordingExportService : Service() {
                         cancelledSave = null
                     }
                     val message = if (uri != null) "Saved to Movies/SingComfy" else "Could not save recording"
+                    _status.value = ExportStatus(
+                        id = id,
+                        title = title,
+                        percent = if (uri != null) 100 else 0,
+                        queuedCount = pending.size,
+                        state = if (uri != null) ExportStatus.State.SAVED else ExportStatus.State.FAILED,
+                        uri = uri,
+                    )
                     Toast.makeText(this@RecordingExportService, "$message · $title", Toast.LENGTH_LONG).show()
                     if (uri != null) {
                         notifications.notify(uri.toString(), 402, savedNotice(message, title, uri))
@@ -156,7 +198,7 @@ class RecordingExportService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun save(job: RecordingExport, id: String): Uri {
+    private fun save(job: RecordingExport, id: String, pendingCancel: PendingIntent): Uri {
         fun checkActive() {
             scope.ensureActive()
             if (cancelledSave == id) throw CancellationException("Save cancelled")
@@ -171,14 +213,22 @@ class RecordingExportService : Service() {
             output = file
             if (existing == null) {
                 var lastPercent = 0
+                var lastNotifyMs = 0L
+                val startedMs = android.os.SystemClock.elapsedRealtime()
                 OutputVideoExporter.export(this, job.take, job.layout, job.mix, job.config, job.icon, file) { p ->
                     checkActive()
                     val percent = (p * 100).toInt().coerceIn(0, 99)
                     if (percent != lastPercent) {
                         lastPercent = percent
-                        notifications.notify(PROGRESS, progressNotice(id, job.take.songTitle, percent))
+                        _status.value = ExportStatus(id, job.take.songTitle, percent, pending.size, ExportStatus.State.RUNNING)
+                        val nowMs = android.os.SystemClock.elapsedRealtime()
+                        if (nowMs - lastNotifyMs >= 500L || percent >= 99) {
+                            lastNotifyMs = nowMs
+                            notifications.notify(PROGRESS, progressNotice(id, job.take.songTitle, percent, pendingCancel))
+                        }
                     }
                 }
+                android.util.Log.i("RecordingExport", "Export finished layout=${job.layout} durMs=${job.take.durationMs} wallMs=${android.os.SystemClock.elapsedRealtime() - startedMs}")
             }
             checkActive()
             val uri = VideoRecorderEngine.saveMp4ToGallery(this, file, "${job.take.songTitle} - SingComfy", ::checkActive)

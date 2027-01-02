@@ -351,18 +351,20 @@ object AudioStemMixer {
             } else {
                 releaseCoeff * env + (1f - releaseCoeff) * level
             }
-            val envDb = 20f * log10(max(1e-6f, env))
-            val over = envDb - thresholdDb
             val halfKnee = kneeDb * 0.5f
-            val gainReductionDb = when {
-                over <= -halfKnee -> 0f
-                over >= halfKnee -> over * (1f - 1f / ratio)
-                else -> {
-                    val t = (over + halfKnee) / max(0.01f, kneeDb)
-                    t * t * halfKnee * (1f - 1f / ratio)
-                }
+            // Fast path: skip log10/exp when the envelope sits strictly below the knee start.
+            if (env <= 1e-6f) return 1f
+            val envDb = 20f * log10(env)
+            val over = envDb - thresholdDb
+            if (over <= -halfKnee) return 1f
+            val slope = 1f - 1f / ratio
+            val gainReductionDb = if (over >= halfKnee) {
+                over * slope
+            } else {
+                val t = (over + halfKnee) / max(0.01f, kneeDb)
+                t * t * halfKnee * slope
             }
-            return if (gainReductionDb <= 0f) 1f else 10f.pow(-gainReductionDb / 20f)
+            return if (gainReductionDb <= 0f) 1f else exp(-gainReductionDb * 0.115129255f)
         }
     }
 
@@ -970,6 +972,7 @@ object AudioStemMixer {
 
         val proc = StudioMixProcessor(OUT_SAMPLE_RATE)
         val mixOut = FloatArray(2)
+        var pcmScratch = ShortArray(4096)
         val fadeFrames = min(totalFrames, (OUT_SAMPLE_RATE * 0.008f).toInt())
         val info = MediaCodec.BufferInfo()
         val videoBuffer = ByteBuffer.allocate(max(512 * 1024, videoFormat.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 0)))
@@ -989,6 +992,7 @@ object AudioStemMixer {
         var frameCursor = 0
         var inputDone = false
         var outputDone = false
+        val audioStartMs = android.os.SystemClock.elapsedRealtime()
 
         try {
             while (!outputDone) {
@@ -1008,6 +1012,11 @@ object AudioStemMixer {
                             inputDone = true
                         } else {
                             val ptsUs = (frameCursor * 1_000_000L) / OUT_SAMPLE_RATE
+                            val neededShorts = maxFrames * 2
+                            if (pcmScratch.size < neededShorts) pcmScratch = ShortArray(neededShorts)
+                            val invFade = if (fadeFrames > 0) 1f / fadeFrames else 0f
+                            val lastIdx = totalFrames - 1
+                            var o = 0
                             for (i in 0 until maxFrames) {
                                 val outIdxFrame = frameCursor + i
                                 val f = outIdxFrame - audioFrames
@@ -1016,14 +1025,17 @@ object AudioStemMixer {
                                 val bL = backing?.sampleAt(f, 0) ?: 0f
                                 val bR = backing?.sampleAt(f, 1) ?: 0f
                                 proc.processFrame(vSample, bL, bR, vIdx, settings, mixOut)
-                                val rem = totalFrames - 1 - outIdxFrame
-                                val fadeGain = if (fadeFrames > 0 && rem < fadeFrames) rem.toFloat() / fadeFrames else 1f
-                                // Smooth -0.5 dBTP headroom for clean AAC encoding
-                                val l = mixOut[0] * fadeGain * 0.94f
-                                val r = mixOut[1] * fadeGain * 0.94f
-                                inBuf.putShort((l * 32767f).toInt().coerceIn(-32768, 32767).toShort())
-                                inBuf.putShort((r * 32767f).toInt().coerceIn(-32768, 32767).toShort())
+                                val rem = lastIdx - outIdxFrame
+                                val scale = if (fadeFrames > 0 && rem < fadeFrames) (rem * invFade) * 30800.98f else 30800.98f
+                                var l = (mixOut[0] * scale).toInt()
+                                var r = (mixOut[1] * scale).toInt()
+                                if (l < -32768) l = -32768 else if (l > 32767) l = 32767
+                                if (r < -32768) r = -32768 else if (r > 32767) r = 32767
+                                pcmScratch[o++] = l.toShort()
+                                pcmScratch[o++] = r.toShort()
                             }
+                            inBuf.asShortBuffer().put(pcmScratch, 0, neededShorts)
+                            inBuf.position(maxFrames * 4)
                             audioEncoder.queueInputBuffer(inIdx, 0, maxFrames * 4, ptsUs, 0)
                             frameCursor += maxFrames
                             val percent = (frameCursor * 100L / totalFrames).toInt()
@@ -1066,6 +1078,7 @@ object AudioStemMixer {
             writeVideoThrough(Long.MAX_VALUE)
             muxerStarted = false
             muxer.stop()
+            android.util.Log.i("RecordingExport", "Audio mix+mux done durMs=${take.durationMs} wallMs=${android.os.SystemClock.elapsedRealtime() - audioStartMs}")
         } finally {
             vocal?.close()
             backing?.close()

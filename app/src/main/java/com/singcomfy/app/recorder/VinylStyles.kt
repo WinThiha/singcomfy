@@ -25,7 +25,6 @@ import kotlin.math.sin
  * while the ambient backdrop fills edge-to-edge.
  */
 object VinylStyles {
-    private const val SUBTITLE = "SINGCOMFY COVER"
 
     private class ThreadState {
         val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -89,7 +88,7 @@ object VinylStyles {
     }
 
     private fun fitTitle(paint: Paint, title: String, maxWidth: Float): String {
-        var text = title.trim().ifEmpty { "SingComfy Cover" }
+        var text = title.trim().ifEmpty { "Untitled Track" }
         if (paint.measureText(text) <= maxWidth) return text
         while (text.length > 6 && paint.measureText("$text…") > maxWidth) {
             text = text.dropLast(1)
@@ -344,7 +343,7 @@ object VinylStyles {
             progress = progress,
             dur = if (safeDur > 0f) safeDur else 180f,
             pos = if (safeDur > 0f) safePos else progress * 180f,
-            title = songTitle.trim().ifEmpty { "SingComfy Cover" },
+            title = songTitle.trim().ifEmpty { "Untitled Track" },
             art = art,
         )
 
@@ -404,8 +403,6 @@ object VinylStyles {
         canvas.drawText(fitTitle(st.text, d.title, w - 56f), w * 0.5f, 514f, st.text)
 
         st.text.color = withAlphaF(d.pal.accent, 0.88f)
-        setFont(st.text, 10.5f, bold = true, mono = true)
-        canvas.drawText(SUBTITLE, w * 0.5f, 537f, st.text)
         drawProgressBar(canvas, st, 56f, 562f, w - 112f, 5f, d.progress, d.pal)
     }
 
@@ -505,7 +502,7 @@ object VinylStyles {
         st.text.textAlign = Paint.Align.LEFT
         st.text.color = withAlphaF(d.pal.accent, 0.9f)
         setFont(st.text, 10f, bold = true, mono = true)
-        canvas.drawText("33 RPM  /  $SUBTITLE", 30f, 480f, st.text)
+        canvas.drawText("33 RPM", 30f, 480f, st.text)
         st.text.color = withAlphaF(Color.WHITE, 0.96f)
         setFont(st.text, 24f, bold = true)
         canvas.drawText(fitTitle(st.text, d.title, w - 60f), 30f, 510f, st.text)
@@ -652,8 +649,6 @@ object VinylStyles {
         setFont(st.text, 22f, bold = true)
         canvas.drawText(fitTitle(st.text, d.title, w - 56f), w * 0.5f, 502f, st.text)
         st.text.color = withAlphaF(d.pal.accent, 0.88f)
-        setFont(st.text, 10.5f, bold = true, mono = true)
-        canvas.drawText(SUBTITLE, w * 0.5f, 524f, st.text)
         drawProgressBar(canvas, st, 48f, 548f, w - 96f, 5f, d.progress, d.pal)
     }
 
@@ -733,7 +728,7 @@ object VinylStyles {
         canvas.drawText(fitTitle(st.text, d.title, w - 56f), w * 0.5f, 504f, st.text)
         st.text.color = withAlphaF(d.pal.accent, 0.88f)
         setFont(st.text, 10.5f, bold = true, mono = true)
-        canvas.drawText("DIGITAL AUDIO  /  $SUBTITLE", w * 0.5f, 526f, st.text)
+        canvas.drawText("DIGITAL AUDIO", w * 0.5f, 526f, st.text)
         drawProgressBar(canvas, st, 52f, 550f, w - 104f, 4f, d.progress, d.pal)
     }
 
@@ -781,8 +776,6 @@ object VinylStyles {
 
         st.text.textAlign = Paint.Align.CENTER
         st.text.color = withAlphaF(d.pal.accent, 0.9f)
-        setFont(st.text, 10.5f, bold = true, mono = true)
-        canvas.drawText(SUBTITLE, w * 0.5f, 514f, st.text)
         drawProgressBar(canvas, st, 64f, 538f, w - 128f, 5f, d.progress, d.pal)
     }
 
@@ -845,7 +838,7 @@ object VinylStyles {
         canvas.drawText(fitTitle(st.text, d.title, w - 52f), w * 0.5f, 478f, st.text)
         st.text.color = withAlphaF(d.pal.accent, 0.78f)
         setFont(st.text, 10f, bold = true, mono = true)
-        canvas.drawText("$SUBTITLE  /  ${formatTime(d.pos)}", w * 0.5f, 506f, st.text)
+        canvas.drawText(formatTime(d.pos), w * 0.5f, 506f, st.text)
     }
 
     private fun drawJukebox(canvas: Canvas, st: ThreadState, d: DrawCtx, w: Float) {
@@ -899,7 +892,7 @@ object VinylStyles {
         st.text.textAlign = Paint.Align.CENTER
         st.text.color = d.pal.accent
         setFont(st.text, 10f, bold = true, mono = true)
-        canvas.drawText("NOW SPINNING  /  $SUBTITLE", cx, 386f, st.text)
+        canvas.drawText("NOW SPINNING", cx, 386f, st.text)
         st.text.color = Color.WHITE
         setFont(st.text, 22f, bold = true)
         canvas.drawText(fitTitle(st.text, d.title.uppercase(), 218f), cx, 416f, st.text)
@@ -924,7 +917,6 @@ object VinylStyles {
         st.text.textAlign = Paint.Align.LEFT
         canvas.drawText("SIDE A  /  VOL. 01", mx + 12f, my + 22f, st.text)
         st.text.textAlign = Paint.Align.RIGHT
-        canvas.drawText(SUBTITLE, mx + mw - 12f, my + 22f, st.text)
 
         st.stroke.color = withAlphaF(Color.WHITE, 0.2f)
         canvas.drawLine(mx, my + 34f, mx + mw, my + 34f, st.stroke)
@@ -943,8 +935,8 @@ object VinylStyles {
         st.stroke.color = withAlphaF(Color.WHITE, 0.2f)
         canvas.drawLine(mx, splitY, mx + mw, splitY, st.stroke)
 
-        val words = d.title.trim().ifEmpty { "SINGCOMFY COVER" }.uppercase().split(Regex("\\s+"))
-        val line1 = words.firstOrNull() ?: "SINGCOMFY"
+        val words = d.title.trim().ifEmpty { "NOW PLAYING" }.uppercase().split(Regex("\\s+"))
+        val line1 = words.firstOrNull() ?: "MUSIC"
         val line2 = if (words.size > 1) words.drop(1).joinToString(" ") else "COVER"
         st.text.textAlign = Paint.Align.LEFT
         setFont(st.text, 40f, bold = true)
@@ -1014,7 +1006,6 @@ object VinylStyles {
         canvas.drawText(fitTitle(st.text, d.title, gw - 48f), gx + 24f, gy + 252f, st.text)
         st.text.color = withAlphaF(d.pal.accent, 0.88f)
         setFont(st.text, 11f, bold = false, mono = true)
-        canvas.drawText(SUBTITLE, gx + 24f, gy + 272f, st.text)
 
         val eqX = gx + 24f
         val eqY = gy + 294f
@@ -1218,7 +1209,7 @@ object VinylStyles {
         canvas.drawText(fitTitle(st.text, d.title, dw - 48f), w * 0.5f, dy + 448f, st.text)
         st.text.color = withAlphaF(d.pal.accent, 0.88f)
         setFont(st.text, 10f, bold = true, mono = true)
-        canvas.drawText("15 IPS MASTER  /  $SUBTITLE", w * 0.5f, dy + 468f, st.text)
+        canvas.drawText("15 IPS MASTER", w * 0.5f, dy + 468f, st.text)
         drawProgressBar(canvas, st, dx + 26f, dy + 490f, dw - 52f, 5f, d.progress, d.pal)
     }
 }

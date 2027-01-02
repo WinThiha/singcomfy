@@ -11,28 +11,49 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmarks
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.delay
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -41,8 +62,10 @@ import com.singcomfy.app.dsp.FxState
 import com.singcomfy.app.dsp.SongMemoryStore
 import com.singcomfy.app.player.PlaybackService
 import com.singcomfy.app.player.PlayerHolder
+import com.singcomfy.app.recorder.ExportStatus
 import com.singcomfy.app.recorder.RecorderOverlay
 import com.singcomfy.app.recorder.RecorderSource
+import com.singcomfy.app.recorder.RecordingExportService
 import com.singcomfy.app.ui.Bg
 import com.singcomfy.app.ui.LibraryScreen
 import com.singcomfy.app.ui.MiniPlayer
@@ -221,6 +244,18 @@ class MainActivity : ComponentActivity() {
         val isWebFullscreen = WebHolder.customView.value != null
         val webPlaying by WebHolder.mediaPlaying
         val activeRecorder = recorderRequest.value
+        var postRecorderTouchGuard by remember { mutableStateOf(false) }
+        var hadActiveRecorder by remember { mutableStateOf(false) }
+
+        LaunchedEffect(activeRecorder != null) {
+            val isActive = activeRecorder != null
+            if (hadActiveRecorder && !isActive) {
+                postRecorderTouchGuard = true
+                delay(350L)
+                postRecorderTouchGuard = false
+            }
+            hadActiveRecorder = isActive
+        }
 
         LaunchedEffect(current, showPlayer, activeRecorder) {
             PlayerHolder.playerUiVisible.value = showPlayer || activeRecorder?.first == RecorderSource.LIBRARY
@@ -272,7 +307,21 @@ class MainActivity : ComponentActivity() {
                 containerColor = Bg,
                 bottomBar = {
                     if (!isWebFullscreen) {
+                        val exportStatus by RecordingExportService.status.collectAsState()
                         Column {
+                            exportStatus?.let { status ->
+                                ExportStatusBanner(
+                                    status = status,
+                                    onCancel = { RecordingExportService.cancelCurrent(this@MainActivity) },
+                                    onDismiss = { RecordingExportService.dismissStatus() },
+                                    onOpen = { uri ->
+                                        val view = Intent(Intent.ACTION_VIEW)
+                                            .setDataAndType(uri, "video/mp4")
+                                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                        runCatching { startActivity(view) }
+                                    },
+                                )
+                            }
                             MiniPlayer(
                                 onOpen = { playerOpen.value = true },
                                 onRecord = { title -> launchRecorder(RecorderSource.LIBRARY, title) },
@@ -330,9 +379,91 @@ class MainActivity : ComponentActivity() {
                     onClose = { recorderRequest.value = null },
                 )
             }
+            if (postRecorderTouchGuard) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                                }
+                            }
+                        },
+                )
+            }
             busyText?.let { com.singcomfy.app.ui.BusyOverlay(it) }
             FlavorFeature.UpdateDialogHost(this@MainActivity)
             FlavorFeature.DonateDialogHost()
+        }
+    }
+}
+
+@Composable
+private fun ExportStatusBanner(
+    status: ExportStatus,
+    onCancel: () -> Unit,
+    onDismiss: () -> Unit,
+    onOpen: (Uri) -> Unit,
+) {
+    Surface(
+        color = Surface1,
+        tonalElevation = 2.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 10.dp, vertical = 4.dp)
+            .clip(RoundedCornerShape(12.dp)),
+    ) {
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    val label = when (status.state) {
+                        ExportStatus.State.RUNNING -> {
+                            val extra = if (status.queuedCount > 0) " (+${status.queuedCount} queued)" else ""
+                            "Exporting ${status.percent}%$extra"
+                        }
+                        ExportStatus.State.SAVED -> "Saved to Movies/SingComfy"
+                        ExportStatus.State.CANCELLED -> "Export cancelled"
+                        ExportStatus.State.FAILED -> "Export failed"
+                    }
+                    Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color.White, maxLines = 1)
+                    Text(
+                        status.title.ifBlank { "Recording" },
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                when (status.state) {
+                    ExportStatus.State.RUNNING -> {
+                        TextButton(onClick = onCancel) { Text("Cancel", color = Pink, fontSize = 12.sp) }
+                    }
+                    ExportStatus.State.SAVED -> {
+                        status.uri?.let { uri ->
+                            TextButton(onClick = { onOpen(uri) }) { Text("Open", color = Pink, fontSize = 12.sp) }
+                        }
+                        TextButton(onClick = onDismiss) { Text("Done", fontSize = 12.sp) }
+                    }
+                    else -> {
+                        TextButton(onClick = onDismiss) { Text("Dismiss", fontSize = 12.sp) }
+                    }
+                }
+            }
+            if (status.state == ExportStatus.State.RUNNING) {
+                LinearProgressIndicator(
+                    progress = { (status.percent / 100f).coerceIn(0.02f, 1f) },
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(99.dp)),
+                    color = Pink,
+                )
+            }
         }
     }
 }

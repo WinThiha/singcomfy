@@ -36,6 +36,7 @@ out vec4 fragColor;
 uniform sampler2D uCamera;
 uniform sampler2D uRawMask;
 uniform vec2 uTexelSize;
+uniform float uFlipMaskY;
 
 void main() {
   vec3 centerRgb = texture(uCamera, vUv).rgb;
@@ -49,7 +50,8 @@ void main() {
       vec2 off = vec2(float(dx), float(dy)) * stepUv;
       vec2 sampleUv = clamp(vUv + off, vec2(0.001), vec2(0.999));
       vec3 sRgb = texture(uCamera, sampleUv).rgb;
-      float sMask = texture(uRawMask, sampleUv).a;
+      vec2 maskUv = (uFlipMaskY > 0.5) ? vec2(sampleUv.x, 1.0 - sampleUv.y) : sampleUv;
+      float sMask = texture(uRawMask, maskUv).a;
       vec3 dRgb = sRgb - centerRgb;
       float wColor = exp(-dot(dRgb, dRgb) * invSigmaColor2);
       float wSpatial = (dx == 0 && dy == 0) ? 1.5 : ((dx == 0 || dy == 0) ? 1.0 : 0.7);
@@ -122,6 +124,7 @@ uniform sampler3D uLut;
 uniform int uBgMode;           // 0 = None, 1 = Blur, 2 = Replace
 uniform float uHasMatte;
 uniform float uHasBackdrop;
+uniform float uFlipBackdropY;
 uniform vec4 uBackdropUvRect;
 uniform float uFillLight;
 uniform float uLutStrength;
@@ -151,7 +154,8 @@ void main() {
     float alpha = texture(uMatte, vUv).a;
     vec3 bg = fg;
     if (uBgMode == 2 && uHasBackdrop > 0.5) {
-      vec2 bgUv = vUv * uBackdropUvRect.zw + uBackdropUvRect.xy;
+      vec2 bBase = (uFlipBackdropY > 0.5) ? vec2(vUv.x, 1.0 - vUv.y) : vUv;
+      vec2 bgUv = bBase * uBackdropUvRect.zw + uBackdropUvRect.xy;
       bg = texture(uBackdrop, clamp(bgUv, vec2(0.0), vec2(1.0))).rgb;
     } else {
       bg = texture(uBokeh, vUv).rgb;
@@ -167,6 +171,168 @@ void main() {
   }
 
   fragColor = vec4(col, 1.0);
+}
+"""
+
+    /** Vertex shader converting a fullscreen quad with an optional SurfaceTexture 4x4 matrix. */
+    const val OES_VERT = """#version 300 es
+precision highp float;
+
+const vec2 POS[4] = vec2[4](
+  vec2(-1.0, -1.0),
+  vec2( 1.0, -1.0),
+  vec2(-1.0,  1.0),
+  vec2( 1.0,  1.0)
+);
+
+uniform mat4 uTexMatrix;
+out vec2 vUv;
+
+void main() {
+  vec2 p = POS[gl_VertexID];
+  vec2 uv = p * 0.5 + 0.5;
+  vUv = (uTexMatrix * vec4(uv, 0.0, 1.0)).xy;
+  gl_Position = vec4(p, 0.0, 1.0);
+}
+"""
+
+    /** Samples an external decoder SurfaceTexture into a standard RGBA GL_TEXTURE_2D. */
+    const val OES_FRAG = """#version 300 es
+#extension GL_OES_EGL_image_external_essl3 : require
+precision highp float;
+
+in vec2 vUv;
+out vec4 fragColor;
+
+uniform samplerExternalOES uExternal;
+
+void main() {
+  fragColor = texture(uExternal, vUv);
+}
+"""
+
+    /** Draws a textured quad into an arbitrary viewport rectangle with cover/contain UV rect. */
+    const val BLIT_VERT = """#version 300 es
+precision highp float;
+
+const vec2 POS[4] = vec2[4](
+  vec2(-1.0, -1.0),
+  vec2( 1.0, -1.0),
+  vec2(-1.0,  1.0),
+  vec2( 1.0,  1.0)
+);
+
+uniform vec4 uUvRect;   // xy = offset, zw = size
+uniform float uFlipY;
+out vec2 vUv;
+
+void main() {
+  vec2 p = POS[gl_VertexID];
+  vec2 uv = p * 0.5 + 0.5;
+  if (uFlipY > 0.5) uv.y = 1.0 - uv.y;
+  vUv = uv * uUvRect.zw + uUvRect.xy;
+  gl_Position = vec4(p, 0.0, 1.0);
+}
+"""
+
+    const val BLIT_FRAG = """#version 300 es
+precision highp float;
+
+in vec2 vUv;
+out vec4 fragColor;
+
+uniform sampler2D uTex;
+uniform float uDim;
+
+void main() {
+  vec4 c = texture(uTex, clamp(vUv, vec2(0.0), vec2(1.0)));
+  fragColor = vec4(c.rgb * (1.0 - uDim), c.a);
+}
+"""
+
+    /** Draws a padded quad for SDF rounded-rect / circle clips with shadow, glow, and border. */
+    const val SHAPE_VERT = """#version 300 es
+precision highp float;
+
+const vec2 POS[4] = vec2[4](
+  vec2(-1.0, -1.0),
+  vec2( 1.0, -1.0),
+  vec2(-1.0,  1.0),
+  vec2( 1.0,  1.0)
+);
+
+uniform vec2 uQuadSizePx;
+uniform vec4 uUvRect;
+uniform vec2 uInnerMinPx;
+uniform vec2 uInnerSizePx;
+out vec2 vLocalPx;
+out vec2 vInnerUv;
+
+void main() {
+  vec2 p = POS[gl_VertexID];
+  vec2 qUv = p * 0.5 + 0.5;
+  vLocalPx = qUv * uQuadSizePx;
+  vec2 normInner = (vLocalPx - uInnerMinPx) / max(uInnerSizePx, vec2(1.0));
+  vInnerUv = normInner * uUvRect.zw + uUvRect.xy;
+  gl_Position = vec4(p, 0.0, 1.0);
+}
+"""
+
+    const val SHAPE_FRAG = """#version 300 es
+precision highp float;
+
+in vec2 vLocalPx;
+in vec2 vInnerUv;
+out vec4 fragColor;
+
+uniform sampler2D uTex;
+uniform vec2 uCenterPx;
+uniform vec2 uHalfSizePx;
+uniform float uRadiusPx;
+uniform float uBorderWidthPx;
+uniform vec4 uBorderColor;
+uniform float uGlowWidthPx;
+uniform vec4 uGlowColor;
+uniform float uShadowAlpha;
+uniform vec2 uShadowOffsetPx;
+
+float sdRoundBox(vec2 p, vec2 b, float r) {
+  vec2 q = abs(p) - b + vec2(r);
+  return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - r;
+}
+
+void main() {
+  vec2 p = vLocalPx - uCenterPx;
+  float d = sdRoundBox(p, uHalfSizePx, uRadiusPx);
+
+  vec4 outCol = vec4(0.0);
+  if (uShadowAlpha > 0.001) {
+    float ds = sdRoundBox(p - uShadowOffsetPx, uHalfSizePx + vec2(2.0), uRadiusPx * 1.08);
+    float sAlpha = (1.0 - smoothstep(-2.0, 14.0, ds)) * uShadowAlpha;
+    outCol = vec4(0.0, 0.0, 0.0, sAlpha);
+  }
+  if (uGlowWidthPx > 0.001) {
+    float gDist = abs(d - uBorderWidthPx * 0.5);
+    float gAlpha = (1.0 - smoothstep(0.0, uGlowWidthPx, gDist)) * uGlowColor.a;
+    float a = gAlpha + outCol.a * (1.0 - gAlpha);
+    outCol = vec4((uGlowColor.rgb * gAlpha + outCol.rgb * outCol.a * (1.0 - gAlpha)) / max(a, 1e-4), a);
+  }
+
+  float inside = 1.0 - smoothstep(-0.8, 0.8, d);
+  if (inside > 0.001) {
+    vec3 texRgb = texture(uTex, clamp(vInnerUv, vec2(0.0), vec2(1.0))).rgb;
+    float a = inside + outCol.a * (1.0 - inside);
+    outCol = vec4((texRgb * inside + outCol.rgb * outCol.a * (1.0 - inside)) / max(a, 1e-4), a);
+  }
+
+  if (uBorderWidthPx > 0.001) {
+    float bHalf = uBorderWidthPx * 0.5;
+    float bAlpha = (1.0 - smoothstep(bHalf - 0.8, bHalf + 0.8, abs(d))) * uBorderColor.a;
+    float a = bAlpha + outCol.a * (1.0 - bAlpha);
+    outCol = vec4((uBorderColor.rgb * bAlpha + outCol.rgb * outCol.a * (1.0 - bAlpha)) / max(a, 1e-4), a);
+  }
+
+  fragColor = outCol;
 }
 """
 }

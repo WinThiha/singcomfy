@@ -73,11 +73,16 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -324,7 +329,7 @@ internal fun PreRecordAudioSection(
             val elapsed = System.currentTimeMillis() - startMs
             val remaining = (5 - (elapsed / 1000L).toInt()).coerceAtLeast(0)
             if (remaining > 0) {
-                feedback = "Sing your loudest line Â· ${remaining}s"
+                feedback = "Sing your loudest line · ${remaining}s"
                 delay(40L)
             } else {
                 checking = false
@@ -346,7 +351,7 @@ internal fun PreRecordAudioSection(
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
-            "Vocal Style Â· auto-applied after recording",
+            "Vocal Style · auto-applied after recording",
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -373,7 +378,7 @@ internal fun PreRecordAudioSection(
                     selected = style == sel,
                     onClick = { if (!checking && !isRecording) onStyleChange(sel) },
                     enabled = !checking && !isRecording,
-                    label = { Text("â˜… ${custom.name}") },
+                    label = { Text("${custom.name}") },
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = Gold.copy(alpha = 0.24f),
                         selectedLabelColor = Color(0xFFFFF6CF),
@@ -396,7 +401,7 @@ internal fun PreRecordAudioSection(
                 enabled = !isRecording,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(if (checking) "Cancel check" else "âœ¦ Smart Sound Check Â· 5s")
+                Text(if (checking) "Cancel check" else "Smart Sound Check · 5s")
             }
             if (feedback.isNotEmpty()) {
                 Text(
@@ -824,14 +829,14 @@ internal fun StudioStyleTray(
     var deletingPreset by remember { mutableStateOf<CustomMixPreset?>(null) }
 
     val titleText = when {
-        activeCustom != null -> "âœ¦ â˜… ${activeCustom.name}"
-        style is StyleSelection.BuiltIn -> "âœ¦ ${style.style.label}"
-        else -> "âœ¦ Studio Pop"
+        activeCustom != null -> "${activeCustom.name}"
+        style is StyleSelection.BuiltIn -> "${style.style.label}"
+        else -> "Natural"
     }
     val subtitleText = when {
-        analyzing -> "Analyzing tracksâ€¦"
+        analyzing -> "Analyzing tracks..."
         statusMessage.isNotBlank() -> statusMessage
-        activeCustom != null -> "Saved adaptive Â· ${if (activeCustom.leadDb >= 0f) "+" else ""}${"%.1f".format(activeCustom.leadDb)} dB lead"
+        activeCustom != null -> "Saved adaptive · ${if (activeCustom.leadDb >= 0f) "+" else ""}${"%.1f".format(activeCustom.leadDb)} dB lead"
         style is StyleSelection.BuiltIn -> style.style.subtitle
         else -> ""
     }
@@ -942,7 +947,7 @@ internal fun StudioStyleTray(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        "â˜… ${custom.name}",
+                        "${custom.name}",
                         color = if (selected) Color(0xFFFFF7D1) else Gold,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -1083,7 +1088,7 @@ internal fun StudioLevelsTray(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                if (listeningMode == ListeningMode.SPEAKERS) "Quick Levels Â· Speakers" else "Quick Levels",
+                if (listeningMode == ListeningMode.SPEAKERS) "Quick Levels · Speakers" else "Quick Levels",
                 fontSize = 13.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = Color.White,
@@ -1126,7 +1131,7 @@ internal fun StudioLevelsTray(
 }
 
 /**
- * Option A â€” Tall 85% Studio Fine-tune ModalBottomSheet:
+ * Option A - Tall 85% Studio Fine-tune ModalBottomSheet:
  * Strictly ONE category bar (Clean / Tone / Dynamics / Space / Master / Timing),
  * built-in live playback scrub + A/B, live lip-sync video + dual waveform on Timing,
  * roomy 40dp fill-bars, single-tap Reverb Space / Delay Time / Hum pills, Locks, Undo, Reset, Save Preset.
@@ -1176,9 +1181,9 @@ internal fun StudioFineTuneSheet(
     var presetName by remember(activeCustom) { mutableStateOf(activeCustom?.name ?: "") }
 
     val styleLabel = when {
-        activeCustom != null -> "â˜… ${activeCustom.name}"
+        activeCustom != null -> "${activeCustom.name}"
         style is StyleSelection.BuiltIn -> style.style.label
-        else -> "Studio Pop"
+        else -> "Natural"
     }
 
     ModalBottomSheet(
@@ -1204,7 +1209,7 @@ internal fun StudioFineTuneSheet(
                 Column(Modifier.weight(1f)) {
                     Text("Studio Fine-tune", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(
-                        "$styleLabel Â· ${if (locked.isNotEmpty()) "${locked.size} locked" else "Original stems kept"}",
+                        "$styleLabel · ${if (locked.isNotEmpty()) "${locked.size} locked" else "Original stems kept"}",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1313,7 +1318,7 @@ internal fun StudioFineTuneSheet(
                                     enabled = enabled,
                                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                     modifier = Modifier.weight(1f),
-                                ) { Text("âˆ’5s", fontSize = 11.sp) }
+                                ) { Text("-5s", fontSize = 11.sp) }
                                 FilterChip(
                                     selected = loop,
                                     onClick = onToggleLoop,
@@ -1428,7 +1433,7 @@ internal fun StudioFineTuneSheet(
             if (changes.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
-                        if (showChanges) "Hide changes â–²" else "What changed? (${changes.size}) â–¼",
+                        if (showChanges) "Hide changes ^" else "What changed? (${changes.size}) v",
                         style = MaterialTheme.typography.labelMedium,
                         color = Pink,
                         modifier = Modifier.clickable { showChanges = !showChanges },
@@ -1683,6 +1688,8 @@ internal fun StudioLayoutTray(
     take: RecordedTake,
     audioConfig: AudioOutputConfig,
     previewImageBmp: Bitmap?,
+    rawBackdropBmp: Bitmap? = null,
+    previewTimeMs: Long = 0L,
     enabled: Boolean,
     onSelectLayout: (RecorderLayout) -> Unit,
     onSelectVisualizer: (VisualizerStyle) -> Unit,
@@ -2200,6 +2207,9 @@ internal fun StudioLayoutTray(
 
     if (cameraFxSheetOpen && supportsCameraFx) {
         ReviewCameraEffectsSheet(
+            cameraVideoFile = take.cameraVideoFile?.takeIf { take.hasCameraVideo },
+            rawBackdropBmp = rawBackdropBmp,
+            previewTimeMs = previewTimeMs,
             audioConfig = audioConfig,
             enabled = enabled,
             onDismiss = { cameraFxSheetOpen = false },
@@ -2213,6 +2223,9 @@ internal fun StudioLayoutTray(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ReviewCameraEffectsSheet(
+    cameraVideoFile: java.io.File?,
+    rawBackdropBmp: Bitmap?,
+    previewTimeMs: Long,
     audioConfig: AudioOutputConfig,
     enabled: Boolean,
     onDismiss: () -> Unit,
@@ -2226,7 +2239,7 @@ private fun ReviewCameraEffectsSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
         containerColor = Color(0xFF161122),
-        scrimColor = Color.Black.copy(alpha = 0.65f),
+        scrimColor = Color.Transparent,
     ) {
         Column(
             Modifier
@@ -2240,13 +2253,18 @@ private fun ReviewCameraEffectsSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text("Camera Effects (applied on Save)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("Camera Effects", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Button(
                     onClick = onDismiss,
                     colors = ButtonDefaults.buttonColors(containerColor = Pink),
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                 ) { Text("Done", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
             }
+            Text(
+                "Updates live on the preview video above · applied to MP4 on Save",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 CameraLook.entries.forEach { look ->
                     FilterChip(

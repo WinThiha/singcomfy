@@ -780,6 +780,14 @@ fun RecorderOverlay(
             .background(Color(0xFF09080E))
             .then(if (cameraFxPanelOpen) Modifier else Modifier.statusBarsPadding()),
     ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null,
+                ) {},
+        )
         Column(Modifier.fillMaxSize()) {
             // Top 44%: live karaoke video (collapses to 0.dp while live Camera Effects panel is open
             // so WebView/TextureView stays attached without reloading while camera fills top half)
@@ -870,7 +878,7 @@ fun RecorderOverlay(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    if (isRecording) "Recording audio track" else "Audio track Â· Selfie & Audio ready",
+                                    if (isRecording) "Recording audio track" else "Audio track · Selfie & Audio ready",
                                     color = Color.White.copy(alpha = 0.65f),
                                     fontSize = 11.sp,
                                 )
@@ -1001,7 +1009,7 @@ fun RecorderOverlay(
                                 modifier = Modifier.padding(horizontal = 16.dp),
                             ) {
                                 Text(
-                                    cameraError ?: "Applying effectâ€¦",
+                                    cameraError ?: "Applying effect...",
                                     color = if (cameraError != null) Pink else Color.White,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Medium,
@@ -1209,14 +1217,16 @@ fun RecorderOverlay(
                         onClick = { showCameraFxPanel = true },
                     )
                 }
-                if (source == RecorderSource.WEB) {
-                    RailActionButton(
-                        icon = Icons.Default.Language,
-                        label = if (videoFocusEnabled) "Web" else "Focus",
-                        active = !videoFocusEnabled,
-                        onClick = { videoFocusEnabled = !videoFocusEnabled },
-                    )
-                }
+                val railFx by FxState.params.collectAsState()
+                val vocalCutOn = railFx.vocalRemoval > 0.05f
+                RailActionButton(
+                    icon = Icons.Default.MusicNote,
+                    label = if (vocalCutOn) "No Voc" else "Vocals",
+                    active = vocalCutOn,
+                    onClick = {
+                        FxState.update { it.copy(vocalRemoval = if (it.vocalRemoval > 0.05f) 0f else 0.85f) }
+                    },
+                )
                 RailActionButton(
                     icon = Icons.Default.Timer,
                     label = if (useCountdown) "3s" else "Off",
@@ -1395,10 +1405,10 @@ fun RecorderOverlay(
 
                 Text(
                     text = when {
-                        isFinishing -> "Preparing Review & Mixâ€¦"
-                        isRecording -> if (listeningMode == ListeningMode.SPEAKERS) "Recording Â· Speakers Room Mode" else "Recording Â· Tap stop to mix"
+                        isFinishing -> "Preparing Review & Mix..."
+                        isRecording -> if (listeningMode == ListeningMode.SPEAKERS) "Recording · Speakers Room Mode" else "Recording · Tap stop to mix"
                         effectiveCameraOn -> "Pick Split, Selfie, or Audio after recording"
-                        else -> "Audio-only Â· Pick visualizer or upload media after recording"
+                        else -> "Audio-only · Pick visualizer or upload media after recording"
                     },
                     color = Color.White.copy(alpha = 0.72f),
                     fontSize = 11.sp,
@@ -1452,14 +1462,27 @@ fun RecorderOverlay(
                             Icon(Icons.Default.AutoAwesome, null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                if (cameraFx.active) "Camera effects Â· Active (Live preview)" else "Camera effects (Live preview)",
+                                if (cameraFx.active) "Camera effects · Active (Live preview)" else "Camera effects (Live preview)",
                             )
                         }
                         cameraError?.let { Text(it, color = Pink) }
                     }
 
                     OutlinedButton(onClick = { showOptionsSheet = false; choose = true }) {
-                        Text("Device profile Â· ${selected?.name ?: listeningMode.label}")
+                        Text("Device profile · ${selected?.name ?: listeningMode.label}")
+                    }
+                    if (source == RecorderSource.WEB) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text("Focus mode (hide browser chrome)", style = MaterialTheme.typography.bodyMedium)
+                            Switch(
+                                checked = videoFocusEnabled,
+                                onCheckedChange = { videoFocusEnabled = it },
+                            )
+                        }
                     }
                     Text(
                         if (listeningMode == ListeningMode.HEADPHONES) {
@@ -1600,7 +1623,12 @@ private fun RailActionButton(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(3.dp),
-        modifier = Modifier.clickable { onClick() },
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+            ) { onClick() },
     ) {
         Surface(
             shape = CircleShape,
@@ -1844,15 +1872,22 @@ internal fun RecorderReviewScreen(
     var vizTick by remember { mutableIntStateOf(0) }
 
     val isOverlayLayout = outputLayout == RecorderLayout.FLOATING_CARD || outputLayout == RecorderLayout.CORNER_PIP
+    val isEditableSplit = outputLayout == RecorderLayout.SPLIT &&
+        (audioConfig.cameraEffects.active || take.initialCameraEffects.active) &&
+        take.hasCameraVideo &&
+        take.hasKaraokeVideo
     val activeVideoFile = when (outputLayout) {
-        RecorderLayout.SPLIT -> take.splitVideoFile?.takeIf { take.hasSplitVideo }
+        RecorderLayout.SPLIT -> if (isEditableSplit) take.cameraVideoFile else take.splitVideoFile?.takeIf { take.hasSplitVideo }
         RecorderLayout.CAMERA -> take.cameraVideoFile?.takeIf { take.hasCameraVideo }
         RecorderLayout.FLOATING_CARD, RecorderLayout.CORNER_PIP -> take.cameraVideoFile?.takeIf { take.hasCameraVideo }
         else -> null
     }
-    val overlaySecondaryFile = if (isOverlayLayout) take.karaokeVideoFile?.takeIf { take.hasKaraokeVideo } else null
+    val overlaySecondaryFile = if (isOverlayLayout || isEditableSplit) {
+        take.karaokeVideoFile?.takeIf { take.hasKaraokeVideo }
+    } else null
     var video by remember(activeVideoFile?.absolutePath) { mutableStateOf<android.media.MediaPlayer?>(null) }
     var fgVideo by remember(overlaySecondaryFile?.absolutePath) { mutableStateOf<android.media.MediaPlayer?>(null) }
+    var reviewGlUnsupported by remember(take) { mutableStateOf(false) }
     var isDraggingOverlay by remember(outputLayout) { mutableStateOf(false) }
     var slow by remember { mutableStateOf(false) }
     var seeking by remember { mutableStateOf(false) }
@@ -1954,9 +1989,9 @@ internal fun RecorderReviewScreen(
             }.copy(syncOffsetMs = sync, audioOffsetMs = mix.audioOffsetMs)
             mix = computed
             mixMessage = if (custom != null) {
-                "Adaptive Â· ${if (custom.leadDb >= 0f) "+" else ""}${"%.1f".format(custom.leadDb)} dB lead auto-applied"
+                "Adaptive · ${if (custom.leadDb >= 0f) "+" else ""}${"%.1f".format(custom.leadDb)} dB lead auto-applied"
             } else {
-                "Auto-applied Â· gate, de-ess, dual comp & -14 LUFS"
+                "Auto-applied · gate, de-ess, dual comp & -14 LUFS"
             }
         } else {
             mix = mix.copy(curves = result.curves)
@@ -2203,7 +2238,85 @@ internal fun RecorderReviewScreen(
 
     @Composable
     fun CameraPlayback() {
+        val bgPhoto = if (audioConfig.backdropType == BackdropMediaType.IMAGE) rawBackdropBmp else null
+        val bgVideo = if (audioConfig.backdropType == BackdropMediaType.VIDEO) audioConfig.backdropUri else null
+        if (isEditableSplit) {
+            val camFile = take.cameraVideoFile
+            val karFile = take.karaokeVideoFile
+            val pal = RecorderVisualizers.colorsFor(audioConfig.visualizerPalette)
+            if (camFile != null && karFile != null) {
+                Column(Modifier.fillMaxSize()) {
+                    key("split-kar-${karFile.absolutePath}") {
+                        TextureVideoSurface(
+                            file = karFile,
+                            cropToFill = false,
+                            modifier = Modifier.fillMaxWidth().weight(0.44f).background(Color.Black).clipToBounds(),
+                            onPlayerReady = { fgVideo = it },
+                            onPlayerReleased = { mp -> if (fgVideo === mp) fgVideo = null },
+                        )
+                    }
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(2.dp)
+                            .background(Color(pal.primary)),
+                    )
+                    key("split-cam-${camFile.absolutePath}") {
+                        if (reviewGlUnsupported) {
+                            TextureVideoSurface(
+                                file = camFile,
+                                cropToFill = true,
+                                modifier = Modifier.fillMaxWidth().weight(0.56f).clipToBounds(),
+                                onPlayerReady = { video = it },
+                                onPlayerReleased = { mp -> if (video === mp) video = null },
+                            )
+                        } else {
+                            ReviewCameraSurface(
+                                file = camFile,
+                                cameraEffects = audioConfig.cameraEffects,
+                                backdropFocus = audioConfig.backdropFocus,
+                                backdropBitmap = bgPhoto,
+                                backdropVideoUri = bgVideo,
+                                cropToFill = true,
+                                modifier = Modifier.fillMaxWidth().weight(0.56f).clipToBounds(),
+                                onPlayerReady = { video = it },
+                                onPlayerReleased = { mp -> if (video === mp) video = null },
+                                onUnsupported = { reviewGlUnsupported = true },
+                            )
+                        }
+                    }
+                }
+                return
+            }
+        }
         val videoFile = activeVideoFile
+        if (videoFile != null && outputLayout == RecorderLayout.CAMERA && take.hasCameraVideo) {
+            key("fx-cam-${videoFile.absolutePath}") {
+                if (reviewGlUnsupported) {
+                    TextureVideoSurface(
+                        file = videoFile,
+                        cropToFill = true,
+                        modifier = Modifier.fillMaxSize().clipToBounds(),
+                        onPlayerReady = { video = it },
+                        onPlayerReleased = { mp -> if (video === mp) video = null },
+                    )
+                } else {
+                    ReviewCameraSurface(
+                        file = videoFile,
+                        cameraEffects = audioConfig.cameraEffects,
+                        backdropFocus = audioConfig.backdropFocus,
+                        backdropBitmap = bgPhoto,
+                        backdropVideoUri = bgVideo,
+                        cropToFill = true,
+                        modifier = Modifier.fillMaxSize().clipToBounds(),
+                        onPlayerReady = { video = it },
+                        onPlayerReleased = { mp -> if (video === mp) video = null },
+                        onUnsupported = { reviewGlUnsupported = true },
+                    )
+                }
+            }
+            return
+        }
         if (videoFile != null) {
             key(videoFile.absolutePath) {
                 AndroidView(
@@ -2281,7 +2394,7 @@ internal fun RecorderReviewScreen(
                     if (take.hasCameraVideo) FilterChip(slow, {
                         slow = !slow
                         seekPreview(currentPosMs)
-                    }, { Text(if (slow) "Slow motion Â· 0.5Ã—" else "Normal speed Â· 1Ã—") })
+                    }, { Text(if (slow) "Slow motion · 0.5x" else "Normal speed · 1x") })
                 }
                 CheckControls(take, mix, ::updateMix)
             }
@@ -2323,14 +2436,14 @@ internal fun RecorderReviewScreen(
             computed = computed.copyParamFrom(mix, p)
         }
         val diffs = MixParam.entries.filter { p -> mix.displayParam(p) != computed.displayParam(p) }
-        mixChanges = diffs.map { p -> "${p.label} ${mix.displayParam(p)} â†’ ${computed.displayParam(p)}" }
+        mixChanges = diffs.map { p -> "${p.label} ${mix.displayParam(p)} -> ${computed.displayParam(p)}" }
         if (diffs.isNotEmpty()) beforeMix = mix
         updateMix(computed)
-        val syncNote = if (!autoSync || a.vocalSyncMs == null) "" else " Â· Sync ${computed.displayParam(MixParam.SYNC_OFFSET)}"
+        val syncNote = if (!autoSync || a.vocalSyncMs == null) "" else " · Sync ${computed.displayParam(MixParam.SYNC_OFFSET)}"
         mixMessage = when {
-            custom != null -> "Adaptive Â· ${if (custom.leadDb >= 0f) "+" else ""}${"%.1f".format(custom.leadDb)} dB lead$syncNote"
+            custom != null -> "Adaptive · ${if (custom.leadDb >= 0f) "+" else ""}${"%.1f".format(custom.leadDb)} dB lead$syncNote"
             target.isRaw -> "Raw capture (timing offsets kept)"
-            else -> "${(target as? StyleSelection.BuiltIn)?.style?.label ?: "Studio Pop"} Â· ${diffs.size} tuned$syncNote"
+            else -> "${(target as? StyleSelection.BuiltIn)?.style?.label ?: "Studio Pop"} · ${diffs.size} tuned$syncNote"
         }
     }
 
@@ -2358,7 +2471,7 @@ internal fun RecorderReviewScreen(
         val saved = presetStore.save(captured)
         customPresets = presetStore.loadAll()
         activeStyle = StyleSelection.Custom(saved.id)
-        mixMessage = "${if (existingId != null) "Updated" else "Saved"} \"${saved.name}\" Â· ${if (saved.leadDb >= 0f) "+" else ""}${"%.1f".format(saved.leadDb)} dB adaptive"
+        mixMessage = "${if (existingId != null) "Updated" else "Saved"} \"${saved.name}\" · ${if (saved.leadDb >= 0f) "+" else ""}${"%.1f".format(saved.leadDb)} dB adaptive"
     }
 
     fun handleDeletePreset(target: CustomMixPreset) {
@@ -2400,13 +2513,21 @@ internal fun RecorderReviewScreen(
 
     // 4A Studio Gloss Review & Mix Layout (fixed viewport - preview never scrolls off-screen)
     Box(Modifier.fillMaxSize()) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+            ) {},
+    )
     Column(
         Modifier
             .fillMaxSize()
             .background(Bg)
             .safeDrawingPadding(),
     ) {
-        // Clean Top Bar: Close (âœ•), Retake, Song Title, Share (â†—), Save
+        // Clean Top Bar: Close (x), Retake, Song Title, Share (share), Save
         Row(
             Modifier
                 .fillMaxWidth()
@@ -2486,9 +2607,9 @@ internal fun RecorderReviewScreen(
                     if (outputLayout == RecorderLayout.VISUALIZER || outputLayout == RecorderLayout.VINYL_CARD ||
                         outputLayout == RecorderLayout.FLOATING_CARD || outputLayout == RecorderLayout.CORNER_PIP ||
                         audioConfig.aspect != ExportAspect.PORTRAIT_9_16) {
-                        "Rendering ${outputLayout.label} (${audioConfig.aspect.label})â€¦ ${(exportProgress * 100).roundToInt()}%"
+                        "Rendering ${outputLayout.label} (${audioConfig.aspect.label})... ${(exportProgress * 100).roundToInt()}%"
                     } else {
-                        "Exporting MP4â€¦"
+                        "Exporting MP4..."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = Pink,
@@ -2511,7 +2632,7 @@ internal fun RecorderReviewScreen(
                     .border(1.dp, Pink.copy(alpha = 0.45f), RoundedCornerShape(8.dp)),
             ) {
                 Text(
-                    "Hearing raw original audio (timing kept) Â· Save uses your studio mix",
+                    "Hearing raw original audio (timing kept) · Save uses your studio mix",
                     fontSize = 11.sp,
                     color = Color(0xFFFFD6E8),
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -2678,16 +2799,33 @@ internal fun RecorderReviewScreen(
 
                             val bgModifier = Modifier.fillMaxSize().zIndex(1f)
 
-                            // Fixed TextureView nodes so Swap flips layers in 1 frame with zero reload
+                            // Fixed surface nodes so Swap flips layers in 1 frame with zero reload
                             if (camFile != null) {
+                                val bgPhoto = if (cfg.backdropType == BackdropMediaType.IMAGE) rawBackdropBmp else null
+                                val bgVideo = if (cfg.backdropType == BackdropMediaType.VIDEO) cfg.backdropUri else null
                                 key("cam-${camFile.absolutePath}") {
-                                    TextureVideoSurface(
-                                        file = camFile,
-                                        cropToFill = true,
-                                        modifier = if (cameraIsFg) fgModifier else bgModifier,
-                                        onPlayerReady = { video = it },
-                                        onPlayerReleased = { mp -> if (video === mp) video = null },
-                                    )
+                                    if (reviewGlUnsupported) {
+                                        TextureVideoSurface(
+                                            file = camFile,
+                                            cropToFill = true,
+                                            modifier = if (cameraIsFg) fgModifier else bgModifier,
+                                            onPlayerReady = { video = it },
+                                            onPlayerReleased = { mp -> if (video === mp) video = null },
+                                        )
+                                    } else {
+                                        ReviewCameraSurface(
+                                            file = camFile,
+                                            cameraEffects = cfg.cameraEffects,
+                                            backdropFocus = cfg.backdropFocus,
+                                            backdropBitmap = bgPhoto,
+                                            backdropVideoUri = bgVideo,
+                                            cropToFill = true,
+                                            modifier = if (cameraIsFg) fgModifier else bgModifier,
+                                            onPlayerReady = { video = it },
+                                            onPlayerReleased = { mp -> if (video === mp) video = null },
+                                            onUnsupported = { reviewGlUnsupported = true },
+                                        )
+                                    }
                                 }
                             } else if (cameraIsFg) {
                                 Box(fgModifier, contentAlignment = Alignment.Center) {
@@ -2821,6 +2959,8 @@ internal fun RecorderReviewScreen(
                         take = take,
                         audioConfig = audioConfig,
                         previewImageBmp = previewImageBmp,
+                        rawBackdropBmp = rawBackdropBmp,
+                        previewTimeMs = currentPosMs,
                         enabled = !exporting,
                         onSelectLayout = { switchOutputLayout(it) },
                         onSelectVisualizer = { vis ->
@@ -2894,7 +3034,7 @@ internal fun RecorderReviewScreen(
         )
     }
 
-    // Option A â€” Tall 85% Studio Fine-tune ModalBottomSheet (all 6 DSP groups / 26 controls + live Timing)
+    // Option A - Tall 85% Studio Fine-tune ModalBottomSheet (all 6 DSP groups / 26 controls + live Timing)
     if (fineTuneOpen) {
         StudioFineTuneSheet(
             take = take,

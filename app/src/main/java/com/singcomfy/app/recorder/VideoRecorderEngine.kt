@@ -291,7 +291,7 @@ class VideoRecorderEngine(private val context: Context) {
         private set
     @Volatile var monitorEnabled: Boolean = false
     @Volatile var monitorStyle: StyleSelection = StyleSelection.Default
-    @Volatile var monitorMix: MixSettings = VocalStyle.StudioPop.preset(ListeningMode.HEADPHONES)
+    @Volatile var monitorMix: MixSettings = VocalStyle.Natural.preset(ListeningMode.HEADPHONES)
     @Volatile var monitorGain: Float = 1f
     @Volatile var onMonitorAutoDisabled: (() -> Unit)? = null
     @Volatile private var headphoneRouteConnected: Boolean = false
@@ -881,9 +881,7 @@ class VideoRecorderEngine(private val context: Context) {
         if (rawCam != null && !rawCam.isRecycled) {
             drawCover(canvas, rawCam, 0f, 0f, w, h, snap.mirrorCamera, bitmapPaint)
         }
-        if (snap.showWatermark) {
-            drawWatermark(canvas, w, snap.brandIcon)
-        }
+        // Keep cameraVideoFile clean (no baked watermark) so Split/Card/PiP/Camera never double-stamp.
     }
 
     private fun drawContainWithBackdrop(canvas: Canvas, bmp: Bitmap, dx: Float, dy: Float, dw: Float, dh: Float) {
@@ -952,7 +950,7 @@ class VideoRecorderEngine(private val context: Context) {
             textAlign = Paint.Align.CENTER
         }
         val maxChars = 34
-        val displayTitle = if (cleanTitle.length > maxChars) cleanTitle.take(maxChars - 1) + "â€¦" else cleanTitle
+        val displayTitle = if (cleanTitle.length > maxChars) cleanTitle.take(maxChars - 1) + "…" else cleanTitle
         canvas.drawText(displayTitle, w * 0.5f, artRect.bottom + w * 0.075f, titlePaint)
         canvas.restore()
     }

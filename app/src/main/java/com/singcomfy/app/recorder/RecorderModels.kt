@@ -275,7 +275,7 @@ sealed interface StyleSelection {
     val isRaw: Boolean get() = this is BuiltIn && style == VocalStyle.Raw
 
     companion object {
-        val Default: StyleSelection = BuiltIn(VocalStyle.StudioPop)
+        val Default: StyleSelection = BuiltIn(VocalStyle.Natural)
     }
 }
 
