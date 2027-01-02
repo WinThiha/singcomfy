@@ -1,15 +1,15 @@
 # 7. SingComfy Android Play readiness
 
-**Owner decisions in progress (updated January 1, 2027).** The owner has chosen to keep YouTube recording and the optional `UVR-MDX-NET-Inst_HQ_3.onnx` download (accepting the associated review and licensing risks) and to remove LRCLIB online lyrics search in favor of local `.lrc`, embedded, imported and pasted lyrics. Remaining Phase A item: resolve the outstanding provider privacy and Data safety questions before finalizing the policy and store submission. Free distribution and non-trader status do not remove legal or policy obligations.
+**Owner decisions complete; ready for production AAB and Closed Testing (updated January 2, 2027).** Android is at version **`1.8.0` (`versionCode = 14`, commit `11ffd14`)**, privacy policy is live at `https://singcomfy.winthiha.com/privacy.html` (support email: `winstonwinn2000@gmail.com`), and the Play icon and feature graphic are staged under [guides/play/assets/](play/assets/). Free distribution and non-trader status do not remove legal or policy obligations.
 
-Reviewed December 31, 2026 and updated January 1, 2027. Scope starts at Android integration commit `033080b`. The owner retains control of product choices, testing, signing, account settings, production merging and publication.
+Reviewed December 31, 2026 and updated January 2, 2027. Scope starts at Android integration commit `033080b`. The owner retains control of product choices, testing, signing, account settings, production merging and publication.
 
 ## Owner decisions
 
 1. **Web sources (decided: keep).** Retain YouTube browsing, live DSP, digital backing capture, karaoke video frame capture, camera/split-screen recording, Studio Mixer, and MP4 export/sharing as implemented, and attempt Google Play review with the full feature set. Owner accepts the policy and licensing risk; Google Play acceptance does not establish copyright permission. [Rights analysis and competitor evidence](play/youtube-rights.md).
 2. **Model and lyrics (decided).** Keep the optional, user-initiated `UVR-MDX-NET-Inst_HQ_3.onnx` download as an accepted residual licensing risk while free and unbundled (revisit if monetizing, flagged in review, or contested). Remove LRCLIB online lyrics search; keep local `.lrc` sidecars, embedded tags, import, and paste, leaving room for future AI lyrics generation. [Source files, checksums and decisions](play/models-and-lyrics.md).
-3. **Privacy.** Resolve provider retention and sharing, default WebView traffic, embedded ads and system crash reports. Provide a private support contact, approve the [policy draft](../docs/privacy.html) and have the owner publish it at [the in-app URL](https://singcomfy.winthiha.com/privacy.html) before submission. [Data safety worksheet](play/data-safety.md).
-4. **Account and signing.** Confirm the audience, trader status across all apps, Myanmar country targeting and signing custody. Keep the production package ID and the existing GitHub app-signing certificate if feasible. The published 1.7.2 APK already uses code 13. Allocate a higher unused code before the first Play release. [Signing plan and public fingerprint](play/signing.md).
+3. **Privacy.** Privacy policy published at [https://singcomfy.winthiha.com/privacy.html](https://singcomfy.winthiha.com/privacy.html) with support contact `winstonwinn2000@gmail.com`. Review final [Data safety answers](play/data-safety.md) against the WebView bridge and optional Hugging Face model download before submitting.
+4. **Account and signing.** Confirm audience, trader status across all apps (deadline **February 1, 2027**), Myanmar country targeting and signing custody. Keep `com.singcomfy.app` and supply the existing GitHub app-signing key (`91d1c277...838999`) during Play App Signing enrollment. Android `1.8.0` allocates **`versionCode = 14`** (above GitHub `1.7.2` code `13`). [Signing plan and public fingerprint](play/signing.md).
 
 ## What ships in the Android flavors
 

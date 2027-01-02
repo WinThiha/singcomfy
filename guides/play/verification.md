@@ -140,6 +140,21 @@ unzip -q "$out/default.apks" 'splits/*.apk' -d "$out"
 for split in "$out"/splits/*.apk; do zipalign -c -P 16 4 "$split" || exit 1; done
 ```
 
+## Version 1.8.0 (code 14) pre-submission verification
+
+January 2, 2027, commit `11ffd14` (after `033080b`..`d5558fd`). Reviewed by Astra (`gpt-6.3-astra`, `high`, 3 rounds, Round 3 verdict `APPROVE`; `R1-01`..`R1-06` resolved with zero P0/P1 regressions).
+
+- **Checks passed on `11ffd14`:** `git diff --check`, `:app:verifyMediaPipe`, `:app:compilePlayDebugKotlin`, `:app:compileGithubDebugKotlin`, `:app:testPlayDebugUnitTest`, `:app:testGithubDebugUnitTest`, and `:app:bundlePlayRelease -PsignWithDebug` (including `lintVitalPlayRelease` and `minifyPlayReleaseWithR8`, 1 m 51 s).
+- **On-device GPU export benchmarks (ARM64 API 37 phone, `00149159N000424`):**
+  - `SPLIT` (102.4 s take, 3,072 frames): 27.2 s GPU video (`glMs=6.5 s`, `segMs=0`) + 15.3 s audio = **42.6 s total** (~113 fps video).
+  - `CORNER_PIP` (91.3 s take, 2,738 frames): 24.5 s GPU video (`specMs=0.4 s`, `glMs=7.7 s`, `segMs=0`) + 13.5 s audio = **38.1 s total** (~112 fps video).
+  - `FLOATING_CARD` completed on-device; live Review FX, R1-01..R1-06 fixes (mask/backdrop orientation, drag gestures, Save tap-through guard, landscape watermark width) verified on `192.168.100.3:36175`.
+- **Debug-signed `1.8.0` Play AAB audit (do NOT upload):** `83,900,205` bytes, SHA-256 `1043cdd4de26f4670688c950442310d6577f14ebc07a9d51fb96ac849dba83eb`.
+  - Merged manifest: `com.singcomfy.app`, `versionCode=14`, `versionName=1.8.0`, `minSdk=29`, `targetSdk=36`, `allowBackup=false`, `usesCleartextTraffic=false`, `WebView.MetricsOptOut=true`. No `READ_MEDIA_VIDEO`, accessibility, overlay, package installer, `AD_ID`, or capture FGS permissions.
+  - Archive contents: 24 native libraries (4 ABIs), 0 bundled `.onnx`, 2 vision assets (`hand_landmarker.task`, `selfie_segmenter.tflite`; `face_landmarker.task` removed), 2 DEX files, **0** telemetry/ad marker hits (`datatransport`, `RemoteLoggingClient`, `TasksStatsRealLogger`, `play.core`, `firebase`, `google.ads`, `AD_ID`).
+- **Play Store graphics staged:** [icon-512x512.png](assets/icon-512x512.png) (512x512 RGBA PNG, 298 KB) and [feature-1024x500.png](assets/feature-1024x500.png) (1024x500 RGB PNG without alpha, 570 KB).
+- **Local doc links:** 177 checked, 0 broken.
+
 ## Physical-device and owner checks
 
 Use the [device checklist](testing.md) before release. Verify camera quality and GPU delegate selection, CPU fallback on unsupported devices, clap timing with real hands and a microphone, headset and Bluetooth changes, audio feedback, lock and call interruptions, one-time permissions, privacy switches, low space, long-track inference and long exports. Check real websites and media only with permission.

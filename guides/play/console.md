@@ -1,6 +1,6 @@
 # Play Console preparation
 
-Owner checklist, reviewed December 31, 2026. No account setting, tester membership, track, listing, video or upload was changed. Start with the [release gates](../07-play-store.md).
+Owner checklist, reviewed December 31, 2026 and updated January 2, 2027 (Android `1.8.0`, code `14`). No account setting, tester membership, track, listing, video or upload was changed. Start with the [release gates](../07-play-store.md).
 
 ## Account and availability
 
@@ -28,7 +28,7 @@ Owner checklist, reviewed December 31, 2026. No account setting, tester membersh
 
 ### Review access instructions
 
-> Open SingComfy. In Library choose Open and select a local audio or video file you have permission to use. No library scan or sign-in is required. Play the file and adjust key, tempo and vocal level. Choose Record, then Mic only or Mic and camera. Allow microphone access for preview. Start and stop a short take, adjust the mix and tap Save. Find the MP4 under Songbook → Recordings or Movies/SingComfy. For web playback, open Sing and enter an authorized HTTPS test page. Supported pages can supply backing audio and video for the recorder. Online lyrics search and the optional model download each ask for confirmation.
+> Open SingComfy. In Library choose Open and select a local audio or video file you have permission to use. No library scan or sign-in is required. Play the file and adjust key, tempo and vocal level. Choose Record, then allow microphone (and optional camera) access for preview. Start and stop a short take, adjust the mix and tap Save. Find the MP4 under Songbook -> Recordings or Movies/SingComfy. For web playback, open Sing and enter an authorized HTTPS test page (default search uses Google Search; Karaoke Picks opens YouTube). Supported pages can supply backing audio and video for the recorder. Local lyrics (.lrc, embedded, imported or pasted) work offline, and the optional separation model download asks for confirmation before fetching.
 
 Supply a reachable owner-controlled, rights-cleared test page and media before sending. Disclose all supported sources, including YouTube. Keep permissions and network behavior the same as for normal users. Make any required demo content accessible from reviewer locations. No fabricated credentials or example URLs belong in the submission.
 
