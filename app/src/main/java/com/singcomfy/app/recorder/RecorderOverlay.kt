@@ -42,6 +42,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -49,6 +50,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.requiredHeight
@@ -124,11 +126,14 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.Lifecycle
@@ -149,6 +154,7 @@ import com.singcomfy.app.ui.WebHolder
 import com.singcomfy.app.ui.rememberMediaThumbnail
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -1783,7 +1789,6 @@ internal fun RecorderReviewScreen(
     var activeDockTab by remember(take) { mutableStateOf<ReviewDockTab?>(ReviewDockTab.STYLE) }
     var fineTuneOpen by remember(take) { mutableStateOf(false) }
     var fineTuneGroup by remember(take) { mutableStateOf(MixGroup.CLEAN) }
-    var audioSheetOpen by remember(take) { mutableStateOf(false) }
     val timing = remember(take) { take.setup?.let { ReviewTiming(it, profiles?.previous(it)) } }
     var audioConfig by remember(take) {
         mutableStateOf(
@@ -1805,23 +1810,31 @@ internal fun RecorderReviewScreen(
             ),
         )
     }
+    var rawBackdropBmp by remember(take) { mutableStateOf<Bitmap?>(null) }
     var previewImageBmp by remember(take) { mutableStateOf<Bitmap?>(null) }
-    var backdropLabel by remember(take) {
-        mutableStateOf<String?>(
-            when (take.initialBackdropType) {
-                BackdropMediaType.IMAGE -> "Image background"
-                BackdropMediaType.VIDEO -> "Video background (loops)"
-                BackdropMediaType.NONE -> null
-            },
-        )
+    var pendingCropBmp by remember(take) { mutableStateOf<Bitmap?>(null) }
+    var pendingCropUri by remember(take) { mutableStateOf<Uri?>(null) }
+    var pendingCropInitial by remember(take) { mutableStateOf(CropTransform()) }
+
+    val activeCropAspect = if (outputLayout == RecorderLayout.VINYL_CARD) {
+        1f
+    } else {
+        audioConfig.aspect.width.toFloat() / audioConfig.aspect.height.toFloat()
     }
-    var previewBoxSize by remember { mutableStateOf(IntSize(1, 1)) }
     LaunchedEffect(take.initialBackdropUri, take.initialBackdropType) {
         if (take.initialBackdropUri != null && take.initialBackdropType == BackdropMediaType.IMAGE) {
-            previewImageBmp = withContext(Dispatchers.IO) {
-                OutputVideoExporter.decodeScaledImage(ctx, take.initialBackdropUri, 960)
+            rawBackdropBmp = withContext(Dispatchers.IO) {
+                OutputVideoExporter.decodeScaledImage(ctx, take.initialBackdropUri, 1600)
             }
         }
+    }
+    LaunchedEffect(rawBackdropBmp, activeCropAspect, audioConfig.backdropCrop) {
+        val raw = rawBackdropBmp ?: return@LaunchedEffect
+        if (raw.isRecycled) return@LaunchedEffect
+        val baked = withContext(Dispatchers.Default) {
+            ImageCropper.renderCropped(raw, activeCropAspect, audioConfig.backdropCrop, 960)
+        }
+        previewImageBmp = baked
     }
 
     var playing by remember { mutableStateOf(false) }
@@ -1830,7 +1843,17 @@ internal fun RecorderReviewScreen(
     var exportedFile by remember { mutableStateOf<File?>(null) }
     var vizTick by remember { mutableIntStateOf(0) }
 
-    var video by remember(outputLayout) { mutableStateOf<android.media.MediaPlayer?>(null) }
+    val isOverlayLayout = outputLayout == RecorderLayout.FLOATING_CARD || outputLayout == RecorderLayout.CORNER_PIP
+    val activeVideoFile = when (outputLayout) {
+        RecorderLayout.SPLIT -> take.splitVideoFile?.takeIf { take.hasSplitVideo }
+        RecorderLayout.CAMERA -> take.cameraVideoFile?.takeIf { take.hasCameraVideo }
+        RecorderLayout.FLOATING_CARD, RecorderLayout.CORNER_PIP -> take.cameraVideoFile?.takeIf { take.hasCameraVideo }
+        else -> null
+    }
+    val overlaySecondaryFile = if (isOverlayLayout) take.karaokeVideoFile?.takeIf { take.hasKaraokeVideo } else null
+    var video by remember(activeVideoFile?.absolutePath) { mutableStateOf<android.media.MediaPlayer?>(null) }
+    var fgVideo by remember(overlaySecondaryFile?.absolutePath) { mutableStateOf<android.media.MediaPlayer?>(null) }
+    var isDraggingOverlay by remember(outputLayout) { mutableStateOf(false) }
     var slow by remember { mutableStateOf(false) }
     var seeking by remember { mutableStateOf(false) }
     var target by remember { mutableLongStateOf(0L) }
@@ -1866,17 +1889,32 @@ internal fun RecorderReviewScreen(
         val isVideo = mime.startsWith("video/")
         exportedFile = null
         if (isVideo) {
+            rawBackdropBmp = null
             previewImageBmp = null
-            audioConfig = audioConfig.copy(backdropUri = uri, backdropType = BackdropMediaType.VIDEO)
-            backdropLabel = "Video background (loops)"
+            audioConfig = audioConfig.copy(
+                backdropUri = uri,
+                backdropType = BackdropMediaType.VIDEO,
+                backdropCrop = CropTransform(),
+                backdropFocus = NormalizedPoint.CENTER,
+            )
         } else {
             scope.launch(Dispatchers.IO) {
-                val bmp = OutputVideoExporter.decodeScaledImage(ctx, uri, 960)
+                val bmp = OutputVideoExporter.decodeScaledImage(ctx, uri, 1600)
                 withContext(Dispatchers.Main) {
-                    previewImageBmp = bmp
                     if (bmp != null) {
-                        audioConfig = audioConfig.copy(backdropUri = uri, backdropType = BackdropMediaType.IMAGE)
-                        backdropLabel = "Image background"
+                        if (outputLayout == RecorderLayout.VINYL_CARD || outputLayout == RecorderLayout.VISUALIZER) {
+                            pendingCropBmp = bmp
+                            pendingCropUri = uri
+                            pendingCropInitial = CropTransform()
+                        } else {
+                            rawBackdropBmp = bmp
+                            audioConfig = audioConfig.copy(
+                                backdropUri = uri,
+                                backdropType = BackdropMediaType.IMAGE,
+                                backdropCrop = CropTransform(),
+                                backdropFocus = NormalizedPoint.CENTER,
+                            )
+                        }
                     } else {
                         Toast.makeText(ctx, "Could not load selected image.", Toast.LENGTH_SHORT).show()
                     }
@@ -1950,14 +1988,15 @@ internal fun RecorderReviewScreen(
 
     fun stopPreview() {
         playbackGen.incrementAndGet()
-        video?.let { if (it.isPlaying) it.pause() }
+        video?.let { mp -> runCatching { if (mp.isPlaying) mp.pause() } }
+        fgVideo?.let { mp -> runCatching { if (mp.isPlaying) mp.pause() } }
         seeking = false
-        bgVideoViewRef.get()?.pause()
+        bgVideoViewRef.get()?.let { view -> runCatching { view.pause() } }
         stemPlayer.stop()
         playing = false
     }
 
-    DisposableEffect(lifecycleOwner, stemPlayer, video) {
+    DisposableEffect(lifecycleOwner, stemPlayer, video, fgVideo) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_PAUSE) {
                 stopPreview()
@@ -1978,21 +2017,41 @@ internal fun RecorderReviewScreen(
 
     fun seekPreview(ms: Long) = transport(ms, playing)
 
-    // Serialize MediaPlayer seeks. Its completion callbacks carry no request ID.
-    LaunchedEffect(video, outputLayout) {
+    // Serialize MediaPlayer seeks across 1 or 2 active video tracks (Card / PiP dual-layer).
+    LaunchedEffect(video, fgVideo, activeVideoFile?.absolutePath, overlaySecondaryFile?.absolutePath) {
         val mp = video
-        val isBakedVideoLayout = outputLayout == RecorderLayout.SPLIT ||
-            outputLayout == RecorderLayout.CAMERA
-        if (!isBakedVideoLayout && mp == null) return@LaunchedEffect
+        val mp2 = fgVideo
+        if ((activeVideoFile != null && mp == null) || (overlaySecondaryFile != null && mp2 == null)) {
+            return@LaunchedEffect
+        }
+        val players = listOfNotNull(mp, mp2).distinct()
         if (!seeking) transport(currentPosMs, playing)
         androidx.compose.runtime.snapshotFlow { request }.collect {
             if (!seeking) return@collect
             val gen = playbackGen.get()
-            if (mp != null) {
-                val ready = kotlinx.coroutines.CompletableDeferred<Unit>()
-                mp.setOnSeekCompleteListener { ready.complete(Unit) }
-                mp.seekTo(target, android.media.MediaPlayer.SEEK_CLOSEST)
-                if (kotlinx.coroutines.withTimeoutOrNull(5000) { ready.await() } == null) {
+            if (players.isNotEmpty()) {
+                val results = kotlinx.coroutines.coroutineScope {
+                    players.map { p ->
+                        async {
+                            val ready = kotlinx.coroutines.CompletableDeferred<Unit>()
+                            val seekStarted = runCatching {
+                                p.setOnSeekCompleteListener { ready.complete(Unit) }
+                                p.seekTo(target, android.media.MediaPlayer.SEEK_CLOSEST)
+                            }.isSuccess
+                            if (!seekStarted) {
+                                return@async -1
+                            }
+                            if (kotlinx.coroutines.withTimeoutOrNull(5000) { ready.await() } == null) 0 else 1
+                        }
+                    }.map { it.await() }
+                }
+                if (results.any { it == -1 }) {
+                    if (video === mp && mp != null && results.getOrNull(players.indexOf(mp)) == -1) video = null
+                    if (fgVideo === mp2 && mp2 != null && results.getOrNull(players.indexOf(mp2)) == -1) fgVideo = null
+                    if (gen == playbackGen.get()) stopPreview()
+                    return@collect
+                }
+                if (results.any { it == 0 }) {
                     if (gen == playbackGen.get()) {
                         stopPreview()
                         Toast.makeText(ctx, "Video seek timed out. Tap play to retry.", Toast.LENGTH_SHORT).show()
@@ -2009,37 +2068,45 @@ internal fun RecorderReviewScreen(
                 }
             }
             stemPlayer.start(target, activeAuditionMix(), if (slow) .5f else 1f)
-            if (mp == null) bgVideoViewRef.get()?.start()
+            if (players.isEmpty()) bgVideoViewRef.get()?.let { view -> runCatching { view.start() } }
         }
     }
 
-    LaunchedEffect(playing, seeking, video, request) {
+    LaunchedEffect(playing, seeking, video, fgVideo, request) {
         if (!playing || seeking) return@LaunchedEffect
-        val mp = video
+        val players = listOfNotNull(video, fgVideo).distinct()
         val speed = if (slow) .5f else 1f
-        var applied = 0f
-        var nextCorrection = target + 400
+        val applied = FloatArray(players.size)
+        val nextCorrection = LongArray(players.size) { target + 400 }
         while (playing && !seeking) {
             currentPosMs = stemPlayer.currentPositionMs.coerceIn(0L, take.durationMs)
-            if (mp != null && currentPosMs > target && currentPosMs < mp.duration - 50) {
-                // Audio owns the clock. Starting a new AudioTrack to correct video drift
-                // repeats the device's startup latency and can trap playback in a seek loop.
-                if (applied == 0f) {
-                    mp.playbackParams = mp.playbackParams.setSpeed(speed)
-                    mp.start()
-                    applied = speed
-                } else if (currentPosMs >= nextCorrection && mp.isPlaying) {
-                    val drift = mp.currentPosition - currentPosMs
-                    val adjusted = when {
-                        kotlin.math.abs(drift) < 35 -> speed
-                        drift > 0 -> speed * .95f
-                        else -> speed * 1.05f
+            players.forEachIndexed { idx, mp ->
+                val ok = runCatching {
+                    if (currentPosMs > target && currentPosMs < mp.duration - 50) {
+                        // Audio owns the clock. Starting a new AudioTrack to correct video drift
+                        // repeats the device's startup latency and can trap playback in a seek loop.
+                        if (applied[idx] == 0f) {
+                            mp.playbackParams = mp.playbackParams.setSpeed(speed)
+                            mp.start()
+                            applied[idx] = speed
+                        } else if (currentPosMs >= nextCorrection[idx] && mp.isPlaying) {
+                            val drift = mp.currentPosition - currentPosMs
+                            val adjusted = when {
+                                kotlin.math.abs(drift) < 35 -> speed
+                                drift > 0 -> speed * .95f
+                                else -> speed * 1.05f
+                            }
+                            if (adjusted != applied[idx]) {
+                                mp.playbackParams = mp.playbackParams.setSpeed(adjusted)
+                                applied[idx] = adjusted
+                            }
+                            nextCorrection[idx] = currentPosMs + 250
+                        }
                     }
-                    if (adjusted != applied) {
-                        mp.playbackParams = mp.playbackParams.setSpeed(adjusted)
-                        applied = adjusted
-                    }
-                    nextCorrection = currentPosMs + 250
+                }.isSuccess
+                if (!ok) {
+                    if (video === mp) video = null
+                    if (fgVideo === mp) fgVideo = null
                 }
             }
             delay(20)
@@ -2136,27 +2203,40 @@ internal fun RecorderReviewScreen(
 
     @Composable
     fun CameraPlayback() {
-        val activeVideoFile = if (outputLayout == RecorderLayout.SPLIT) take.splitVideoFile else take.cameraVideoFile
-        if (activeVideoFile != null) {
-            key(activeVideoFile.absolutePath) {
+        val videoFile = activeVideoFile
+        if (videoFile != null) {
+            key(videoFile.absolutePath) {
                 AndroidView(
                     factory = { c ->
                         VideoView(c).apply {
                             holder.addCallback(object : android.view.SurfaceHolder.Callback {
                                 override fun surfaceCreated(holder: android.view.SurfaceHolder) = Unit
                                 override fun surfaceChanged(holder: android.view.SurfaceHolder, format: Int, width: Int, height: Int) = Unit
-                                override fun surfaceDestroyed(holder: android.view.SurfaceHolder) { video = null }
+                                override fun surfaceDestroyed(holder: android.view.SurfaceHolder) {
+                                    val mp = tag as? android.media.MediaPlayer
+                                    if (mp != null && video === mp) video = null
+                                }
                             })
-                            setVideoPath(activeVideoFile.absolutePath)
+                            setVideoPath(videoFile.absolutePath)
                             setOnPreparedListener { mp ->
-                                mp.setVolume(0f, 0f)
-                                mp.isLooping = false
+                                if (tag === "released") return@setOnPreparedListener
+                                tag = mp
+                                runCatching {
+                                    mp.setVolume(0f, 0f)
+                                    mp.isLooping = false
+                                }
                                 video = mp
                             }
                             setOnCompletionListener {
                                 // Audio stemPlayer is the master clock for completion/loop restart
                             }
                         }
+                    },
+                    onRelease = { view ->
+                        val mp = view.tag as? android.media.MediaPlayer
+                        if (mp != null && video === mp) video = null
+                        view.tag = "released"
+                        runCatching { view.stopPlayback() }
                     },
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -2318,7 +2398,8 @@ internal fun RecorderReviewScreen(
         analysis?.voice?.warnings?.let { addAll(it) }
     }
 
-    // 4A Studio Gloss Review & Mix Layout (fixed viewport â€” preview never scrolls off-screen)
+    // 4A Studio Gloss Review & Mix Layout (fixed viewport - preview never scrolls off-screen)
+    Box(Modifier.fillMaxSize()) {
     Column(
         Modifier
             .fillMaxSize()
@@ -2446,7 +2527,6 @@ internal fun RecorderReviewScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            val canDragOverlay = outputLayout == RecorderLayout.FLOATING_CARD || outputLayout == RecorderLayout.CORNER_PIP
             Box(
                 Modifier
                     .weight(1f)
@@ -2454,24 +2534,6 @@ internal fun RecorderReviewScreen(
                     .clip(RoundedCornerShape(16.dp))
                     .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(16.dp))
                     .background(Color(0xFF0C0A12))
-                    .onSizeChanged { previewBoxSize = it }
-                    .pointerInput(canDragOverlay, outputLayout, audioConfig.showWatermark, audioConfig.pipCorner, exporting) {
-                        if (!canDragOverlay || exporting) return@pointerInput
-                        detectDragGestures { change, _ ->
-                            val bw = previewBoxSize.width.toFloat()
-                            val bh = previewBoxSize.height.toFloat()
-                            if (bw <= 1f || bh <= 1f) return@detectDragGestures
-                            val nx = (change.position.x / bw).coerceIn(0.05f, 0.95f)
-                            val ny = (change.position.y / bh).coerceIn(0.05f, 0.95f)
-                            change.consume()
-                            exportedFile = null
-                            audioConfig = if (outputLayout == RecorderLayout.FLOATING_CARD) {
-                                audioConfig.copy(cardPos = NormalizedPoint(nx, ny))
-                            } else {
-                                audioConfig.copy(pipPos = NormalizedPoint(nx, ny))
-                            }
-                        }
-                    }
                     .clickable(enabled = !exporting) { togglePreview() },
                 contentAlignment = Alignment.Center,
             ) {
@@ -2495,6 +2557,10 @@ internal fun RecorderReviewScreen(
                                             bgVideoViewRef.set(this)
                                         }
                                     },
+                                    onRelease = { view ->
+                                        bgVideoViewRef.compareAndSet(view, null)
+                                        runCatching { view.stopPlayback() }
+                                    },
                                     modifier = Modifier.fillMaxSize(),
                                 )
                             }
@@ -2508,8 +2574,8 @@ internal fun RecorderReviewScreen(
                             val w = size.width
                             val h = size.height
                             if (outputLayout == RecorderLayout.VINYL_CARD) {
-                                RecordingStyles.drawVinylCard(
-                                    c, w, h,
+                                VinylStyles.draw(
+                                    c, cfg.vinylStyle, w, h,
                                     if (cfg.backdropType == BackdropMediaType.IMAGE) bmp else null,
                                     stemPlayer.visualizerBins,
                                     stemPlayer.bassEnergy,
@@ -2517,13 +2583,12 @@ internal fun RecorderReviewScreen(
                                     take.durationMs / 1000f,
                                     cfg.songTitle.ifBlank { take.songTitle },
                                     cfg.visualizerPalette,
-                                    cfg.vinylStyle,
-                                    cfg.backdropFocus,
+                                    progressSec = currentPosMs / 1000f,
                                 )
                             } else {
                                 if (cfg.backdropType == BackdropMediaType.IMAGE && bmp != null && !bmp.isRecycled) {
                                     val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
-                                    VideoRecorderEngine.drawCover(c, bmp, 0f, 0f, w, h, false, paint, cfg.backdropFocus)
+                                    VideoRecorderEngine.drawCover(c, bmp, 0f, 0f, w, h, false, paint)
                                     c.drawColor(android.graphics.Color.argb(104, 10, 8, 16))
                                 } else if (cfg.backdropType == BackdropMediaType.VIDEO) {
                                     c.drawColor(android.graphics.Color.argb(104, 10, 8, 16))
@@ -2541,25 +2606,156 @@ internal fun RecorderReviewScreen(
                     } else if (outputLayout == RecorderLayout.FLOATING_CARD || outputLayout == RecorderLayout.CORNER_PIP) {
                         val tick = vizTick
                         val cfg = audioConfig
-                        Canvas(Modifier.fillMaxSize()) {
-                            val c = drawContext.canvas.nativeCanvas
-                            val w = size.width
-                            val h = size.height
-                            if (outputLayout == RecorderLayout.FLOATING_CARD) {
-                                RecordingStyles.drawFloatingCard(
-                                    c, w, h, null, false, null, stemPlayer.visualizerBins,
-                                    cfg.songTitle.ifBlank { take.songTitle }, cfg.showTitle, cfg.showWatermark, cfg.visualizerPalette,
-                                    cfg.cardPos,
-                                )
-                            } else {
-                                RecordingStyles.drawCornerPip(
-                                    c, w, h, null, null, false, cfg.pipCorner, stemPlayer.visualizerBins,
-                                    stemPlayer.bassEnergy, tick / 30f, cfg.songTitle.ifBlank { take.songTitle },
-                                    cfg.showWatermark, cfg.visualizerPalette,
-                                    cfg.pipPos,
-                                )
+                        val pal = RecorderVisualizers.colorsFor(cfg.visualizerPalette)
+                        val isCard = outputLayout == RecorderLayout.FLOATING_CARD
+                        val cameraIsFg = if (isCard) cfg.swapLayers else !cfg.swapLayers
+                        val camFile = take.cameraVideoFile?.takeIf { take.hasCameraVideo }
+                        val karFile = take.karaokeVideoFile?.takeIf { take.hasKaraokeVideo }
+                        val density = LocalDensity.current
+
+                        BoxWithConstraints(Modifier.fillMaxSize()) {
+                            val stageW = with(density) { maxWidth.toPx() }.coerceAtLeast(1f)
+                            val stageH = with(density) { maxHeight.toPx() }.coerceAtLeast(1f)
+                            val scale = minOf(stageW, stageH) / 1080f
+
+                            // Base gradient behind videos (matches export base)
+                            Canvas(Modifier.fillMaxSize().zIndex(0f)) {
+                                RecordingStyles.drawBaseBackground(drawContext.canvas.nativeCanvas, size.width, size.height)
                             }
-                            if (cfg.showWatermark) VideoRecorderEngine.drawWatermark(c, w, brandIcon)
+
+                            val fgRect = if (isCard) {
+                                RecordingStyles.floatingCardBounds(stageW, stageH, cfg.cardX, cfg.cardY)
+                            } else {
+                                val (cx, cy, r) = RecordingStyles.pipCircleParams(stageW, stageH, cfg.pipX, cfg.pipY)
+                                android.graphics.RectF(cx - r, cy - r, cx + r, cy + r)
+                            }
+                            val fgCorner = with(density) { if (isCard) (28f * scale).toDp() else (fgRect.width() * 0.5f).toDp() }
+                            val fgShape = if (isCard) RoundedCornerShape(fgCorner) else CircleShape
+                            val fgModifier = Modifier
+                                .zIndex(2f)
+                                .offset { IntOffset(fgRect.left.roundToInt(), fgRect.top.roundToInt()) }
+                                .size(with(density) { fgRect.width().toDp() }, with(density) { fgRect.height().toDp() })
+                                .clip(fgShape)
+                                .background(Color(0xFF14111D))
+                                .border(
+                                    width = if (isDraggingOverlay) 2.5.dp else 1.8.dp,
+                                    color = if (isDraggingOverlay) Color.White else Color(pal.primary).copy(alpha = 0.85f),
+                                    shape = fgShape,
+                                )
+                                .pointerInput(outputLayout, exporting, stageW, stageH) {
+                                    if (exporting) return@pointerInput
+                                    detectDragGestures(
+                                        onDragStart = { isDraggingOverlay = true },
+                                        onDragEnd = {
+                                            isDraggingOverlay = false
+                                            exportedFile = null
+                                        },
+                                        onDragCancel = { isDraggingOverlay = false },
+                                    ) { change, dragAmount ->
+                                        change.consume()
+                                        val dx = dragAmount.x / stageW
+                                        val dy = dragAmount.y / stageH
+                                        audioConfig = if (isCard) {
+                                            val halfW = (fgRect.width() * 0.5f) / stageW
+                                            val halfH = (fgRect.height() * 0.5f) / stageH
+                                            val mx = 0.03f
+                                            val my = 0.03f
+                                            audioConfig.copy(
+                                                cardX = (audioConfig.cardX + dx).coerceIn(mx + halfW, (1f - mx - halfW).coerceAtLeast(mx + halfW)),
+                                                cardY = (audioConfig.cardY + dy).coerceIn(my + halfH, (1f - my - halfH).coerceAtLeast(my + halfH)),
+                                            )
+                                        } else {
+                                            val halfW = (fgRect.width() * 0.5f) / stageW
+                                            val halfH = (fgRect.height() * 0.5f) / stageH
+                                            val m = 0.03f
+                                            audioConfig.copy(
+                                                pipX = (audioConfig.pipX + dx).coerceIn(m + halfW, (1f - m - halfW).coerceAtLeast(m + halfW)),
+                                                pipY = (audioConfig.pipY + dy).coerceIn(m + halfH, (1f - m - halfH).coerceAtLeast(m + halfH)),
+                                            )
+                                        }
+                                    }
+                                }
+
+                            val bgModifier = Modifier.fillMaxSize().zIndex(1f)
+
+                            // Fixed TextureView nodes so Swap flips layers in 1 frame with zero reload
+                            if (camFile != null) {
+                                key("cam-${camFile.absolutePath}") {
+                                    TextureVideoSurface(
+                                        file = camFile,
+                                        cropToFill = true,
+                                        modifier = if (cameraIsFg) fgModifier else bgModifier,
+                                        onPlayerReady = { video = it },
+                                        onPlayerReleased = { mp -> if (video === mp) video = null },
+                                    )
+                                }
+                            } else if (cameraIsFg) {
+                                Box(fgModifier, contentAlignment = Alignment.Center) {
+                                    Text("CAM", color = Color.White.copy(alpha = 0.6f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+
+                            if (karFile != null) {
+                                key("kar-${karFile.absolutePath}") {
+                                    TextureVideoSurface(
+                                        file = karFile,
+                                        cropToFill = !isCard && cameraIsFg,
+                                        modifier = if (cameraIsFg) bgModifier else fgModifier,
+                                        onPlayerReady = { fgVideo = it },
+                                        onPlayerReleased = { mp -> if (fgVideo === mp) fgVideo = null },
+                                    )
+                                }
+                            } else if (!cameraIsFg) {
+                                Box(fgModifier, contentAlignment = Alignment.Center) {
+                                    Text(
+                                        cfg.songTitle.ifBlank { "Karaoke Card" },
+                                        color = Color.White.copy(alpha = 0.72f),
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 10.dp),
+                                    )
+                                }
+                            }
+
+                            // Chrome overlay (EQ ribbon / waveform / song pill / watermark) drawn above videos
+                            Canvas(Modifier.fillMaxSize().zIndex(3f)) {
+                                val c = drawContext.canvas.nativeCanvas
+                                val w = size.width
+                                val h = size.height
+                                val s = minOf(w, h) / 1080f
+                                if (isCard) {
+                                    val eqW = minOf(w * 0.72f, 680f * s)
+                                    val eqH = 62f * s
+                                    RecorderVisualizers.drawSlimEqRibbon(
+                                        c, stemPlayer.visualizerBins, (w - eqW) * 0.5f, h - eqH - 76f * s, eqW, eqH, cfg.visualizerPalette,
+                                    )
+                                    val cleanTitle = cfg.songTitle.ifBlank { take.songTitle }
+                                    if (cfg.showTitle && cleanTitle.isNotBlank()) {
+                                        val tp = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                                            textSize = 28f * s
+                                            textAlign = android.graphics.Paint.Align.CENTER
+                                            color = android.graphics.Color.argb(235, 255, 255, 255)
+                                            isFakeBoldText = true
+                                        }
+                                        val display = if (cleanTitle.length > 36) "${cleanTitle.take(34)}…" else cleanTitle
+                                        c.drawText(display, w * 0.5f, h - 38f * s, tp)
+                                    }
+                                } else {
+                                    val cleanTitle = cfg.songTitle.ifBlank { take.songTitle }
+                                    if (cleanTitle.isNotBlank()) {
+                                        RecordingStyles.drawSongPill(c, cleanTitle, w, h, cfg.showWatermark)
+                                    }
+                                    val wfW = minOf(w * 0.78f, 760f * s)
+                                    val wfH = 62f * s
+                                    RecorderVisualizers.drawSlimWaveform(
+                                        c, stemPlayer.visualizerBins, (w - wfW) * 0.5f, h - wfH - 36f * s, wfW, wfH, tick / 30f, cfg.visualizerPalette,
+                                    )
+                                }
+                                if (cfg.showWatermark) {
+                                    VideoRecorderEngine.drawWatermark(c, w, brandIcon)
+                                }
+                            }
                         }
                 } else if (!(fineTuneOpen && fineTuneGroup == MixGroup.TIMING)) {
                     CameraPlayback()
@@ -2624,13 +2820,58 @@ internal fun RecorderReviewScreen(
                         outputLayout = outputLayout,
                         take = take,
                         audioConfig = audioConfig,
+                        previewImageBmp = previewImageBmp,
                         enabled = !exporting,
                         onSelectLayout = { switchOutputLayout(it) },
                         onSelectVisualizer = { vis ->
                             exportedFile = null
                             audioConfig = audioConfig.copy(visualizerStyle = vis)
                         },
-                        onOpenAudioCustomize = { audioSheetOpen = true },
+                        onSelectVinylStyle = { vinyl ->
+                            exportedFile = null
+                            audioConfig = audioConfig.copy(vinylStyle = vinyl)
+                        },
+                        onSelectPalette = { pal ->
+                            exportedFile = null
+                            audioConfig = audioConfig.copy(visualizerPalette = pal)
+                        },
+                        onSwapLayers = {
+                            exportedFile = null
+                            audioConfig = audioConfig.copy(swapLayers = !audioConfig.swapLayers)
+                        },
+                        onResetPosition = {
+                            exportedFile = null
+                            audioConfig = if (outputLayout == RecorderLayout.FLOATING_CARD) {
+                                audioConfig.copy(cardX = 0.5f, cardY = 0.24f, cardPos = null)
+                            } else {
+                                audioConfig.copy(pipX = 0.78f, pipY = 0.74f, pipPos = null)
+                            }
+                        },
+                        onPickBackdrop = { mediaPicker.launch(arrayOf("image/*", "video/*")) },
+                        onAdjustCrop = {
+                            val raw = rawBackdropBmp
+                            val uri = audioConfig.backdropUri
+                            if (raw != null && !raw.isRecycled && uri != null) {
+                                pendingCropBmp = raw
+                                pendingCropUri = uri
+                                pendingCropInitial = audioConfig.backdropCrop
+                            }
+                        },
+                        onClearBackdrop = {
+                            rawBackdropBmp = null
+                            previewImageBmp = null
+                            exportedFile = null
+                            audioConfig = audioConfig.copy(
+                                backdropUri = null,
+                                backdropType = BackdropMediaType.NONE,
+                                backdropCrop = CropTransform(),
+                                backdropFocus = NormalizedPoint.CENTER,
+                            )
+                        },
+                        onConfigChange = { nextCfg ->
+                            exportedFile = null
+                            audioConfig = nextCfg
+                        },
                     )
 
                     ReviewDockTab.FINE_TUNE, null -> Unit
@@ -2690,32 +2931,33 @@ internal fun RecorderReviewScreen(
         )
     }
 
-    // Option A â€” Roomy Audio Output Style Sheet (Backdrop, 12 Visualizers, Badge, Song Title)
-    if (audioSheetOpen) {
-        AudioOutputStyleSheet(
-            outputLayout = outputLayout,
-            audioConfig = audioConfig,
-            backdropLabel = backdropLabel,
-            backdropPreview = previewImageBmp,
-            hasCameraSource = take.hasCameraVideo,
-            enabled = !exporting,
-            onDismiss = { audioSheetOpen = false },
-            onPickBackdrop = { mediaPicker.launch(arrayOf("image/*", "video/*")) },
-            onClearBackdrop = {
-                previewImageBmp = null
-                backdropLabel = null
+    val cropSrc = pendingCropBmp
+    val cropUri = pendingCropUri
+    if (cropSrc != null && !cropSrc.isRecycled && cropUri != null) {
+        val isVinyl = outputLayout == RecorderLayout.VINYL_CARD
+        ImageCropDialog(
+            source = cropSrc,
+            isVinyl = isVinyl,
+            aspectLabel = if (isVinyl) "Vinyl 1:1" else "Audio ${audioConfig.aspect.label}",
+            targetAspect = activeCropAspect,
+            initial = pendingCropInitial,
+            onApply = { crop ->
+                rawBackdropBmp = cropSrc
                 exportedFile = null
                 audioConfig = audioConfig.copy(
-                    backdropUri = null,
-                    backdropType = BackdropMediaType.NONE,
-                    backdropFocus = NormalizedPoint.CENTER,
+                    backdropUri = cropUri,
+                    backdropType = BackdropMediaType.IMAGE,
+                    backdropCrop = crop,
                 )
+                pendingCropBmp = null
+                pendingCropUri = null
             },
-            onConfigChange = { nextCfg ->
-                exportedFile = null
-                audioConfig = nextCfg
+            onCancel = {
+                pendingCropBmp = null
+                pendingCropUri = null
             },
         )
+    }
     }
 }
 

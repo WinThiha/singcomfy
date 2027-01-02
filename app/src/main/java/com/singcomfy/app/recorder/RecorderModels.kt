@@ -73,20 +73,20 @@ enum class ListeningMode(val label: String) {
 
 enum class BackdropMediaType { NONE, IMAGE, VIDEO }
 
-enum class VisualizerStyle(val label: String) {
-    BARS("Neon Bars"),
-    MIRROR("Mirror Spectrum"),
-    CIRCLE("Radial Halo"),
-    WAVE("Ribbon Wave"),
-    ORB("Pulse Orb"),
-    DOTS("LED Matrix"),
-    DNA("Dual Helix"),
-    PEAKS("Mountain Peaks"),
-    RING("Neon Ring"),
-    FIREFLIES("Starfield Pulse"),
-    BLOCKS("Retro Equalizer"),
-    HORIZON("Synthwave Horizon"),
-    OFF("Off (None)"),
+enum class VisualizerStyle(val label: String, val short: String = label) {
+    BARS("Neon Bars", "Bars"),
+    MIRROR("Mirror Spectrum", "Mirror"),
+    CIRCLE("Radial Halo", "Halo"),
+    WAVE("Ribbon Wave", "Wave"),
+    ORB("Pulse Orb", "Orb"),
+    DOTS("LED Matrix", "Dots"),
+    DNA("Dual Helix", "Helix"),
+    PEAKS("Mountain Peaks", "Peaks"),
+    RING("Neon Ring", "Ring"),
+    FIREFLIES("Starfield Pulse", "Stars"),
+    BLOCKS("Retro Equalizer", "Blocks"),
+    HORIZON("Synthwave Horizon", "Horizon"),
+    OFF("Off (None)", "Off"),
 }
 
 enum class ReverbSpace(
@@ -279,12 +279,27 @@ sealed interface StyleSelection {
     }
 }
 
+data class CropTransform(
+    /** Normalized pan offsets in [-1f, 1f] of available overflow along each axis. */
+    val panX: Float = 0f,
+    val panY: Float = 0f,
+    val zoom: Float = 1f,
+    val rotationDeg: Int = 0,
+) {
+    val normalizedRotation: Int get() = ((rotationDeg % 360) + 360) % 360
+}
+
 data class AudioOutputConfig(
     val visualizerStyle: VisualizerStyle = VisualizerStyle.BARS,
     val visualizerPalette: VisualizerPalette = VisualizerPalette.NEON,
     val vinylStyle: VinylStyle = VinylStyle.CLASSIC,
     val aspect: ExportAspect = ExportAspect.PORTRAIT_9_16,
     val pipCorner: PipCorner = PipCorner.BOTTOM_RIGHT,
+    val swapLayers: Boolean = false,
+    val cardX: Float = 0.5f,
+    val cardY: Float = 0.24f,
+    val pipX: Float = 0.78f,
+    val pipY: Float = 0.74f,
     val cardPos: NormalizedPoint? = null,
     val pipPos: NormalizedPoint? = null,
     val backdropFocus: NormalizedPoint = NormalizedPoint.CENTER,
@@ -293,6 +308,7 @@ data class AudioOutputConfig(
     val songTitle: String = "",
     val backdropUri: Uri? = null,
     val backdropType: BackdropMediaType = BackdropMediaType.NONE,
+    val backdropCrop: CropTransform = CropTransform(),
     val cameraEffects: CameraEffectsSnapshot = CameraEffectsSnapshot(),
 )
 

@@ -325,7 +325,7 @@ object AudioStemMixer {
             writeIdx = (writeIdx + 1) % size
             phaseL += incL; if (phaseL > 2.0 * PI) phaseL -= 2.0 * PI
             phaseR += incR; if (phaseR > 2.0 * PI) phaseR -= 2.0 * PI
-            // Wide stereo Â±0.78
+            // Wide stereo ±0.78
             outLR[0] = sL * 0.89f + sR * 0.11f
             outLR[1] = sL * 0.11f + sR * 0.89f
         }

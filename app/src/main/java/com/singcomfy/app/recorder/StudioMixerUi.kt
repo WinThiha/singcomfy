@@ -1,6 +1,9 @@
 package com.singcomfy.app.recorder
 
+import android.graphics.Bitmap
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,8 +30,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Crop
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
@@ -36,12 +44,18 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material.icons.filled.Title
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.VideoSettings
+import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.ViewCarousel
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -71,8 +85,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.progressBarRangeInfo
@@ -1656,25 +1673,47 @@ private fun FineTuneParamControl(
 }
 
 /**
- * Spacious Layout Tray (Split / Selfie / Audio) + 1-tap open into the roomy Audio Output Sheet.
+ * Inline thumbnail Layout Tray: mini-thumbnail cards for all 6 layouts, horizontal
+ * thumbnail strips for all 10 Vinyl styles and all 12+Off Visualizer styles, palette swatches,
+ * Swap/Reset controls for draggable Card & PiP modes, media crop dropdown, and Review Camera FX.
  */
 @Composable
 internal fun StudioLayoutTray(
     outputLayout: RecorderLayout,
     take: RecordedTake,
     audioConfig: AudioOutputConfig,
+    previewImageBmp: Bitmap?,
     enabled: Boolean,
     onSelectLayout: (RecorderLayout) -> Unit,
     onSelectVisualizer: (VisualizerStyle) -> Unit,
-    onOpenAudioCustomize: () -> Unit,
+    onSelectVinylStyle: (VinylStyle) -> Unit,
+    onSelectPalette: (VisualizerPalette) -> Unit,
+    onSwapLayers: () -> Unit,
+    onResetPosition: () -> Unit,
+    onPickBackdrop: () -> Unit,
+    onAdjustCrop: () -> Unit,
+    onClearBackdrop: () -> Unit,
+    onConfigChange: (AudioOutputConfig) -> Unit,
 ) {
+    var cameraFxSheetOpen by remember { mutableStateOf(false) }
+    val supportsCameraFx = take.hasCameraVideo && outputLayout in listOf(
+        RecorderLayout.CAMERA,
+        RecorderLayout.SPLIT,
+        RecorderLayout.FLOATING_CARD,
+        RecorderLayout.CORNER_PIP,
+    )
+
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp),
     ) {
-        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Row 1: 6 mini Canvas thumbnail layout cards
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+        ) {
             RecorderLayout.entries.forEach { mode ->
                 val available = when (mode) {
                     RecorderLayout.SPLIT -> take.hasSplitVideo || (take.hasCameraVideo && take.hasKaraokeVideo)
@@ -1683,78 +1722,505 @@ internal fun StudioLayoutTray(
                     RecorderLayout.VISUALIZER, RecorderLayout.VINYL_CARD -> true
                 }
                 val selected = outputLayout == mode
-                Surface(
-                    shape = RoundedCornerShape(99.dp),
-                    color = if (selected) Pink.copy(alpha = 0.26f) else Surface2,
-                    modifier = Modifier
-                        .width(78.dp)
+                Column(
+                    Modifier
+                        .width(56.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (selected) Pink.copy(alpha = 0.2f) else Surface2)
+                        .border(
+                            width = if (selected) 1.5.dp else 1.dp,
+                            color = when {
+                                selected -> Pink
+                                available -> Color.White.copy(alpha = 0.1f)
+                                else -> Color.White.copy(alpha = 0.04f)
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                        )
+                        .clickable(enabled = available && enabled) { onSelectLayout(mode) }
+                        .padding(horizontal = 4.dp, vertical = 5.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(6.dp)),
+                    ) {
+                        Canvas(Modifier.fillMaxSize()) {
+                            StyleThumbnails.drawLayoutThumb(
+                                drawContext.canvas.nativeCanvas,
+                                mode,
+                                size.width,
+                                size.height,
+                                audioConfig.visualizerPalette,
+                            )
+                        }
+                    }
+                    Text(
+                        mode.label,
+                        fontSize = 10.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = when {
+                            selected -> Color.White
+                            available -> MaterialTheme.colorScheme.onSurfaceVariant
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                        },
+                    )
+                }
+            }
+        }
+
+        // Row 2: Contextual controls per layout (Vinyl 10-card strip, Viz 13-card strip, or Card/PiP Swap + Drag hint)
+        when (outputLayout) {
+            RecorderLayout.VINYL_CARD -> {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("Vinyl Style", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    PaletteSwatchRow(audioConfig.visualizerPalette, enabled, onSelectPalette)
+                }
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    VinylStyle.entries.forEach { style ->
+                        val selected = audioConfig.vinylStyle == style
+                        Column(
+                            Modifier
+                                .width(78.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) Pink.copy(alpha = 0.22f) else Surface2)
+                                .border(
+                                    if (selected) 1.5.dp else 1.dp,
+                                    if (selected) Pink else Color.White.copy(alpha = 0.1f),
+                                    RoundedCornerShape(10.dp),
+                                )
+                                .clickable(enabled = enabled) { onSelectVinylStyle(style) }
+                                .padding(4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(40.dp)
+                                    .clip(RoundedCornerShape(6.dp)),
+                            ) {
+                                Canvas(Modifier.fillMaxSize()) {
+                                    StyleThumbnails.drawVinylThumb(
+                                        drawContext.canvas.nativeCanvas,
+                                        style,
+                                        size.width,
+                                        size.height,
+                                        audioConfig.visualizerPalette,
+                                    )
+                                }
+                            }
+                            Text(
+                                style.short,
+                                fontSize = 10.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+
+            RecorderLayout.VISUALIZER -> {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("Visualizer", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    PaletteSwatchRow(audioConfig.visualizerPalette, enabled, onSelectPalette)
+                }
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    VisualizerStyle.entries.forEach { style ->
+                        val selected = audioConfig.visualizerStyle == style
+                        Column(
+                            Modifier
+                                .width(78.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (selected) Pink.copy(alpha = 0.22f) else Surface2)
+                                .border(
+                                    if (selected) 1.5.dp else 1.dp,
+                                    if (selected) Pink else Color.White.copy(alpha = 0.1f),
+                                    RoundedCornerShape(10.dp),
+                                )
+                                .clickable(enabled = enabled) { onSelectVisualizer(style) }
+                                .padding(4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                        ) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(40.dp)
+                                    .clip(RoundedCornerShape(6.dp)),
+                            ) {
+                                Canvas(Modifier.fillMaxSize()) {
+                                    StyleThumbnails.drawVizThumb(
+                                        drawContext.canvas.nativeCanvas,
+                                        style,
+                                        size.width,
+                                        size.height,
+                                        audioConfig.visualizerPalette,
+                                    )
+                                }
+                            }
+                            Text(
+                                style.short,
+                                fontSize = 10.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                maxLines = 1,
+                                color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+
+            RecorderLayout.FLOATING_CARD, RecorderLayout.CORNER_PIP -> {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(99.dp),
+                            color = if (audioConfig.swapLayers) Pink.copy(alpha = 0.28f) else Surface2,
+                            modifier = Modifier
+                                .border(
+                                    1.dp,
+                                    if (audioConfig.swapLayers) Pink else Color.White.copy(alpha = 0.14f),
+                                    RoundedCornerShape(99.dp),
+                                )
+                                .clip(RoundedCornerShape(99.dp))
+                                .clickable(enabled = enabled && (take.hasCameraVideo || take.hasKaraokeVideo)) { onSwapLayers() },
+                        ) {
+                            Row(
+                                Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(Icons.Default.SwapVert, "Swap layers", tint = Color.White, modifier = Modifier.size(14.dp))
+                                Text("Swap", fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(99.dp),
+                            color = Surface2,
+                            modifier = Modifier
+                                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(99.dp))
+                                .clip(RoundedCornerShape(99.dp))
+                                .clickable(enabled = enabled) { onResetPosition() },
+                        ) {
+                            Text(
+                                "Reset pos",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            )
+                        }
+                    }
+                    PaletteSwatchRow(audioConfig.visualizerPalette, enabled, onSelectPalette)
+                }
+                Text(
+                    "Drag the ${if (outputLayout == RecorderLayout.FLOATING_CARD) "card" else "bubble"} on the preview to position it",
+                    fontSize = 10.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            else -> Unit
+        }
+
+        var mediaMenuOpen by remember { mutableStateOf(false) }
+        var ratioMenuOpen by remember { mutableStateOf(false) }
+        val supportsBackdrop = outputLayout == RecorderLayout.VINYL_CARD || outputLayout == RecorderLayout.VISUALIZER
+
+        // Inline editable title bar (only shown when Title toggle is active)
+        AnimatedVisibility(visible = audioConfig.showTitle) {
+            OutlinedTextField(
+                value = audioConfig.songTitle,
+                onValueChange = { onConfigChange(audioConfig.copy(songTitle = it)) },
+                placeholder = { Text("Song title", fontSize = 12.sp) },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
+        // Compact action bar: Media pill (or Camera FX pill) + Ratio dropdown + Badge + Title
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (supportsBackdrop) {
+                Box(Modifier.weight(1f)) {
+                    val hasMedia = audioConfig.backdropUri != null
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (hasMedia) Pink.copy(alpha = 0.14f) else Surface2)
+                            .border(
+                                1.dp,
+                                if (hasMedia) Pink.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.12f),
+                                RoundedCornerShape(10.dp),
+                            )
+                            .clickable(enabled = enabled) {
+                                if (hasMedia) mediaMenuOpen = true else onPickBackdrop()
+                            }
+                            .padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        if (hasMedia && audioConfig.backdropType == BackdropMediaType.IMAGE && previewImageBmp != null && !previewImageBmp.isRecycled) {
+                            Image(
+                                bitmap = previewImageBmp.asImageBitmap(),
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(22.dp)
+                                    .clip(RoundedCornerShape(5.dp)),
+                            )
+                        } else {
+                            Icon(
+                                if (hasMedia && audioConfig.backdropType == BackdropMediaType.VIDEO) Icons.Default.Videocam else Icons.Default.Image,
+                                contentDescription = null,
+                                tint = if (hasMedia) Pink else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                        Text(
+                            when {
+                                !hasMedia -> if (outputLayout == RecorderLayout.VINYL_CARD) "Cover art" else "Backdrop"
+                                audioConfig.backdropType == BackdropMediaType.VIDEO -> "Video set"
+                                else -> "Cover art"
+                            },
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f),
+                        )
+                        if (hasMedia) {
+                            Icon(
+                                Icons.Default.ArrowDropDown,
+                                contentDescription = "Media options",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+
+                    DropdownMenu(
+                        expanded = mediaMenuOpen,
+                        onDismissRequest = { mediaMenuOpen = false },
+                        containerColor = Color(0xFF1E1830),
+                    ) {
+                        if (audioConfig.backdropType == BackdropMediaType.IMAGE) {
+                            DropdownMenuItem(
+                                text = { Text("Adjust crop", color = Color.White, fontSize = 13.sp) },
+                                leadingIcon = { Icon(Icons.Default.Crop, null, tint = Color.White, modifier = Modifier.size(18.dp)) },
+                                onClick = {
+                                    mediaMenuOpen = false
+                                    onAdjustCrop()
+                                },
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text("Replace media", color = Color.White, fontSize = 13.sp) },
+                            leadingIcon = { Icon(Icons.Default.Image, null, tint = Color.White, modifier = Modifier.size(18.dp)) },
+                            onClick = {
+                                mediaMenuOpen = false
+                                onPickBackdrop()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Remove", color = Pink, fontSize = 13.sp) },
+                            leadingIcon = { Icon(Icons.Default.Delete, null, tint = Pink, modifier = Modifier.size(18.dp)) },
+                            onClick = {
+                                mediaMenuOpen = false
+                                onClearBackdrop()
+                            },
+                        )
+                    }
+                }
+            } else if (supportsCameraFx) {
+                val fxActive = audioConfig.cameraEffects.active
+                Row(
+                    Modifier
+                        .weight(1f)
+                        .height(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (fxActive) Pink.copy(alpha = 0.14f) else Surface2)
                         .border(
                             1.dp,
-                            if (selected) Pink else Color.White.copy(alpha = if (available) 0.12f else 0.05f),
-                            RoundedCornerShape(99.dp),
+                            if (fxActive) Pink.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.12f),
+                            RoundedCornerShape(10.dp),
                         )
-                        .clip(RoundedCornerShape(99.dp))
-                        .clickable(enabled = available && enabled) { onSelectLayout(mode) },
+                        .clickable(enabled = enabled) { cameraFxSheetOpen = true }
+                        .padding(horizontal = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Box(Modifier.fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
-                        Text(
-                            mode.label,
-                            fontSize = 12.5.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            color = when {
-                                selected -> Color.White
-                                available -> MaterialTheme.colorScheme.onSurfaceVariant
-                                else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                    Icon(
+                        Icons.Default.AutoAwesome,
+                        contentDescription = null,
+                        tint = if (fxActive) Pink else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        if (fxActive) "Camera FX on" else "Camera FX",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            } else {
+                Spacer(Modifier.weight(1f))
+            }
+
+            // Direct ratio selector pill
+            Box {
+                Row(
+                    Modifier
+                        .height(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Surface2)
+                        .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(10.dp))
+                        .clickable(enabled = enabled) { ratioMenuOpen = true }
+                        .padding(start = 9.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Icon(Icons.Default.AspectRatio, "Aspect ratio", tint = Color.White, modifier = Modifier.size(15.dp))
+                    Text(audioConfig.aspect.label, fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                    Icon(Icons.Default.ArrowDropDown, null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(17.dp))
+                }
+
+                DropdownMenu(
+                    expanded = ratioMenuOpen,
+                    onDismissRequest = { ratioMenuOpen = false },
+                    containerColor = Color(0xFF1E1830),
+                ) {
+                    ExportAspect.entries.forEach { aspect ->
+                        val active = audioConfig.aspect == aspect
+                        DropdownMenuItem(
+                            text = {
+                                Text(
+                                    aspect.label,
+                                    color = if (active) Pink else Color.White,
+                                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                                    fontSize = 13.sp,
+                                )
+                            },
+                            trailingIcon = if (active) {
+                                { Icon(Icons.Default.Check, null, tint = Pink, modifier = Modifier.size(16.dp)) }
+                            } else null,
+                            onClick = {
+                                ratioMenuOpen = false
+                                onConfigChange(audioConfig.copy(aspect = aspect))
                             },
                         )
                     }
                 }
             }
-        }
 
-        if (outputLayout == RecorderLayout.VISUALIZER) {
-            ActiveStyleRow(
-                label = "Visualizer",
-                valueLabel = audioConfig.visualizerStyle.label,
-                palette = audioConfig.visualizerPalette,
-                visualizerStyle = audioConfig.visualizerStyle,
-                onClick = onOpenAudioCustomize,
-            )
-        } else if (outputLayout == RecorderLayout.VINYL_CARD) {
-            ActiveStyleRow(
-                label = "Vinyl Style",
-                valueLabel = audioConfig.vinylStyle.label,
-                palette = audioConfig.visualizerPalette,
-                vinylStyle = audioConfig.vinylStyle,
-                onClick = onOpenAudioCustomize,
-            )
+            // SingComfy badge icon toggle
+            Box(
+                Modifier
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (audioConfig.showWatermark) Pink.copy(alpha = 0.24f) else Surface2)
+                    .border(
+                        1.dp,
+                        if (audioConfig.showWatermark) Pink else Color.White.copy(alpha = 0.12f),
+                        RoundedCornerShape(10.dp),
+                    )
+                    .clickable(enabled = enabled) {
+                        onConfigChange(audioConfig.copy(showWatermark = !audioConfig.showWatermark))
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Default.Verified,
+                    contentDescription = "SingComfy badge",
+                    tint = if (audioConfig.showWatermark) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(17.dp),
+                )
+            }
+
+            // Song title icon toggle
+            Box(
+                Modifier
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (audioConfig.showTitle) Pink.copy(alpha = 0.24f) else Surface2)
+                    .border(
+                        1.dp,
+                        if (audioConfig.showTitle) Pink else Color.White.copy(alpha = 0.12f),
+                        RoundedCornerShape(10.dp),
+                    )
+                    .clickable(enabled = enabled) {
+                        onConfigChange(audioConfig.copy(showTitle = !audioConfig.showTitle))
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.Default.Title,
+                    contentDescription = "Show song title",
+                    tint = if (audioConfig.showTitle) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
         }
-        OutlinedButton(onClick = onOpenAudioCustomize, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
-            Text("Customize output · ${audioConfig.aspect.label}", fontSize = 12.sp)
-        }
+    }
+
+    if (cameraFxSheetOpen && supportsCameraFx) {
+        ReviewCameraEffectsSheet(
+            audioConfig = audioConfig,
+            enabled = enabled,
+            onDismiss = { cameraFxSheetOpen = false },
+            onPickBackdrop = onPickBackdrop,
+            onClearBackdrop = onClearBackdrop,
+            onConfigChange = onConfigChange,
+        )
     }
 }
 
-/**
- * Roomy Option A ModalBottomSheet for output customization (aspect, vinyl/visualizer picker,
- * backdrop + focal crop, camera effects, badge, title, overlay position reset).
- */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun AudioOutputStyleSheet(
-    outputLayout: RecorderLayout,
+private fun ReviewCameraEffectsSheet(
     audioConfig: AudioOutputConfig,
-    backdropLabel: String?,
-    backdropPreview: android.graphics.Bitmap? = null,
-    hasCameraSource: Boolean = false,
     enabled: Boolean,
     onDismiss: () -> Unit,
     onPickBackdrop: () -> Unit,
     onClearBackdrop: () -> Unit,
     onConfigChange: (AudioOutputConfig) -> Unit,
 ) {
-    var vinylPickerOpen by remember { mutableStateOf(false) }
-    var vizPickerOpen by remember { mutableStateOf(false) }
+    val camFx = audioConfig.cameraEffects
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -1767,14 +2233,14 @@ internal fun AudioOutputStyleSheet(
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 18.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(
                 Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Text("Output Style", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text("Camera Effects (applied on Save)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                 Button(
                     onClick = onDismiss,
                     colors = ButtonDefaults.buttonColors(containerColor = Pink),
@@ -1782,221 +2248,88 @@ internal fun AudioOutputStyleSheet(
                 ) { Text("Done", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
             }
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                ExportAspect.entries.forEach { value ->
+                CameraLook.entries.forEach { look ->
                     FilterChip(
-                        selected = audioConfig.aspect == value,
-                        onClick = { onConfigChange(audioConfig.copy(aspect = value)) },
+                        selected = camFx.look == look,
+                        onClick = { onConfigChange(audioConfig.copy(cameraEffects = camFx.copy(look = look))) },
                         enabled = enabled,
-                        label = { Text(value.label) },
+                        label = { Text(look.label, fontSize = 11.sp) },
                     )
                 }
             }
-            if (outputLayout in listOf(RecorderLayout.VISUALIZER, RecorderLayout.VINYL_CARD, RecorderLayout.FLOATING_CARD, RecorderLayout.CORNER_PIP)) {
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    VisualizerPalette.entries.forEach { value ->
-                        FilterChip(
-                            selected = audioConfig.visualizerPalette == value,
-                            onClick = { onConfigChange(audioConfig.copy(visualizerPalette = value)) },
-                            enabled = enabled,
-                            label = { Text(value.label) },
-                        )
-                    }
+            if (camFx.look != CameraLook.Original) {
+                Text("Filter strength · ${(camFx.strength * 100).toInt()}%", fontSize = 11.sp)
+                Slider(
+                    value = camFx.strength,
+                    onValueChange = { onConfigChange(audioConfig.copy(cameraEffects = camFx.copy(strength = it))) },
+                    enabled = enabled,
+                )
+            }
+            Text("Fill light · ${(camFx.light * 100).toInt()}%", fontSize = 11.sp)
+            Slider(
+                value = camFx.light,
+                onValueChange = { onConfigChange(audioConfig.copy(cameraEffects = camFx.copy(light = it))) },
+                enabled = enabled,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                CameraScene.entries.forEach { scene ->
+                    FilterChip(
+                        selected = camFx.scene == scene,
+                        onClick = { onConfigChange(audioConfig.copy(cameraEffects = camFx.copy(scene = scene))) },
+                        enabled = enabled,
+                        label = { Text(scene.name, fontSize = 11.sp) },
+                    )
                 }
             }
-            if (outputLayout == RecorderLayout.CORNER_PIP) {
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    PipCorner.entries.forEach { value ->
-                        FilterChip(
-                            selected = audioConfig.pipPos == null && audioConfig.pipCorner == value,
-                            onClick = { onConfigChange(audioConfig.copy(pipCorner = value, pipPos = null)) },
-                            enabled = enabled,
-                            label = { Text(value.label) },
-                        )
-                    }
-                    if (audioConfig.pipPos != null) {
-                        FilterChip(
-                            selected = false,
-                            onClick = { onConfigChange(audioConfig.copy(pipPos = null)) },
-                            enabled = enabled,
-                            label = { Text("Reset PiP") },
-                        )
-                    }
-                }
-            } else if (outputLayout == RecorderLayout.FLOATING_CARD && audioConfig.cardPos != null) {
-                OutlinedButton(
-                    onClick = { onConfigChange(audioConfig.copy(cardPos = null)) },
-                    enabled = enabled,
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("Reset card position", fontSize = 12.sp) }
-            }
-
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                OutlinedButton(
-                    onClick = onPickBackdrop,
-                    enabled = enabled,
-                    modifier = Modifier.weight(1f),
+            if (camFx.scene == CameraScene.Replace) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(Icons.Default.Image, null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(backdropLabel ?: "Upload Image / Video", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                if (audioConfig.backdropUri != null) {
-                    OutlinedButton(onClick = onClearBackdrop, enabled = enabled) {
-                        Text("Clear")
+                    OutlinedButton(onClick = onPickBackdrop, enabled = enabled, modifier = Modifier.weight(1f)) {
+                        Icon(Icons.Default.Image, null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (audioConfig.backdropUri == null) "Choose image or video" else "Change background")
+                    }
+                    if (audioConfig.backdropUri != null) {
+                        OutlinedButton(onClick = onClearBackdrop, enabled = enabled) { Text("Clear") }
                     }
                 }
-            }
-
-            if (audioConfig.backdropUri != null) {
-                FocalCropPicker(
-                    previewBitmap = backdropPreview,
-                    focus = audioConfig.backdropFocus,
-                    onChange = { onConfigChange(audioConfig.copy(backdropFocus = it)) },
-                )
-            }
-
-            if (outputLayout == RecorderLayout.VINYL_CARD) {
-                ActiveStyleRow(
-                    label = "Vinyl Card Style",
-                    valueLabel = audioConfig.vinylStyle.label,
-                    palette = audioConfig.visualizerPalette,
-                    vinylStyle = audioConfig.vinylStyle,
-                    onClick = { if (enabled) vinylPickerOpen = true },
-                )
-            } else if (outputLayout == RecorderLayout.VISUALIZER) {
-                ActiveStyleRow(
-                    label = "Visualizer Style",
-                    valueLabel = audioConfig.visualizerStyle.label,
-                    palette = audioConfig.visualizerPalette,
-                    visualizerStyle = audioConfig.visualizerStyle,
-                    onClick = { if (enabled) vizPickerOpen = true },
-                )
-            }
-
-            if (hasCameraSource && outputLayout in listOf(RecorderLayout.CAMERA, RecorderLayout.SPLIT, RecorderLayout.FLOATING_CARD, RecorderLayout.CORNER_PIP)) {
-                val camFx = audioConfig.cameraEffects
-                Surface(shape = RoundedCornerShape(14.dp), color = Surface1) {
-                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Camera Effects (applied on Save)", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            CameraLook.entries.forEach { look ->
-                                FilterChip(
-                                    selected = camFx.look == look,
-                                    onClick = { onConfigChange(audioConfig.copy(cameraEffects = camFx.copy(look = look))) },
-                                    enabled = enabled,
-                                    label = { Text(look.label, fontSize = 11.sp) },
-                                )
-                            }
-                        }
-                        if (camFx.look != CameraLook.Original) {
-                            Text("Filter strength · ${(camFx.strength * 100).toInt()}%", fontSize = 11.sp)
-                            Slider(
-                                value = camFx.strength,
-                                onValueChange = { onConfigChange(audioConfig.copy(cameraEffects = camFx.copy(strength = it))) },
-                                enabled = enabled,
-                            )
-                        }
-                        Text("Fill light · ${(camFx.light * 100).toInt()}%", fontSize = 11.sp)
-                        Slider(
-                            value = camFx.light,
-                            onValueChange = { onConfigChange(audioConfig.copy(cameraEffects = camFx.copy(light = it))) },
-                            enabled = enabled,
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            CameraScene.entries.forEach { scene ->
-                                FilterChip(
-                                    selected = camFx.scene == scene,
-                                    onClick = { onConfigChange(audioConfig.copy(cameraEffects = camFx.copy(scene = scene))) },
-                                    enabled = enabled,
-                                    label = { Text(scene.name, fontSize = 11.sp) },
-                                )
-                            }
-                        }
-                        if (camFx.scene == CameraScene.Replace) {
-                            if (audioConfig.backdropUri == null) {
-                                Text(
-                                    "Pick a background image or video above (uses portrait bokeh otherwise).",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            } else {
-                                Text("Background zoom · ${"%.1f".format(camFx.backdropZoom)}×", fontSize = 11.sp)
-                                Slider(
-                                    value = camFx.backdropZoom,
-                                    onValueChange = { onConfigChange(audioConfig.copy(cameraEffects = camFx.copy(backdropZoom = it))) },
-                                    valueRange = 1f..2.5f,
-                                    enabled = enabled,
-                                )
-                            }
-                        }
-                    }
+                if (audioConfig.backdropUri == null) {
+                    Text(
+                        "Uses portrait bokeh until you choose a background.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
-
-            Surface(shape = RoundedCornerShape(14.dp), color = Surface1) {
-                Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text("SingComfy badge", style = MaterialTheme.typography.bodyMedium)
-                        Switch(
-                            checked = audioConfig.showWatermark,
-                            onCheckedChange = { onConfigChange(audioConfig.copy(showWatermark = it)) },
-                            enabled = enabled,
-                        )
-                    }
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text("Show song title", style = MaterialTheme.typography.bodyMedium)
-                        Switch(
-                            checked = audioConfig.showTitle,
-                            onCheckedChange = { onConfigChange(audioConfig.copy(showTitle = it)) },
-                            enabled = enabled,
-                        )
-                    }
-                    if (audioConfig.showTitle) {
-                        OutlinedTextField(
-                            value = audioConfig.songTitle,
-                            onValueChange = { onConfigChange(audioConfig.copy(songTitle = it)) },
-                            label = { Text("Song title") },
-                            singleLine = true,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-                }
-            }
-
             Spacer(Modifier.height(14.dp))
         }
     }
-    if (vinylPickerOpen) {
-        VinylStylePickerDialog(
-            selected = audioConfig.vinylStyle,
-            palette = audioConfig.visualizerPalette,
-            songTitle = audioConfig.songTitle,
-            backdrop = backdropPreview,
-            backdropFocus = audioConfig.backdropFocus,
-            onSelect = { onConfigChange(audioConfig.copy(vinylStyle = it)) },
-            onPaletteChange = { onConfigChange(audioConfig.copy(visualizerPalette = it)) },
-            onDismiss = { vinylPickerOpen = false },
-        )
-    }
-    if (vizPickerOpen) {
-        VisualizerStylePickerDialog(
-            selected = audioConfig.visualizerStyle,
-            palette = audioConfig.visualizerPalette,
-            onSelect = { onConfigChange(audioConfig.copy(visualizerStyle = it)) },
-            onPaletteChange = { onConfigChange(audioConfig.copy(visualizerPalette = it)) },
-            onDismiss = { vizPickerOpen = false },
-        )
+}
+
+@Composable
+private fun PaletteSwatchRow(
+    selected: VisualizerPalette,
+    enabled: Boolean,
+    onSelect: (VisualizerPalette) -> Unit,
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        VisualizerPalette.entries.forEach { pal ->
+            val colors = RecorderVisualizers.colorsFor(pal)
+            val active = selected == pal
+            Box(
+                Modifier
+                    .size(if (active) 20.dp else 16.dp)
+                    .clip(CircleShape)
+                    .background(Brush.linearGradient(listOf(Color(colors.accent), Color(colors.primary), Color(colors.secondary))))
+                    .border(if (active) 1.8.dp else 1.dp, if (active) Color.White else Color.White.copy(alpha = 0.25f), CircleShape)
+                    .clickable(enabled = enabled) { onSelect(pal) },
+            )
+        }
     }
 }

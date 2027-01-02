@@ -109,6 +109,7 @@ object OutputVideoExporter {
         val durationSec = take.durationMs / 1000f
 
         var staticImageBmp: Bitmap? = null
+        var rawStaticImageBmp: Bitmap? = null
         var backdropReader: LoopingVideoFrameReader? = null
         var cameraReader: LoopingVideoFrameReader? = null
         var karaokeReader: LoopingVideoFrameReader? = null
@@ -118,7 +119,16 @@ object OutputVideoExporter {
             if (config.backdropUri != null) {
                 when (config.backdropType) {
                     BackdropMediaType.IMAGE -> {
-                        staticImageBmp = decodeScaledImage(context, config.backdropUri, 1280)
+                        val raw = decodeScaledImage(context, config.backdropUri, 1600)
+                        rawStaticImageBmp = raw
+                        if (raw != null) {
+                            staticImageBmp = if (layout == RecorderLayout.VINYL_CARD || layout == RecorderLayout.VISUALIZER) {
+                                val targetAspect = if (layout == RecorderLayout.VINYL_CARD) 1f else outW.toFloat() / outH.toFloat()
+                                ImageCropper.renderCropped(raw, targetAspect, config.backdropCrop, 1280)
+                            } else {
+                                raw
+                            }
+                        }
                     }
                     BackdropMediaType.VIDEO -> {
                         backdropReader = runCatching { LoopingVideoFrameReader(context, config.backdropUri) }.getOrNull()
@@ -232,13 +242,14 @@ object OutputVideoExporter {
                     val peaks = spectrum.peaks[frameIdx]
                     val bass = spectrum.bass[frameIdx]
                     val backdropBmp = backdropReader?.frameAtUs(timeUs) ?: staticImageBmp
+                    val camBackdropBmp = backdropReader?.frameAtUs(timeUs) ?: rawStaticImageBmp
                     val rawCamBmp = cameraReader?.frameAtUs(timeUs)
                     val camBmp = if (rawCamBmp != null && cameraStudio != null && fxSettings.active) {
                         cameraStudio.render(
                             frame = rawCamBmp,
                             fx = fxSettings,
                             backdropFocus = config.backdropFocus,
-                            backdropOverride = if (fxSettings.scene == CameraScene.Replace) backdropBmp else null,
+                            backdropOverride = if (fxSettings.scene == CameraScene.Replace) camBackdropBmp else null,
                             deterministicExport = true,
                             timestampMs = (timeUs / 1000L).coerceAtLeast(1L),
                         )
@@ -263,6 +274,9 @@ object OutputVideoExporter {
                                     config.songTitle.ifBlank { take.songTitle },
                                     config.showTitle, config.showWatermark, config.visualizerPalette,
                                     config.cardPos,
+                                    swapLayers = config.swapLayers,
+                                    cardXNorm = config.cardX,
+                                    cardYNorm = config.cardY,
                                 )
                             }
                             RecorderLayout.CORNER_PIP -> {
@@ -271,6 +285,9 @@ object OutputVideoExporter {
                                     bins, bass, timeSec, config.songTitle.ifBlank { take.songTitle },
                                     config.showWatermark, config.visualizerPalette,
                                     config.pipPos,
+                                    swapLayers = config.swapLayers,
+                                    pipXNorm = config.pipX,
+                                    pipYNorm = config.pipY,
                                 )
                             }
                             RecorderLayout.CAMERA -> {
@@ -280,10 +297,10 @@ object OutputVideoExporter {
                                 }
                             }
                             RecorderLayout.VINYL_CARD -> {
-                                RecordingStyles.drawVinylCard(
-                                    canvas, w, h, backdropBmp, bins, bass, timeSec,
+                                VinylStyles.draw(
+                                    canvas, config.vinylStyle, w, h, backdropBmp, bins, bass, timeSec,
                                     durationSec, config.songTitle.ifBlank { take.songTitle },
-                                    config.visualizerPalette, config.vinylStyle, config.backdropFocus,
+                                    config.visualizerPalette, progressSec = timeSec,
                                 )
                             }
                             RecorderLayout.VISUALIZER -> {
@@ -336,6 +353,9 @@ object OutputVideoExporter {
         } finally {
             runCatching { cameraStudio?.close() }
             runCatching { staticImageBmp?.recycle() }
+            if (rawStaticImageBmp !== staticImageBmp) {
+                runCatching { rawStaticImageBmp?.recycle() }
+            }
             runCatching { backdropReader?.release() }
             runCatching { cameraReader?.release() }
             runCatching { karaokeReader?.release() }

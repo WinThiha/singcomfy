@@ -212,6 +212,26 @@ object RecordingStyles {
         return Triple(cx, cy, r)
     }
 
+    fun floatingCardBounds(w: Float, h: Float, normX: Float, normY: Float): RectF {
+        val landscape = w > h * 1.15f
+        val cardW = if (landscape) w * 0.44f else w * 0.86f
+        val cardH = cardW * (9f / 16f)
+        val marginX = w * 0.03f
+        val marginY = h * 0.03f
+        val cx = (normX * w).coerceIn(marginX + cardW * 0.5f, (w - marginX - cardW * 0.5f).coerceAtLeast(marginX + cardW * 0.5f))
+        val cy = (normY * h).coerceIn(marginY + cardH * 0.5f, (h - marginY - cardH * 0.5f).coerceAtLeast(marginY + cardH * 0.5f))
+        return RectF(cx - cardW * 0.5f, cy - cardH * 0.5f, cx + cardW * 0.5f, cy + cardH * 0.5f)
+    }
+
+    fun pipCircleParams(w: Float, h: Float, normX: Float, normY: Float): Triple<Float, Float, Float> {
+        val landscape = w > h * 1.15f
+        val pipR = (if (landscape) h else w) * 0.165f
+        val margin = min(w, h) * 0.03f
+        val cx = (normX * w).coerceIn(margin + pipR, (w - margin - pipR).coerceAtLeast(margin + pipR))
+        val cy = (normY * h).coerceIn(margin + pipR, (h - margin - pipR).coerceAtLeast(margin + pipR))
+        return Triple(cx, cy, pipR)
+    }
+
     fun drawFloatingCard(
         canvas: Canvas,
         w: Float,
@@ -225,13 +245,22 @@ object RecordingStyles {
         showWatermark: Boolean,
         palette: VisualizerPalette,
         cardPos: NormalizedPoint? = null,
+        swapLayers: Boolean = false,
+        cardXNorm: Float? = null,
+        cardYNorm: Float? = null,
     ) {
         drawBaseBackground(canvas, w, h)
         val pal = RecorderVisualizers.colorsFor(palette)
         val s = min(w, h) / 1080f
+        val bgBmp = if (swapLayers) karaoke else camera
+        val fgBmp = if (swapLayers) camera else karaoke
 
-        if (camera != null && !camera.isRecycled) {
-            VideoRecorderEngine.drawCover(canvas, camera, 0f, 0f, w, h, mirrorCamera, bmpPaint)
+        if (bgBmp != null && !bgBmp.isRecycled) {
+            if (swapLayers) {
+                drawContainWithBackdrop(canvas, bgBmp, 0f, 0f, w, h)
+            } else {
+                VideoRecorderEngine.drawCover(canvas, bgBmp, 0f, 0f, w, h, mirrorCamera, bmpPaint)
+            }
         } else {
             fillPaint.shader = RadialGradient(
                 w * 0.5f, h * 0.46f, max(w, h) * 0.56f,
@@ -251,7 +280,11 @@ object RecordingStyles {
         canvas.drawRect(0f, h * 0.72f, w, h, fillPaint)
         fillPaint.shader = null
 
-        val cardRect = getFloatingCardRect(w, h, showWatermark, cardPos)
+        val cardRect = if (cardXNorm != null && cardYNorm != null) {
+            floatingCardBounds(w, h, cardXNorm, cardYNorm)
+        } else {
+            getFloatingCardRect(w, h, showWatermark, cardPos)
+        }
         val cardX = cardRect.left
         val cardY = cardRect.top
         val cardW = cardRect.width()
@@ -269,15 +302,24 @@ object RecordingStyles {
         clipPath.reset()
         clipPath.addRoundRect(rectF, radius, radius, Path.Direction.CW)
         canvas.clipPath(clipPath)
-        if (karaoke != null && !karaoke.isRecycled) {
-            drawContainWithBackdrop(canvas, karaoke, cardX, cardY, cardW, cardH)
+        if (fgBmp != null && !fgBmp.isRecycled) {
+            if (swapLayers) {
+                VideoRecorderEngine.drawCover(canvas, fgBmp, cardX, cardY, cardW, cardH, mirrorCamera, bmpPaint)
+            } else {
+                drawContainWithBackdrop(canvas, fgBmp, cardX, cardY, cardW, cardH)
+            }
         } else {
             fillPaint.color = Color.argb(24, 255, 255, 255)
             canvas.drawRect(rectF, fillPaint)
             textPaint.textSize = 26f * s
             textPaint.textAlign = Paint.Align.CENTER
             textPaint.color = Color.argb(165, 255, 255, 255)
-            canvas.drawText(songTitle.ifBlank { "Karaoke Card" }, cardX + cardW * 0.5f, cardY + cardH * 0.5f, textPaint)
+            canvas.drawText(
+                if (swapLayers) "Camera" else songTitle.ifBlank { "Karaoke Card" },
+                cardX + cardW * 0.5f,
+                cardY + cardH * 0.5f,
+                textPaint,
+            )
         }
         canvas.restore()
 
@@ -312,13 +354,22 @@ object RecordingStyles {
         showWatermark: Boolean,
         palette: VisualizerPalette,
         pipPos: NormalizedPoint? = null,
+        swapLayers: Boolean = false,
+        pipXNorm: Float? = null,
+        pipYNorm: Float? = null,
     ) {
         drawBaseBackground(canvas, w, h)
         val pal = RecorderVisualizers.colorsFor(palette)
         val s = min(w, h) / 1080f
+        val bgBmp = if (swapLayers) camera else karaoke
+        val fgBmp = if (swapLayers) karaoke else camera
 
-        if (karaoke != null && !karaoke.isRecycled) {
-            drawContainWithBackdrop(canvas, karaoke, 0f, 0f, w, h)
+        if (bgBmp != null && !bgBmp.isRecycled) {
+            if (swapLayers) {
+                VideoRecorderEngine.drawCover(canvas, bgBmp, 0f, 0f, w, h, mirrorCamera, bmpPaint)
+            } else {
+                drawContainWithBackdrop(canvas, bgBmp, 0f, 0f, w, h)
+            }
         } else {
             fillPaint.shader = RadialGradient(
                 w * 0.5f, h * 0.46f, max(w, h) * 0.56f,
@@ -329,7 +380,11 @@ object RecordingStyles {
             fillPaint.shader = null
         }
 
-        val (cx, cy, pipR) = getCornerPipCircle(w, h, showWatermark, corner, pipPos)
+        val (cx, cy, pipR) = if (pipXNorm != null && pipYNorm != null) {
+            pipCircleParams(w, h, pipXNorm, pipYNorm)
+        } else {
+            getCornerPipCircle(w, h, showWatermark, corner, pipPos)
+        }
 
         // Glow ring
         strokePaint.color = withAlpha(pal.primary, (110 + bass * 90).toInt())
@@ -339,13 +394,16 @@ object RecordingStyles {
         strokePaint.strokeWidth = max(4f, (6f + bass * 4f) * s)
         canvas.drawCircle(cx, cy, pipR + 4f * s, strokePaint)
 
-        // Circular camera bubble
+        // Circular bubble
         canvas.save()
         clipPath.reset()
         clipPath.addCircle(cx, cy, pipR, Path.Direction.CW)
         canvas.clipPath(clipPath)
-        if (camera != null && !camera.isRecycled) {
-            VideoRecorderEngine.drawCover(canvas, camera, cx - pipR, cy - pipR, pipR * 2f, pipR * 2f, mirrorCamera, bmpPaint)
+        if (fgBmp != null && !fgBmp.isRecycled) {
+            VideoRecorderEngine.drawCover(
+                canvas, fgBmp, cx - pipR, cy - pipR, pipR * 2f, pipR * 2f,
+                if (swapLayers) false else mirrorCamera, bmpPaint,
+            )
         } else {
             fillPaint.shader = null
             fillPaint.color = 0xFF14111D.toInt()
@@ -353,7 +411,7 @@ object RecordingStyles {
             textPaint.textSize = 22f * s
             textPaint.textAlign = Paint.Align.CENTER
             textPaint.color = Color.argb(140, 255, 255, 255)
-            canvas.drawText("CAM", cx, cy + 8f * s, textPaint)
+            canvas.drawText(if (swapLayers) "SCREEN" else "CAM", cx, cy + 8f * s, textPaint)
         }
         canvas.restore()
 
@@ -392,7 +450,6 @@ object RecordingStyles {
             durationSec = durationSec,
             songTitle = songTitle,
             palette = palette,
-            backdropFocus = backdropFocus,
         )
     }
 }

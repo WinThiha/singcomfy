@@ -141,7 +141,6 @@ private fun StylePreviewCanvas(
                 durationSec = 180f,
                 songTitle = songTitle,
                 palette = palette,
-                backdropFocus = backdropFocus,
             )
         } else {
             nc.drawColor(AColor.rgb(13, 11, 20))
