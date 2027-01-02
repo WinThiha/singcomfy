@@ -33,6 +33,11 @@ import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -45,8 +50,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -109,6 +117,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.nativeCanvas
@@ -176,10 +185,11 @@ fun RecorderOverlay(
     fun granted(permission: String) =
         ContextCompat.checkSelfPermission(ctx, permission) == PackageManager.PERMISSION_GRANTED
 
+    val recorderPrefs = remember(ctx) { ctx.getSharedPreferences("recorder_prefs", Context.MODE_PRIVATE) }
     var hasMicPermission by remember { mutableStateOf(granted(Manifest.permission.RECORD_AUDIO)) }
     var hasCameraPermission by remember { mutableStateOf(granted(Manifest.permission.CAMERA)) }
-    var previewAccepted by remember { mutableStateOf(false) }
-    var cameraEnabled by remember { mutableStateOf(false) }
+    var previewAccepted by remember { mutableStateOf(recorderPrefs.getBoolean("setup_accepted", false)) }
+    var cameraEnabled by remember { mutableStateOf(recorderPrefs.getBoolean("last_camera_enabled", false) && hasCameraPermission) }
     var micProblem by remember { mutableStateOf<String?>(null) }
 
     fun refreshPermissions() {
@@ -205,6 +215,10 @@ fun RecorderOverlay(
         micProblem = null
         previewAccepted = true
         cameraEnabled = withCamera
+        recorderPrefs.edit()
+            .putBoolean("setup_accepted", true)
+            .putBoolean("last_camera_enabled", withCamera)
+            .apply()
         val missing = buildList {
             if (!hasMicPermission) add(Manifest.permission.RECORD_AUDIO)
             if (withCamera && !hasCameraPermission) add(Manifest.permission.CAMERA)
@@ -225,8 +239,10 @@ fun RecorderOverlay(
     var videoFocusEnabled by remember { mutableStateOf(true) }
     var videoFillZoom by remember { mutableStateOf(false) }
     var liveVisualizerStyle by remember { mutableStateOf(VisualizerStyle.BARS) }
+    var liveVinylStyle by remember { mutableStateOf(VinylStyle.CLASSIC) }
     var liveVisualizerPalette by remember { mutableStateOf(VisualizerPalette.NEON) }
-    var depthLayerEnabled by remember { mutableStateOf(false) }
+    var showLiveVinylPicker by remember { mutableStateOf(false) }
+    var showLiveVizPicker by remember { mutableStateOf(false) }
 
     val engine = remember(ctx) { VideoRecorderEngine(ctx.applicationContext) }
     val brandIcon = remember(ctx) {
@@ -252,12 +268,30 @@ fun RecorderOverlay(
 
     val cameraPreviewRef = remember { AtomicReference<PreviewView?>(null) }
     val latestRawCameraBmp = remember { AtomicReference<Bitmap?>(null) }
+    val latestEffectSourceBmp = remember { AtomicReference<Bitmap?>(null) }
     val libraryTextureRef = remember { AtomicReference<TextureView?>(null) }
     val latestCameraBmp = remember { AtomicReference<Bitmap?>(null) }
     var cameraFx by remember { mutableStateOf(CameraSettings()) }
+    var backdropHintDismissed by remember { mutableStateOf(false) }
+    var cameraPreviewSize by remember { mutableStateOf(IntSize.Zero) }
     var processed by remember { mutableStateOf<Bitmap?>(null) }
     var cameraError by remember { mutableStateOf<String?>(null) }
     var cameraRetryGen by remember { mutableIntStateOf(0) }
+    val currentCameraFx by rememberUpdatedState(cameraFx)
+    val cameraBackdropPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) {
+            if (cameraError != null) {
+                cameraError = null
+                cameraRetryGen++
+            }
+            cameraFx = cameraFx.copy(
+                scene = CameraScene.Replace,
+                media = uri,
+                backdropFocus = NormalizedPoint.CENTER,
+                backdropZoom = 1f,
+            )
+        }
+    }
     var resumed by remember(lifecycleOwner) {
         mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
     }
@@ -293,39 +327,33 @@ fun RecorderOverlay(
         }
     }
     val cameraFxPanelOpen = showCameraFxPanel && effectiveCameraOn && !isRecording && countdown == null
-    val cameraPipelineActive = cameraFx.active || depthLayerEnabled
+    val cameraPipelineActive = cameraFx.active
     val needCameraFrames = cameraPipelineActive || draft != null || isRecording || countdown != null
     LaunchedEffect(needCameraFrames) {
         if (!needCameraFrames) latestRawCameraBmp.set(null)
     }
 
-    // Render camera effects & optional GPU depth layer off Main from ImageAnalysis frames
+    // Render camera effects off Main from ImageAnalysis frames
     // and publish each frame atomically to both the preview and the video encoders.
-    LaunchedEffect(effectiveCameraOn, useFrontCamera, recordedTake, cameraPipelineActive, depthLayerEnabled, liveVisualizerPalette, songTitle, cameraRetryGen) {
+    LaunchedEffect(effectiveCameraOn, useFrontCamera, recordedTake, cameraPipelineActive, cameraRetryGen) {
         processed = null
         latestCameraBmp.set(null)
+        latestEffectSourceBmp.set(null)
         cameraError = null
         if (!effectiveCameraOn || recordedTake != null || !cameraPipelineActive) return@LaunchedEffect
         val studio = CameraStudio(ctx.applicationContext)
-        val startedAtMs = android.os.SystemClock.uptimeMillis()
         var lastFrame: Bitmap? = null
         var lastFx: CameraSettings? = null
         try {
             while (true) {
                 val start = android.os.SystemClock.uptimeMillis()
                 val fx = cameraFx
-                val frame = latestRawCameraBmp.get() ?: cameraPreviewRef.get()?.bitmap
-                if (frame != null && (frame !== lastFrame || fx != lastFx || depthLayerEnabled)) {
-                    val depthSpec = if (depthLayerEnabled) {
-                        CameraGlRenderer.DepthLayerSpec(
-                            title = songTitle.trim().ifEmpty { "SINGCOMFY" },
-                            palette = liveVisualizerPalette,
-                            energy = engine.bassEnergy,
-                            timeSec = (start - startedAtMs) / 1000f,
-                        )
-                    } else null
+                val rawAnalysis = latestRawCameraBmp.get()
+                val frame = rawAnalysis ?: cameraPreviewRef.get()?.bitmap
+                if (rawAnalysis == null && frame != null) latestEffectSourceBmp.set(frame)
+                if (frame != null && (frame !== lastFrame || fx != lastFx)) {
                     val next = withContext(Dispatchers.Default) {
-                        val scale = minOf(1f, 1280f / maxOf(frame.width, frame.height))
+                        val scale = minOf(1f, 720f / maxOf(frame.width, frame.height))
                         val scaled = if (scale < 0.999f) {
                             Bitmap.createScaledBitmap(
                                 frame,
@@ -336,11 +364,11 @@ fun RecorderOverlay(
                         } else {
                             frame
                         }
-                        studio.render(scaled, fx, depthSpec)
+                        studio.render(scaled, fx, backdropFocus = fx.backdropFocus)
                     }
                     lastFrame = frame
                     lastFx = fx
-                    if (fx == cameraFx) {
+                    if (fx.active == cameraFx.active && fx.scene == cameraFx.scene && fx.media == cameraFx.media) {
                         processed = next
                         latestCameraBmp.set(next)
                     }
@@ -568,13 +596,33 @@ fun RecorderOverlay(
             style = vocalStyle,
             checkedGain = checkedGain,
             preferCameraLayout = audioOnlyLibrary,
-            initialLayout = if (depthLayerEnabled && effectiveCameraOn) RecorderLayout.DEPTH_LAYER else null,
+            initialLayout = null,
             initialVisualizerStyle = liveVisualizerStyle,
+            initialVinylStyle = liveVinylStyle,
             initialPalette = liveVisualizerPalette,
+            initialCameraEffects = CameraEffectsSnapshot(
+                look = cameraFx.look,
+                strength = cameraFx.strength,
+                light = cameraFx.light,
+                scene = cameraFx.scene,
+                backdropZoom = cameraFx.backdropZoom,
+            ),
+            initialBackdropFocus = cameraFx.backdropFocus,
+            initialBackdropUri = cameraFx.media,
+            initialBackdropType = cameraFx.media?.let { fxMedia ->
+                if (runCatching { ctx.contentResolver.getType(fxMedia) }.getOrNull()?.startsWith("video/") == true) {
+                    BackdropMediaType.VIDEO
+                } else {
+                    BackdropMediaType.IMAGE
+                }
+            } ?: BackdropMediaType.NONE,
         ) {
             VideoRecorderEngine.FrameSnapshot(
                 showWatermark = showWatermark,
                 cameraBitmap = if (effectiveCameraOn) latestCameraBmp.get() else null,
+                rawCameraBitmap = if (effectiveCameraOn) {
+                    latestRawCameraBmp.get() ?: if (cameraPipelineActive) latestEffectSourceBmp.get() else latestCameraBmp.get()
+                } else null,
                 // CameraX PreviewView already mirrors the front camera.
                 mirrorCamera = false,
                 karaokeBitmap = if (effectiveCameraOn && !audioOnlyLibrary) latestKaraokeBmp.get() else null,
@@ -702,7 +750,7 @@ fun RecorderOverlay(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text("The microphone starts in preview for live levels, sound checks and optional headphone monitoring. Only takes and checks create temporary recordings. Leaving the app stops capture.")
-                    Text("Choose camera to preview and record video. Face effects, backgrounds and hand tracking for clap checks run on this device.")
+                    Text("You can turn the camera on or off anytime inside Recorder. Backgrounds and hand tracking for clap checks run on this device.")
                     micProblem?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
             },
@@ -724,16 +772,16 @@ fun RecorderOverlay(
         Modifier
             .fillMaxSize()
             .background(Color(0xFF09080E))
-            .safeDrawingPadding(),
+            .then(if (cameraFxPanelOpen) Modifier else Modifier.statusBarsPadding()),
     ) {
         Column(Modifier.fillMaxSize()) {
             // Top 44%: live karaoke video (collapses to 0.dp while live Camera Effects panel is open
             // so WebView/TextureView stays attached without reloading while camera fills top half)
             Box(
                 if (cameraFxPanelOpen) {
-                    Modifier.fillMaxWidth().height(0.dp)
+                    Modifier.fillMaxWidth().requiredHeight(0.dp).clipToBounds()
                 } else {
-                    Modifier.fillMaxWidth().weight(0.44f).background(Color.Black)
+                    Modifier.fillMaxWidth().weight(0.44f).background(Color.Black).clipToBounds()
                 },
             ) {
                 if (source == RecorderSource.WEB) {
@@ -826,7 +874,7 @@ fun RecorderOverlay(
                 }
 
                 // 1-tap Fit / Fill Zoom pill at top-right of video pane (mirrors top-left X button)
-                if (source == RecorderSource.WEB && videoFocusEnabled && !isRecording && countdown == null) {
+                if (source == RecorderSource.WEB && videoFocusEnabled && !isRecording && countdown == null && !cameraFxPanelOpen) {
                     Surface(
                         shape = RoundedCornerShape(99.dp),
                         color = if (videoFillZoom) Color(0xCC0284C7) else Color(0x99000000),
@@ -880,12 +928,36 @@ fun RecorderOverlay(
                 )
             }
 
-            // Bottom 56% (or top 52% while editing Camera Effects): live camera OR audio-only studio preview
+            // Bottom 56% (or top 55% while editing Camera Effects): live camera OR audio-only studio preview
+            val canAdjustBackdrop = cameraFxPanelOpen && cameraFx.scene == CameraScene.Replace && cameraFx.media != null
+            val bgAdjusted = canAdjustBackdrop && (
+                cameraFx.backdropZoom > 1.01f ||
+                    kotlin.math.abs(cameraFx.backdropFocus.x - 0.5f) > 0.01f ||
+                    kotlin.math.abs(cameraFx.backdropFocus.y - 0.5f) > 0.01f
+                )
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .weight(if (cameraFxPanelOpen) 0.52f else 0.56f)
-                    .background(Color(0xFF0C0A14)),
+                    .weight(if (cameraFxPanelOpen) 0.55f else 0.56f)
+                    .background(Color(0xFF0C0A14))
+                    .clipToBounds()
+                    .onSizeChanged { cameraPreviewSize = it }
+                    .pointerInput(canAdjustBackdrop) {
+                        if (!canAdjustBackdrop) return@pointerInput
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            val w = cameraPreviewSize.width.coerceAtLeast(1).toFloat()
+                            val h = cameraPreviewSize.height.coerceAtLeast(1).toFloat()
+                            val fxNow = currentCameraFx
+                            val newZoom = (fxNow.backdropZoom * zoom).coerceIn(1f, 3f)
+                            val newFx = (fxNow.backdropFocus.x - (pan.x / w) / newZoom).coerceIn(0f, 1f)
+                            val newFy = (fxNow.backdropFocus.y - (pan.y / h) / newZoom).coerceIn(0f, 1f)
+                            backdropHintDismissed = true
+                            cameraFx = fxNow.copy(
+                                backdropZoom = newZoom,
+                                backdropFocus = NormalizedPoint(newFx, newFy),
+                            )
+                        }
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 if (effectiveCameraOn) {
@@ -897,6 +969,7 @@ fun RecorderOverlay(
                         onViewDisposed = { pv ->
                             cameraPreviewRef.compareAndSet(pv, null)
                             latestRawCameraBmp.set(null)
+                            latestEffectSourceBmp.set(null)
                         },
                         onFrame = { bmp ->
                             latestRawCameraBmp.set(bmp)
@@ -929,6 +1002,49 @@ fun RecorderOverlay(
                                     modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
                                 )
                             }
+                        }
+                    }
+                    if (canAdjustBackdrop && !backdropHintDismissed) {
+                        Surface(
+                            shape = RoundedCornerShape(99.dp),
+                            color = Color(0xB80C0A14),
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .statusBarsPadding()
+                                .padding(top = 8.dp)
+                                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(99.dp)),
+                        ) {
+                            Text(
+                                "Pinch to zoom · Drag to move",
+                                color = Color.White.copy(alpha = 0.92f),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                            )
+                        }
+                    }
+                    if (bgAdjusted) {
+                        Surface(
+                            shape = RoundedCornerShape(99.dp),
+                            color = Color(0xCC0C0A14),
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(end = 12.dp, bottom = 12.dp)
+                                .border(1.dp, Pink.copy(alpha = 0.55f), RoundedCornerShape(99.dp))
+                                .clickable {
+                                    cameraFx = cameraFx.copy(
+                                        backdropFocus = NormalizedPoint.CENTER,
+                                        backdropZoom = 1f,
+                                    )
+                                },
+                        ) {
+                            Text(
+                                "Reset bg",
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            )
                         }
                     }
                 } else {
@@ -988,14 +1104,14 @@ fun RecorderOverlay(
                 }
             }
 
-            // Bottom 48%: live Camera Effects studio panel (camera stays unobstructed above!)
+            // Bottom 45%: live Camera Effects studio panel (camera stays unobstructed above!)
             if (cameraFxPanelOpen) {
                 Surface(
                     color = Surface1,
                     shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
-                    modifier = Modifier.fillMaxWidth().weight(0.48f),
+                    modifier = Modifier.fillMaxWidth().weight(0.45f),
                 ) {
-                    Column(Modifier.fillMaxSize()) {
+                    Column(Modifier.fillMaxSize().navigationBarsPadding()) {
                         Row(
                             Modifier
                                 .fillMaxWidth()
@@ -1019,7 +1135,10 @@ fun RecorderOverlay(
                                 .padding(horizontal = 16.dp, vertical = 4.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            CameraStudioControls(cameraFx) {
+                            CameraStudioControls(
+                                fx = cameraFx,
+                                onPickBackground = { cameraBackdropPicker.launch(arrayOf("image/*", "video/*")) },
+                            ) {
                                 if (cameraError != null) {
                                     cameraError = null
                                     cameraRetryGen++
@@ -1057,6 +1176,7 @@ fun RecorderOverlay(
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
+                    .navigationBarsPadding()
                     .padding(end = 10.dp, bottom = if (source == RecorderSource.LIBRARY) 156.dp else 112.dp),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -1116,6 +1236,7 @@ fun RecorderOverlay(
                         listOf(Color.Transparent, Color(0xBB09080E), Color(0xF009080E)),
                     ),
                 )
+                .navigationBarsPadding()
                 .padding(top = 24.dp, bottom = 14.dp, start = 20.dp, end = 20.dp),
         ) {
             Column(
@@ -1405,34 +1526,21 @@ fun RecorderOverlay(
                         Switch(checked = useCountdown, onCheckedChange = { useCountdown = it })
                     }
 
-                    if (effectiveCameraOn) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text("Depth Layer title behind singer")
-                            Switch(checked = depthLayerEnabled, onCheckedChange = { depthLayerEnabled = it })
-                        }
-                    }
-
-                    Text("Visualizer Style & Palette", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-                    Row(
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        VisualizerStyle.entries.forEach { st ->
-                            FilterChip(
-                                selected = liveVisualizerStyle == st,
-                                onClick = { liveVisualizerStyle = st },
-                                label = { Text(st.label, fontSize = 11.sp) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = Pink.copy(alpha = 0.25f),
-                                    selectedLabelColor = Color.White,
-                                ),
-                            )
-                        }
-                    }
+                    Text("Visualizer & Vinyl Style", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    ActiveStyleRow(
+                        label = "Visualizer",
+                        valueLabel = liveVisualizerStyle.label,
+                        palette = liveVisualizerPalette,
+                        visualizerStyle = liveVisualizerStyle,
+                        onClick = { showLiveVizPicker = true },
+                    )
+                    ActiveStyleRow(
+                        label = "Vinyl Card",
+                        valueLabel = liveVinylStyle.label,
+                        palette = liveVisualizerPalette,
+                        vinylStyle = liveVinylStyle,
+                        onClick = { showLiveVinylPicker = true },
+                    )
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         VisualizerPalette.entries.forEach { pal ->
                             val colors = RecorderVisualizers.colorsFor(pal)
@@ -1452,6 +1560,27 @@ fun RecorderOverlay(
                 }
             }
         }
+    }
+    if (showLiveVinylPicker) {
+        VinylStylePickerDialog(
+            selected = liveVinylStyle,
+            palette = liveVisualizerPalette,
+            songTitle = songTitle,
+            backdrop = if (source == RecorderSource.LIBRARY && !libraryHasVideo) libraryArtBmp else null,
+            backdropFocus = NormalizedPoint.CENTER,
+            onSelect = { liveVinylStyle = it },
+            onPaletteChange = { liveVisualizerPalette = it },
+            onDismiss = { showLiveVinylPicker = false },
+        )
+    }
+    if (showLiveVizPicker) {
+        VisualizerStylePickerDialog(
+            selected = liveVisualizerStyle,
+            palette = liveVisualizerPalette,
+            onSelect = { liveVisualizerStyle = it },
+            onPaletteChange = { liveVisualizerPalette = it },
+            onDismiss = { showLiveVizPicker = false },
+        )
     }
 }
 
@@ -1596,11 +1725,19 @@ private fun CameraPreviewBox(
             PreviewView(c).apply {
                 implementationMode = PreviewView.ImplementationMode.COMPATIBLE
                 scaleType = PreviewView.ScaleType.FILL_CENTER
+                clipChildren = true
+                clipToPadding = true
+                outlineProvider = object : android.view.ViewOutlineProvider() {
+                    override fun getOutline(view: android.view.View, outline: android.graphics.Outline) {
+                        outline.setRect(0, 0, view.width, view.height)
+                    }
+                }
+                clipToOutline = true
                 previewView = this
                 onViewReady(this)
             }
         },
-        modifier = modifier,
+        modifier = modifier.clipToBounds(),
     )
 }
 
@@ -1653,16 +1790,39 @@ internal fun RecorderReviewScreen(
             AudioOutputConfig(
                 visualizerStyle = take.initialVisualizerStyle,
                 visualizerPalette = take.initialPalette,
+                vinylStyle = take.initialVinylStyle,
                 aspect = take.initialAspect,
                 pipCorner = take.initialPipCorner,
+                cardPos = take.initialCardPos,
+                pipPos = take.initialPipPos,
+                backdropFocus = take.initialBackdropFocus,
                 showWatermark = take.showWatermark,
                 showTitle = take.initialLayout == RecorderLayout.VINYL_CARD,
                 songTitle = take.songTitle,
+                backdropUri = take.initialBackdropUri,
+                backdropType = take.initialBackdropType,
+                cameraEffects = take.initialCameraEffects,
             ),
         )
     }
     var previewImageBmp by remember(take) { mutableStateOf<Bitmap?>(null) }
-    var backdropLabel by remember(take) { mutableStateOf<String?>(null) }
+    var backdropLabel by remember(take) {
+        mutableStateOf<String?>(
+            when (take.initialBackdropType) {
+                BackdropMediaType.IMAGE -> "Image background"
+                BackdropMediaType.VIDEO -> "Video background (loops)"
+                BackdropMediaType.NONE -> null
+            },
+        )
+    }
+    var previewBoxSize by remember { mutableStateOf(IntSize(1, 1)) }
+    LaunchedEffect(take.initialBackdropUri, take.initialBackdropType) {
+        if (take.initialBackdropUri != null && take.initialBackdropType == BackdropMediaType.IMAGE) {
+            previewImageBmp = withContext(Dispatchers.IO) {
+                OutputVideoExporter.decodeScaledImage(ctx, take.initialBackdropUri, 960)
+            }
+        }
+    }
 
     var playing by remember { mutableStateOf(false) }
     var exporting by remember { mutableStateOf(false) }
@@ -1676,6 +1836,25 @@ internal fun RecorderReviewScreen(
     var target by remember { mutableLongStateOf(0L) }
     var request by remember { mutableLongStateOf(0L) }
     val bgVideoViewRef = remember { AtomicReference<VideoView?>(null) }
+    var bgVideoDurationMs by remember(take, audioConfig.backdropUri) { mutableIntStateOf(0) }
+    val latestPosMs by rememberUpdatedState(currentPosMs)
+    val latestPlaying by rememberUpdatedState(playing)
+    // Sync optional looping background video immediately when layout switches or while paused.
+    LaunchedEffect(outputLayout, currentPosMs, bgVideoDurationMs, audioConfig.backdropUri, audioConfig.backdropType) {
+        if (audioConfig.backdropType == BackdropMediaType.VIDEO &&
+            (outputLayout == RecorderLayout.VISUALIZER || outputLayout == RecorderLayout.VINYL_CARD)
+        ) {
+            bgVideoViewRef.get()?.let { vv ->
+                runCatching {
+                    val dur = bgVideoDurationMs
+                    val targetMs = if (dur > 0) (currentPosMs % dur).toInt().coerceAtLeast(1) else 1
+                    if (!playing && kotlin.math.abs(vv.currentPosition - targetMs) > 120) {
+                        vv.seekTo(targetMs)
+                    }
+                }
+            }
+        }
+    }
     val stemPlayer = remember(take) { AudioStemMixer.LiveStemPreviewPlayer(take, calibration = checkResult != null) }
 
     val mediaPicker = rememberLauncherForActivityResult(
@@ -1803,8 +1982,7 @@ internal fun RecorderReviewScreen(
     LaunchedEffect(video, outputLayout) {
         val mp = video
         val isBakedVideoLayout = outputLayout == RecorderLayout.SPLIT ||
-            outputLayout == RecorderLayout.CAMERA ||
-            outputLayout == RecorderLayout.DEPTH_LAYER
+            outputLayout == RecorderLayout.CAMERA
         if (!isBakedVideoLayout && mp == null) return@LaunchedEffect
         if (!seeking) transport(currentPosMs, playing)
         androidx.compose.runtime.snapshotFlow { request }.collect {
@@ -2268,6 +2446,7 @@ internal fun RecorderReviewScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            val canDragOverlay = outputLayout == RecorderLayout.FLOATING_CARD || outputLayout == RecorderLayout.CORNER_PIP
             Box(
                 Modifier
                     .weight(1f)
@@ -2275,6 +2454,24 @@ internal fun RecorderReviewScreen(
                     .clip(RoundedCornerShape(16.dp))
                     .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(16.dp))
                     .background(Color(0xFF0C0A12))
+                    .onSizeChanged { previewBoxSize = it }
+                    .pointerInput(canDragOverlay, outputLayout, audioConfig.showWatermark, audioConfig.pipCorner, exporting) {
+                        if (!canDragOverlay || exporting) return@pointerInput
+                        detectDragGestures { change, _ ->
+                            val bw = previewBoxSize.width.toFloat()
+                            val bh = previewBoxSize.height.toFloat()
+                            if (bw <= 1f || bh <= 1f) return@detectDragGestures
+                            val nx = (change.position.x / bw).coerceIn(0.05f, 0.95f)
+                            val ny = (change.position.y / bh).coerceIn(0.05f, 0.95f)
+                            change.consume()
+                            exportedFile = null
+                            audioConfig = if (outputLayout == RecorderLayout.FLOATING_CARD) {
+                                audioConfig.copy(cardPos = NormalizedPoint(nx, ny))
+                            } else {
+                                audioConfig.copy(pipPos = NormalizedPoint(nx, ny))
+                            }
+                        }
+                    }
                     .clickable(enabled = !exporting) { togglePreview() },
                 contentAlignment = Alignment.Center,
             ) {
@@ -2289,8 +2486,11 @@ internal fun RecorderReviewScreen(
                                             setOnPreparedListener { mp ->
                                                 mp.setVolume(0f, 0f)
                                                 mp.isLooping = true
-                                                seekTo(1)
-                                                if (playing) start()
+                                                val dur = mp.duration.coerceAtLeast(0)
+                                                bgVideoDurationMs = dur
+                                                val targetMs = if (dur > 0) (latestPosMs % dur).toInt().coerceAtLeast(1) else 1
+                                                seekTo(targetMs)
+                                                if (latestPlaying) start()
                                             }
                                             bgVideoViewRef.set(this)
                                         }
@@ -2317,11 +2517,13 @@ internal fun RecorderReviewScreen(
                                     take.durationMs / 1000f,
                                     cfg.songTitle.ifBlank { take.songTitle },
                                     cfg.visualizerPalette,
+                                    cfg.vinylStyle,
+                                    cfg.backdropFocus,
                                 )
                             } else {
                                 if (cfg.backdropType == BackdropMediaType.IMAGE && bmp != null && !bmp.isRecycled) {
                                     val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
-                                    VideoRecorderEngine.drawCover(c, bmp, 0f, 0f, w, h, false, paint)
+                                    VideoRecorderEngine.drawCover(c, bmp, 0f, 0f, w, h, false, paint, cfg.backdropFocus)
                                     c.drawColor(android.graphics.Color.argb(104, 10, 8, 16))
                                 } else if (cfg.backdropType == BackdropMediaType.VIDEO) {
                                     c.drawColor(android.graphics.Color.argb(104, 10, 8, 16))
@@ -2347,12 +2549,14 @@ internal fun RecorderReviewScreen(
                                 RecordingStyles.drawFloatingCard(
                                     c, w, h, null, false, null, stemPlayer.visualizerBins,
                                     cfg.songTitle.ifBlank { take.songTitle }, cfg.showTitle, cfg.showWatermark, cfg.visualizerPalette,
+                                    cfg.cardPos,
                                 )
                             } else {
                                 RecordingStyles.drawCornerPip(
                                     c, w, h, null, null, false, cfg.pipCorner, stemPlayer.visualizerBins,
                                     stemPlayer.bassEnergy, tick / 30f, cfg.songTitle.ifBlank { take.songTitle },
                                     cfg.showWatermark, cfg.visualizerPalette,
+                                    cfg.pipPos,
                                 )
                             }
                             if (cfg.showWatermark) VideoRecorderEngine.drawWatermark(c, w, brandIcon)
@@ -2492,6 +2696,8 @@ internal fun RecorderReviewScreen(
             outputLayout = outputLayout,
             audioConfig = audioConfig,
             backdropLabel = backdropLabel,
+            backdropPreview = previewImageBmp,
+            hasCameraSource = take.hasCameraVideo,
             enabled = !exporting,
             onDismiss = { audioSheetOpen = false },
             onPickBackdrop = { mediaPicker.launch(arrayOf("image/*", "video/*")) },
@@ -2499,7 +2705,11 @@ internal fun RecorderReviewScreen(
                 previewImageBmp = null
                 backdropLabel = null
                 exportedFile = null
-                audioConfig = audioConfig.copy(backdropUri = null, backdropType = BackdropMediaType.NONE)
+                audioConfig = audioConfig.copy(
+                    backdropUri = null,
+                    backdropType = BackdropMediaType.NONE,
+                    backdropFocus = NormalizedPoint.CENTER,
+                )
             },
             onConfigChange = { nextCfg ->
                 exportedFile = null

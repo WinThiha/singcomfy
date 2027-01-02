@@ -14,11 +14,9 @@ import android.util.Log
 import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.framework.image.ByteBufferExtractor
 import com.google.mediapipe.framework.image.MPImage
-import com.google.mediapipe.tasks.components.containers.NormalizedLandmark
 import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.core.Delegate
 import com.google.mediapipe.tasks.vision.core.RunningMode
-import com.google.mediapipe.tasks.vision.facelandmarker.FaceLandmarker
 import com.google.mediapipe.tasks.vision.imagesegmenter.ImageSegmenter
 import java.io.Closeable
 import java.nio.ByteBuffer
@@ -33,52 +31,45 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
-internal enum class CameraScene { None, Blur, Replace }
+enum class CameraScene { None, Blur, Replace }
 
 internal data class CameraSettings(
     val look: CameraLook = CameraLook.Original,
     val strength: Float = .8f,
     val light: Float = 0f,
-    val beauty: Float = 0f,
-    val smooth: Float = .65f,
-    val tone: Float = .45f,
-    val lighting: Float = .55f,
-    val eyes: Float = .5f,
-    val glow: Float = .3f,
-    val lipTint: Float = .25f,
-    val teeth: Float = .25f,
-    val slim: Float = 0f,
     val scene: CameraScene = CameraScene.None,
     val media: Uri? = null,
+    val backdropFocus: NormalizedPoint = NormalizedPoint.CENTER,
+    val backdropZoom: Float = 1f,
 ) {
-    val active get() = look != CameraLook.Original || light > 0f || beauty > 0f || scene != CameraScene.None
+    val active get() = look != CameraLook.Original || light > 0f || scene != CameraScene.None
 }
 
 /**
- * Real-time GPU camera effects processor shared by preview and both video encoders.
- * MediaPipe inference (GPU delegate with CPU fallback) runs asynchronously on a dedicated
- * worker, while all image processing (bilateral skin smooth + YCbCr gate, landmark polish,
- * joint-bilateral matte refinement, circular disc bokeh, filmic fill light, and 3D LUT grading)
- * runs in OpenGL ES 3.0 via CameraGlRenderer with zero per-frame Bitmap allocations.
+ * Real-time GPU camera effects processor shared by live preview and offline export.
+ * Person segmentation (selfie_segmenter at native 256 px) runs on a worker with GPU/CPU fallback,
+ * while joint-bilateral matte refinement, bokeh, fill light, and 3D LUT grading run in GLES 3.0.
  */
 internal class CameraStudio(private val context: Context) : Closeable {
     private val glRenderer = CameraGlRenderer()
     private val fallbackPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private var fallbackBmp: Bitmap? = null
 
-    private val faceDelegate = lazy { createFaceLandmarker() }
     private val personDelegate = lazy { createImageSegmenter() }
-    private val face by faceDelegate
     private val person by personDelegate
 
     private val inferenceExecutor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "SingComfy-CameraVision").apply { isDaemon = true }
     }
+    private val backdropExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "SingComfy-BackdropVideo").apply { isDaemon = true }
+    }
     private val inferenceBusy = AtomicBoolean(false)
+    private val backdropDecodeBusy = AtomicBoolean(false)
     private val closed = AtomicBoolean(false)
     private val inferenceError = AtomicReference<Throwable?>(null)
-    private val latestLandmarks = AtomicReference<List<NormalizedLandmark>?>(null)
     private val latestSegMask = AtomicReference<CameraGlRenderer.SegMaskFrame?>(null)
+    private val latestVideoBackdrop = AtomicReference<Bitmap?>(null)
     private val maskGen = AtomicLong(0L)
 
     // Double-buffered direct ByteBuffers for temporally smoothed segmentation confidence masks
@@ -89,37 +80,17 @@ internal class CameraStudio(private val context: Context) : Closeable {
     private var maskH = 0
     private var lastInferenceTime = 0L
 
-    private var picture: Bitmap? = null
-    private var movie: MediaMetadataRetriever? = null
-    private var movieFrame: Bitmap? = null
-    private var lastMovieDecodeMs = 0L
-    private var uri: Uri? = null
-    private var duration = 0L
-    private var started = 0L
+    @Volatile private var picture: Bitmap? = null
+    @Volatile private var movie: MediaMetadataRetriever? = null
+    @Volatile private var lastMovieDecodeMs = 0L
+    @Volatile private var uri: Uri? = null
+    @Volatile private var duration = 0L
+    @Volatile private var started = 0L
 
     private fun baseOptions(asset: String, gpu: Boolean): BaseOptions {
         val builder = BaseOptions.builder().setModelAssetPath("vision/$asset")
         if (gpu) builder.setDelegate(Delegate.GPU)
         return builder.build()
-    }
-
-    private fun createFaceLandmarker(): FaceLandmarker = runCatching {
-        FaceLandmarker.createFromOptions(
-            context,
-            FaceLandmarker.FaceLandmarkerOptions.builder()
-                .setBaseOptions(baseOptions("face_landmarker.task", gpu = true))
-                .setRunningMode(RunningMode.VIDEO)
-                .build(),
-        )
-    }.getOrElse {
-        Log.w("CameraStudio", "FaceLandmarker GPU unavailable, falling back to CPU", it)
-        FaceLandmarker.createFromOptions(
-            context,
-            FaceLandmarker.FaceLandmarkerOptions.builder()
-                .setBaseOptions(baseOptions("face_landmarker.task", gpu = false))
-                .setRunningMode(RunningMode.VIDEO)
-                .build(),
-        )
     }
 
     private fun createImageSegmenter(): ImageSegmenter = runCatching {
@@ -147,47 +118,131 @@ internal class CameraStudio(private val context: Context) : Closeable {
 
     private fun backdrop(value: Uri, now: Long): Bitmap? {
         if (value != uri) {
-            runCatching { movie?.release() }
+            uri = value
+            val prevMovie = movie
             movie = null
-            movieFrame = null
+            latestVideoBackdrop.set(null)
             picture = null
             lastMovieDecodeMs = 0L
-            val resolver = context.contentResolver
-            if (resolver.getType(value)?.startsWith("video/") == true) {
-                val reader = MediaMetadataRetriever()
-                movie = reader
-                reader.setDataSource(context, value)
-                duration = (reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 1L).coerceAtLeast(1L)
-                started = now
-            } else {
-                picture = ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, value)) { decoder, info, _ ->
-                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
-                    decoder.setTargetSampleSize(max(1, max(info.size.width, info.size.height) / 1080))
+            backdropDecodeBusy.set(true)
+            backdropExecutor.execute {
+                try {
+                    runCatching { prevMovie?.release() }
+                    if (closed.get() || uri != value) return@execute
+                    val resolver = context.contentResolver
+                    if (resolver.getType(value)?.startsWith("video/") == true) {
+                        val reader = MediaMetadataRetriever()
+                        reader.setDataSource(context, value)
+                        val dur = (reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 1L).coerceAtLeast(1L)
+                        movie = reader
+                        duration = dur
+                        started = SystemClock.uptimeMillis()
+                        val first = reader.getScaledFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 640, 640)
+                        if (first != null && uri == value) {
+                            latestVideoBackdrop.set(first)
+                            lastMovieDecodeMs = SystemClock.uptimeMillis()
+                        }
+                    } else {
+                        val decoded = ImageDecoder.decodeBitmap(ImageDecoder.createSource(resolver, value)) { decoder, info, _ ->
+                            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                            decoder.setTargetSampleSize(max(1, max(info.size.width, info.size.height) / 960))
+                        }
+                        if (uri == value) picture = decoded
+                    }
+                } catch (e: Throwable) {
+                    Log.w("CameraStudio", "Backdrop load failed", e)
+                } finally {
+                    backdropDecodeBusy.set(false)
                 }
             }
-            uri = value
+            return null
         }
         picture?.let { return it }
         val reader = movie ?: return null
-        // Decode video backdrop at ~15 fps using fast sync frames so Replace never stalls the camera.
-        if (movieFrame == null || now - lastMovieDecodeMs >= 66L) {
-            val timeUs = ((now - started) % duration) * 1000L
-            val next = reader.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 720, 720)
-                ?: reader.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_PREVIOUS_SYNC, 720, 720)
-            if (next != null) {
-                movieFrame = next
-                lastMovieDecodeMs = now
+        if (!closed.get() && (latestVideoBackdrop.get() == null || now - lastMovieDecodeMs >= 66L) &&
+            backdropDecodeBusy.compareAndSet(false, true)
+        ) {
+            val activeUri = value
+            val timeUs = ((now - started).coerceAtLeast(0L) % duration.coerceAtLeast(1L)) * 1000L
+            backdropExecutor.execute {
+                try {
+                    if (closed.get() || uri != activeUri || movie !== reader) return@execute
+                    val next = reader.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC, 640, 640)
+                        ?: reader.getScaledFrameAtTime(timeUs, MediaMetadataRetriever.OPTION_PREVIOUS_SYNC, 640, 640)
+                    if (next != null && uri == activeUri) {
+                        latestVideoBackdrop.set(next)
+                        lastMovieDecodeMs = SystemClock.uptimeMillis()
+                    }
+                } catch (_: Throwable) {
+                    // Keep last good backdrop frame.
+                } finally {
+                    backdropDecodeBusy.set(false)
+                }
             }
         }
-        return movieFrame
+        return latestVideoBackdrop.get()
     }
 
-    private fun scheduleInference(frame: Bitmap, needFace: Boolean, needPerson: Boolean) {
-        if (closed.get() || inferenceError.get() != null || (!needFace && !needPerson)) return
+    private fun updateSegMask(image: MPImage, timestampMs: Long) {
+        val result = person.segmentForVideo(image, timestampMs)
+        val masks = result.confidenceMasks().orElse(null) ?: return
+        if (masks.isEmpty()) return
+        try {
+            val matte = masks.first()
+            val mw = matte.width
+            val mh = matte.height
+            val count = mw * mh
+            val scores = ByteBufferExtractor.extract(matte)
+                .order(ByteOrder.nativeOrder())
+                .asFloatBuffer()
+            if (maskW != mw || maskH != mh) {
+                maskW = mw
+                maskH = mh
+                smoothScores = FloatArray(count) { scores.get(it) }
+                segBuffers[0] = ByteBuffer.allocateDirect(count * 4).order(ByteOrder.nativeOrder())
+                segBuffers[1] = ByteBuffer.allocateDirect(count * 4).order(ByteOrder.nativeOrder())
+            } else {
+                // Desktop-parity adaptive EMA: snappy on motion, steady on static edges
+                for (i in 0 until count) {
+                    val cur = scores.get(i)
+                    val prev = smoothScores[i]
+                    val alpha = if (abs(cur - prev) > 0.25f) 0.85f else 0.65f
+                    smoothScores[i] = prev + (cur - prev) * alpha
+                }
+            }
+            segBufIdx = (segBufIdx + 1) and 1
+            val dst = segBuffers[segBufIdx]!!
+            synchronized(dst) {
+                dst.rewind()
+                for (i in 0 until count) {
+                    val a = (smoothScores[i].coerceIn(0f, 1f) * 255f).roundToInt().toByte()
+                    dst.put(0)
+                    dst.put(0)
+                    dst.put(0)
+                    dst.put(a)
+                }
+                dst.rewind()
+            }
+            latestSegMask.set(
+                CameraGlRenderer.SegMaskFrame(
+                    buffer = dst,
+                    width = mw,
+                    height = mh,
+                    generation = maskGen.incrementAndGet(),
+                ),
+            )
+        } finally {
+            masks.forEach { it.close() }
+        }
+    }
+
+    private fun scheduleInference(frame: Bitmap) {
+        if (closed.get() || inferenceError.get() != null) return
         if (!inferenceBusy.compareAndSet(false, true)) return
         val w = frame.width
         val h = frame.height
-        val scale = min(1f, 320f / max(w, h))
+        // selfie_segmenter operates at 256x256; avoid scaling larger than native input
+        val scale = min(1f, 256f / max(w, h))
         val sample = Bitmap.createScaledBitmap(
             frame,
             (w * scale).roundToInt().coerceAtLeast(1),
@@ -202,68 +257,10 @@ internal class CameraStudio(private val context: Context) : Closeable {
                     image = BitmapImageBuilder(sample).build()
                     val now = max(lastInferenceTime + 1L, SystemClock.uptimeMillis())
                     lastInferenceTime = now
-                    if (needFace) {
-                        latestLandmarks.set(face.detectForVideo(image, now).faceLandmarks().firstOrNull())
-                    }
-                    if (needPerson) {
-                        val result = person.segmentForVideo(image, now)
-                        val masks = result.confidenceMasks().orElse(null)
-                        if (!masks.isNullOrEmpty()) {
-                            try {
-                                val matte = masks.first()
-                                val mw = matte.width
-                                val mh = matte.height
-                                val count = mw * mh
-                                val scores = ByteBufferExtractor.extract(matte)
-                                    .order(ByteOrder.nativeOrder())
-                                    .asFloatBuffer()
-                                if (maskW != mw || maskH != mh) {
-                                    maskW = mw
-                                    maskH = mh
-                                    smoothScores = FloatArray(count) { scores.get(it) }
-                                    segBuffers[0] = ByteBuffer.allocateDirect(count * 4).order(ByteOrder.nativeOrder())
-                                    segBuffers[1] = ByteBuffer.allocateDirect(count * 4).order(ByteOrder.nativeOrder())
-                                } else {
-                                    // Adaptive temporal EMA: steady on edges, responsive on fast motion
-                                    for (i in 0 until count) {
-                                        val cur = scores.get(i)
-                                        val prev = smoothScores[i]
-                                        val alpha = if (abs(cur - prev) > 0.35f) 0.78f else 0.56f
-                                        smoothScores[i] = prev + (cur - prev) * alpha
-                                    }
-                                }
-                                segBufIdx = (segBufIdx + 1) and 1
-                                val dst = segBuffers[segBufIdx]!!
-                                synchronized(dst) {
-                                    dst.rewind()
-                                    // Store raw EMA confidence in alpha byte; GPU MATTE_FRAG performs joint-bilateral refinement
-                                    for (i in 0 until count) {
-                                        val a = (smoothScores[i].coerceIn(0f, 1f) * 255f).roundToInt().toByte()
-                                        dst.put(0)
-                                        dst.put(0)
-                                        dst.put(0)
-                                        dst.put(a)
-                                    }
-                                    dst.rewind()
-                                }
-                                latestSegMask.set(
-                                    CameraGlRenderer.SegMaskFrame(
-                                        buffer = dst,
-                                        width = mw,
-                                        height = mh,
-                                        generation = maskGen.incrementAndGet(),
-                                    ),
-                                )
-                            } finally {
-                                masks.forEach { it.close() }
-                            }
-                        }
-                    }
+                    updateSegMask(image, now)
                 } catch (error: Throwable) {
                     Log.e("CameraStudio", "Async camera inference failed", error)
-                    if (!closed.get()) {
-                        inferenceError.compareAndSet(null, error)
-                    }
+                    if (!closed.get()) inferenceError.compareAndSet(null, error)
                 } finally {
                     image?.close()
                     if (sample !== frame) sample.recycle()
@@ -276,14 +273,35 @@ internal class CameraStudio(private val context: Context) : Closeable {
         }
     }
 
-    /** Minimal safe fallback only used if EGL/OpenGL ES 3.0 is unavailable on an unsupported device. */
+    /** Deterministic single-frame segmentation for offline MP4 export. */
+    fun segmentSync(frame: Bitmap, timestampMs: Long) {
+        if (closed.get() || inferenceError.get() != null) return
+        val w = frame.width
+        val h = frame.height
+        val scale = min(1f, 256f / max(w, h))
+        val sample = Bitmap.createScaledBitmap(
+            frame,
+            (w * scale).roundToInt().coerceAtLeast(1),
+            (h * scale).roundToInt().coerceAtLeast(1),
+            true,
+        )
+        var image: MPImage? = null
+        try {
+            image = BitmapImageBuilder(sample).build()
+            val ts = max(lastInferenceTime + 1L, timestampMs)
+            lastInferenceTime = ts
+            updateSegMask(image, ts)
+        } finally {
+            image?.close()
+            if (sample !== frame) sample.recycle()
+        }
+    }
+
     private fun renderFallback(frame: Bitmap, fx: CameraSettings): Bitmap {
         val w = frame.width
         val h = frame.height
         val dest = fallbackBmp?.takeIf { !it.isRecycled && it.width == w && it.height == h }
-            ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also {
-                fallbackBmp = it
-            }
+            ?: Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { fallbackBmp = it }
         val canvas = Canvas(dest)
         val m = ColorMatrix()
         if (fx.look == CameraLook.MoodyNoir) {
@@ -312,19 +330,21 @@ internal class CameraStudio(private val context: Context) : Closeable {
     fun render(
         frame: Bitmap,
         fx: CameraSettings,
-        depthLayer: CameraGlRenderer.DepthLayerSpec? = null,
+        backdropFocus: NormalizedPoint = NormalizedPoint.CENTER,
+        backdropOverride: Bitmap? = null,
+        deterministicExport: Boolean = false,
+        timestampMs: Long = SystemClock.uptimeMillis(),
     ): Bitmap {
         inferenceError.get()?.let { throw it }
-        val now = SystemClock.uptimeMillis()
-        val needScene = fx.scene != CameraScene.None || depthLayer != null
-        val needFace = fx.beauty > 0f
+        val needScene = fx.scene != CameraScene.None
 
-        if (needFace || needScene) {
-            scheduleInference(frame, needFace, needScene)
+        if (needScene) {
+            if (deterministicExport) segmentSync(frame, timestampMs)
+            else scheduleInference(frame)
         }
 
-        val bg = if (fx.scene == CameraScene.Replace && fx.media != null) {
-            backdrop(fx.media, now)
+        val bg = backdropOverride ?: if (fx.scene == CameraScene.Replace && fx.media != null) {
+            backdrop(fx.media, timestampMs)
         } else {
             null
         }
@@ -333,10 +353,10 @@ internal class CameraStudio(private val context: Context) : Closeable {
             val rendered = glRenderer.render(
                 frame = frame,
                 fx = fx,
-                landmarks = if (needFace) latestLandmarks.get() else null,
                 segMask = if (needScene) latestSegMask.get() else null,
                 backdrop = bg,
-                depthLayer = depthLayer,
+                backdropFocus = backdropFocus,
+                backdropZoom = fx.backdropZoom,
             )
             if (rendered != null) return rendered
         }
@@ -347,15 +367,20 @@ internal class CameraStudio(private val context: Context) : Closeable {
         if (!closed.compareAndSet(false, true)) return
         runCatching {
             inferenceExecutor.execute {
-                if (faceDelegate.isInitialized()) runCatching { face.close() }
                 if (personDelegate.isInitialized()) runCatching { person.close() }
             }
         }
         inferenceExecutor.shutdown()
+        runCatching {
+            backdropExecutor.execute {
+                runCatching { movie?.release() }
+                movie = null
+            }
+        }
+        backdropExecutor.shutdown()
         glRenderer.close()
-        runCatching { movie?.release() }
-        movie = null
-        movieFrame = null
+        latestVideoBackdrop.set(null)
+        picture = null
         fallbackBmp = null
     }
 }

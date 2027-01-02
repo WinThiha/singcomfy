@@ -121,18 +121,25 @@ class VideoRecorderEngine(private val context: Context) {
             dh: Float,
             mirror: Boolean,
             paint: Paint,
+            focus: NormalizedPoint = NormalizedPoint.CENTER,
         ) {
             val bw = bmp.width.toFloat()
             val bh = bmp.height.toFloat()
             if (bw <= 0f || bh <= 0f) return
             val scale = max(dw / bw, dh / bh)
+            val fx = focus.x.coerceIn(0f, 1f)
+            val fy = focus.y.coerceIn(0f, 1f)
+            val sw = bw * scale
+            val sh = bh * scale
+            val offX = (dw * 0.5f - sw * fx).coerceIn(min(0f, dw - sw), 0f)
+            val offY = (dh * 0.5f - sh * fy).coerceIn(min(0f, dh - sh), 0f)
             val matrix = Matrix().apply {
                 if (mirror) {
                     postScale(-scale, scale)
-                    postTranslate(dx + (dw + bw * scale) * 0.5f, dy + (dh - bh * scale) * 0.5f)
+                    postTranslate(dx + sw - offX, dy + offY)
                 } else {
                     postScale(scale, scale)
-                    postTranslate(dx + (dw - bw * scale) * 0.5f, dy + (dh - bh * scale) * 0.5f)
+                    postTranslate(dx + offX, dy + offY)
                 }
             }
             canvas.save()
@@ -191,6 +198,7 @@ class VideoRecorderEngine(private val context: Context) {
         val brandIcon: Bitmap?,
         val artworkBitmap: Bitmap? = null,
         val songTitle: String = "",
+        val rawCameraBitmap: Bitmap? = cameraBitmap,
     )
 
     private class SurfaceEncoderSession(val file: File, width: Int, height: Int, bitrate: Int) {
@@ -315,9 +323,16 @@ class VideoRecorderEngine(private val context: Context) {
     @Volatile private var activePreferCameraLayout = false
     @Volatile private var activeInitialLayout: RecorderLayout? = null
     @Volatile private var activeVisualizerStyle = VisualizerStyle.BARS
+    @Volatile private var activeVinylStyle = VinylStyle.CLASSIC
     @Volatile private var activePalette = VisualizerPalette.NEON
     @Volatile private var activePipCorner = PipCorner.BOTTOM_RIGHT
+    @Volatile private var activeCardPos: NormalizedPoint? = null
+    @Volatile private var activePipPos: NormalizedPoint? = null
+    @Volatile private var activeBackdropFocus: NormalizedPoint = NormalizedPoint.CENTER
     @Volatile private var activeAspect = ExportAspect.PORTRAIT_9_16
+    @Volatile private var activeCameraEffects = CameraEffectsSnapshot()
+    @Volatile private var activeBackdropUri: android.net.Uri? = null
+    @Volatile private var activeBackdropType = BackdropMediaType.NONE
     @Volatile private var activeStyle: StyleSelection = StyleSelection.Default
     @Volatile private var activeCheckedGain: Float? = null
 
@@ -631,9 +646,16 @@ class VideoRecorderEngine(private val context: Context) {
         preferCameraLayout: Boolean = false,
         initialLayout: RecorderLayout? = null,
         initialVisualizerStyle: VisualizerStyle = VisualizerStyle.BARS,
+        initialVinylStyle: VinylStyle = VinylStyle.CLASSIC,
         initialPalette: VisualizerPalette = VisualizerPalette.NEON,
         initialPipCorner: PipCorner = PipCorner.BOTTOM_RIGHT,
+        initialCardPos: NormalizedPoint? = null,
+        initialPipPos: NormalizedPoint? = null,
+        initialBackdropFocus: NormalizedPoint = NormalizedPoint.CENTER,
         initialAspect: ExportAspect = ExportAspect.PORTRAIT_9_16,
+        initialCameraEffects: CameraEffectsSnapshot = CameraEffectsSnapshot(),
+        initialBackdropUri: android.net.Uri? = null,
+        initialBackdropType: BackdropMediaType = BackdropMediaType.NONE,
         snapshotProvider: () -> FrameSnapshot,
     ) {
         if (recording.get()) return
@@ -653,9 +675,16 @@ class VideoRecorderEngine(private val context: Context) {
         activePreferCameraLayout = preferCameraLayout
         activeInitialLayout = initialLayout
         activeVisualizerStyle = initialVisualizerStyle
+        activeVinylStyle = initialVinylStyle
         activePalette = initialPalette
         activePipCorner = initialPipCorner
+        activeCardPos = initialCardPos
+        activePipPos = initialPipPos
+        activeBackdropFocus = initialBackdropFocus
         activeAspect = initialAspect
+        activeCameraEffects = initialCameraEffects
+        activeBackdropUri = initialBackdropUri
+        activeBackdropType = initialBackdropType
         activeStyle = style
         activeCheckedGain = checkedGain
         writtenVocalFrames = 0L
@@ -795,9 +824,16 @@ class VideoRecorderEngine(private val context: Context) {
             preferCameraLayout = activePreferCameraLayout,
             initialLayout = activeInitialLayout,
             initialVisualizerStyle = activeVisualizerStyle,
+            initialVinylStyle = activeVinylStyle,
             initialPalette = activePalette,
             initialPipCorner = activePipCorner,
+            initialCardPos = activeCardPos,
+            initialPipPos = activePipPos,
+            initialBackdropFocus = activeBackdropFocus,
             initialAspect = activeAspect,
+            initialCameraEffects = activeCameraEffects,
+            initialBackdropUri = activeBackdropUri,
+            initialBackdropType = activeBackdropType,
         )
     }
 
@@ -841,8 +877,9 @@ class VideoRecorderEngine(private val context: Context) {
         val w = canvas.width.toFloat()
         val h = canvas.height.toFloat()
         canvas.drawColor(Color.parseColor("#0C0A12"))
-        if (snap.cameraBitmap != null && !snap.cameraBitmap.isRecycled) {
-            drawCover(canvas, snap.cameraBitmap, 0f, 0f, w, h, snap.mirrorCamera, bitmapPaint)
+        val rawCam = snap.rawCameraBitmap
+        if (rawCam != null && !rawCam.isRecycled) {
+            drawCover(canvas, rawCam, 0f, 0f, w, h, snap.mirrorCamera, bitmapPaint)
         }
         if (snap.showWatermark) {
             drawWatermark(canvas, w, snap.brandIcon)

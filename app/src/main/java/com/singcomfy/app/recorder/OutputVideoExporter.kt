@@ -25,7 +25,7 @@ import kotlin.math.max
 /**
  * Exports the user's chosen output style & aspect ratio (`9:16`, `4:5`, `1:1`, `16:9`)
  * into an H.264 + AAC MP4.
- * - Split / Selfie / Depth Layer at default 9:16: instant zero-re-encode remux with mixed stems.
+ * - Split / Selfie at default 9:16: instant zero-re-encode remux with mixed stems.
  * - Floating Card, Corner PiP, Vinyl Card, Visualizer, or any non-9:16 aspect ratio:
  *   hardware H.264 re-composition with 28-band log-spaced FFT spectrum & palette polish.
  */
@@ -60,24 +60,19 @@ object OutputVideoExporter {
         onProgress: (Float) -> Unit = {},
     ) {
         val isDefaultAspect = audioConfig.aspect == ExportAspect.PORTRAIT_9_16
+        val cameraEffectsChanged = audioConfig.cameraEffects != take.initialCameraEffects ||
+            (audioConfig.cameraEffects.scene == CameraScene.Replace && (
+                audioConfig.backdropUri != take.initialBackdropUri ||
+                    audioConfig.backdropType != take.initialBackdropType ||
+                    audioConfig.backdropFocus != take.initialBackdropFocus
+                ))
         when {
-            layout == RecorderLayout.SPLIT && isDefaultAspect && take.hasSplitVideo -> {
+            layout == RecorderLayout.SPLIT && isDefaultAspect && take.hasSplitVideo && !cameraEffectsChanged -> {
                 val src = take.splitVideoFile!!
                 AudioStemMixer.exportMixedMp4(src, take, mix, outputMp4, onProgress)
                 onProgress(1f)
             }
-            layout == RecorderLayout.CAMERA && isDefaultAspect && take.hasCameraVideo -> {
-                val src = take.cameraVideoFile!!
-                AudioStemMixer.exportMixedMp4(src, take, mix, outputMp4, onProgress)
-                onProgress(1f)
-            }
-            layout == RecorderLayout.DEPTH_LAYER && isDefaultAspect && take.hasDepthVideo -> {
-                val src = take.depthVideoFile!!
-                AudioStemMixer.exportMixedMp4(src, take, mix, outputMp4, onProgress)
-                onProgress(1f)
-            }
-            layout == RecorderLayout.DEPTH_LAYER && isDefaultAspect && take.hasCameraVideo -> {
-                // Depth Layer recorded in camera stream (when GPU matte ran live inside RecorderOverlay)
+            layout == RecorderLayout.CAMERA && isDefaultAspect && take.hasCameraVideo && !audioConfig.cameraEffects.active -> {
                 val src = take.cameraVideoFile!!
                 AudioStemMixer.exportMixedMp4(src, take, mix, outputMp4, onProgress)
                 onProgress(1f)
@@ -117,6 +112,7 @@ object OutputVideoExporter {
         var backdropReader: LoopingVideoFrameReader? = null
         var cameraReader: LoopingVideoFrameReader? = null
         var karaokeReader: LoopingVideoFrameReader? = null
+        var cameraStudio: CameraStudio? = null
 
         try {
             if (config.backdropUri != null) {
@@ -134,15 +130,26 @@ object OutputVideoExporter {
             val needCamera = layout == RecorderLayout.SPLIT ||
                 layout == RecorderLayout.FLOATING_CARD ||
                 layout == RecorderLayout.CORNER_PIP ||
-                layout == RecorderLayout.CAMERA ||
-                layout == RecorderLayout.DEPTH_LAYER
+                layout == RecorderLayout.CAMERA
             val needKaraoke = layout == RecorderLayout.SPLIT ||
                 layout == RecorderLayout.FLOATING_CARD ||
                 layout == RecorderLayout.CORNER_PIP
 
             if (needCamera && take.hasCameraVideo) {
                 cameraReader = runCatching { LoopingVideoFrameReader(context, Uri.fromFile(take.cameraVideoFile!!)) }.getOrNull()
+                if (config.cameraEffects.active) {
+                    cameraStudio = runCatching { CameraStudio(context.applicationContext) }.getOrNull()
+                }
             }
+            val fxSettings = CameraSettings(
+                look = config.cameraEffects.look,
+                strength = config.cameraEffects.strength,
+                light = config.cameraEffects.light,
+                scene = config.cameraEffects.scene,
+                media = config.backdropUri,
+                backdropFocus = config.backdropFocus,
+                backdropZoom = config.cameraEffects.backdropZoom,
+            )
             if (needKaraoke && take.hasKaraokeVideo) {
                 karaokeReader = runCatching { LoopingVideoFrameReader(context, Uri.fromFile(take.karaokeVideoFile!!)) }.getOrNull()
             }
@@ -225,7 +232,19 @@ object OutputVideoExporter {
                     val peaks = spectrum.peaks[frameIdx]
                     val bass = spectrum.bass[frameIdx]
                     val backdropBmp = backdropReader?.frameAtUs(timeUs) ?: staticImageBmp
-                    val camBmp = cameraReader?.frameAtUs(timeUs)
+                    val rawCamBmp = cameraReader?.frameAtUs(timeUs)
+                    val camBmp = if (rawCamBmp != null && cameraStudio != null && fxSettings.active) {
+                        cameraStudio.render(
+                            frame = rawCamBmp,
+                            fx = fxSettings,
+                            backdropFocus = config.backdropFocus,
+                            backdropOverride = if (fxSettings.scene == CameraScene.Replace) backdropBmp else null,
+                            deterministicExport = true,
+                            timestampMs = (timeUs / 1000L).coerceAtLeast(1L),
+                        )
+                    } else {
+                        rawCamBmp
+                    }
                     val karBmp = karaokeReader?.frameAtUs(timeUs)
 
                     val canvas = runCatching { inputSurface.lockHardwareCanvas() }
@@ -243,6 +262,7 @@ object OutputVideoExporter {
                                     canvas, w, h, camBmp, false, karBmp, bins,
                                     config.songTitle.ifBlank { take.songTitle },
                                     config.showTitle, config.showWatermark, config.visualizerPalette,
+                                    config.cardPos,
                                 )
                             }
                             RecorderLayout.CORNER_PIP -> {
@@ -250,9 +270,10 @@ object OutputVideoExporter {
                                     canvas, w, h, karBmp, camBmp, false, config.pipCorner,
                                     bins, bass, timeSec, config.songTitle.ifBlank { take.songTitle },
                                     config.showWatermark, config.visualizerPalette,
+                                    config.pipPos,
                                 )
                             }
-                            RecorderLayout.CAMERA, RecorderLayout.DEPTH_LAYER -> {
+                            RecorderLayout.CAMERA -> {
                                 canvas.drawColor(0xFF0C0A12.toInt())
                                 if (camBmp != null && !camBmp.isRecycled) {
                                     VideoRecorderEngine.drawCover(canvas, camBmp, 0f, 0f, w, h, false, bmpPaint)
@@ -262,7 +283,7 @@ object OutputVideoExporter {
                                 RecordingStyles.drawVinylCard(
                                     canvas, w, h, backdropBmp, bins, bass, timeSec,
                                     durationSec, config.songTitle.ifBlank { take.songTitle },
-                                    config.visualizerPalette,
+                                    config.visualizerPalette, config.vinylStyle, config.backdropFocus,
                                 )
                             }
                             RecorderLayout.VISUALIZER -> {
@@ -272,7 +293,7 @@ object OutputVideoExporter {
                                 bgPaint.shader = null
 
                                 if (backdropBmp != null && !backdropBmp.isRecycled) {
-                                    VideoRecorderEngine.drawCover(canvas, backdropBmp, 0f, 0f, w, h, false, bmpPaint)
+                                    VideoRecorderEngine.drawCover(canvas, backdropBmp, 0f, 0f, w, h, false, bmpPaint, config.backdropFocus)
                                     bgPaint.color = Color.argb(112, 10, 8, 16)
                                     canvas.drawRect(0f, 0f, w, h, bgPaint)
                                 } else {
@@ -313,6 +334,7 @@ object OutputVideoExporter {
                 runCatching { muxer.release() }
             }
         } finally {
+            runCatching { cameraStudio?.close() }
             runCatching { staticImageBmp?.recycle() }
             runCatching { backdropReader?.release() }
             runCatching { cameraReader?.release() }

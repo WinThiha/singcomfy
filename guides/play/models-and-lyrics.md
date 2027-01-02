@@ -30,11 +30,10 @@ The [local-player control](../../app/src/main/java/com/singcomfy/app/ui/PlayerEx
 
 ## Camera and clap models
 
-The following files in [vision assets](../../app/src/main/assets/vision) were byte-compared with Google's versioned float16 downloads. Each comparison matched. See the [face](https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker), [hand](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker) and [segmentation](https://ai.google.dev/edge/mediapipe/solutions/vision/image_segmenter) documentation.
+The following files in [vision assets](../../app/src/main/assets/vision) were byte-compared with Google's versioned float16 downloads. Each comparison matched. See the [hand](https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker) and [segmentation](https://ai.google.dev/edge/mediapipe/solutions/vision/image_segmenter) documentation. `face_landmarker.task` was removed on January 2, 2027 along with Beautify and Depth Layer to match desktop.
 
 | Google artifact | SHA-256 |
 | --- | --- |
-| [Face Landmarker v1](https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task) | `64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff` |
 | [Hand Landmarker v1](https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task) | `fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1` |
 | [Selfie Segmenter v1](https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/1/selfie_segmenter.tflite) | `191ac9529ae506ee0beefa6b2c945a172dab9d07d1e802a290a4e4038226658b` |
 

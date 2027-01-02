@@ -7,7 +7,6 @@ import com.google.mediapipe.framework.image.BitmapImageBuilder
 import com.google.mediapipe.framework.image.ByteBufferExtractor
 import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.vision.core.RunningMode
-import com.google.mediapipe.tasks.vision.facelandmarker.FaceLandmarker
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker
 import com.google.mediapipe.tasks.vision.imagesegmenter.ImageSegmenter
 import java.nio.ByteOrder
@@ -22,12 +21,7 @@ class VisionTasksTest {
         Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.GRAY) },
     ).build()
 
-    @Test fun faceAndClapModelsCanProcessCpuFrames() {
-        val face = FaceLandmarker.FaceLandmarkerOptions.builder()
-            .setBaseOptions(model("face_landmarker.task")).setRunningMode(RunningMode.VIDEO).build()
-        FaceLandmarker.createFromOptions(context, face).use { detector ->
-            frame().use { assertTrue(detector.detectForVideo(it, 1L).faceLandmarks().isEmpty()) }
-        }
+    @Test fun clapModelCanProcessCpuFrames() {
         val hand = HandLandmarker.HandLandmarkerOptions.builder()
             .setBaseOptions(model("hand_landmarker.task")).setRunningMode(RunningMode.VIDEO).setNumHands(2).build()
         HandLandmarker.createFromOptions(context, hand).use { detector ->

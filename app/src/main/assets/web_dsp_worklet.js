@@ -254,11 +254,11 @@ class SingComfyVocalProcessor extends AudioWorkletProcessor {
         const binHz = sampleRate / N;
         for (let k = 0; k <= HALF; k++) {
             const f = k * binHz;
-            if (f < 140) this.bandW[k] = 0;
-            else if (f < 240) this.bandW[k] = 0.5 * (1 - Math.cos(Math.PI * (f - 140) / 100));
-            else if (f <= 4500) this.bandW[k] = 1;
-            else if (f < 9000) this.bandW[k] = 0.15 + 0.85 * 0.5 * (1 + Math.cos(Math.PI * (f - 4500) / 4500));
-            else this.bandW[k] = 0.15;
+            if (f < 150) this.bandW[k] = 0;
+            else if (f < 240) this.bandW[k] = 0.5 * (1 - Math.cos(Math.PI * (f - 150) / 90));
+            else if (f <= 5500) this.bandW[k] = 1;
+            else if (f < 10500) this.bandW[k] = 0.25 + 0.75 * 0.5 * (1 + Math.cos(Math.PI * (f - 5500) / 5000));
+            else this.bandW[k] = 0.25;
         }
 
         this.inL = new Float32Array(N);
@@ -267,6 +267,9 @@ class SingComfyVocalProcessor extends AudioWorkletProcessor {
         this.outR = new Float32Array(N);
         this.fftRe = new Float32Array(N);
         this.fftIm = new Float32Array(N);
+        this.rawMask = new Float32Array(HALF + 1);
+        this.smoothMask = new Float32Array(HALF + 1);
+        this.slowPow = new Float32Array(HALF + 1);
         this.smoothG = new Float32Array(HALF + 1);
         this.smoothG.fill(1);
 
@@ -287,6 +290,9 @@ class SingComfyVocalProcessor extends AudioWorkletProcessor {
                     this.inR.fill(0);
                     this.outL.fill(0);
                     this.outR.fill(0);
+                    this.rawMask.fill(0);
+                    this.smoothMask.fill(0);
+                    this.slowPow.fill(0);
                     this.smoothG.fill(1);
                     this.writePos = 0;
                     this.hopCount = 0;
@@ -349,6 +355,9 @@ class SingComfyVocalProcessor extends AudioWorkletProcessor {
         const winA = this.winA;
         const winS = this.winS;
         const bandW = this.bandW;
+        const rawMaskBuf = this.rawMask;
+        const smoothMaskBuf = this.smoothMask;
+        const slowPow = this.slowPow;
         const smoothG = this.smoothG;
         const vocal = this.vocal;
 
@@ -361,6 +370,50 @@ class SingComfyVocalProcessor extends AudioWorkletProcessor {
 
         this._fft(re, im, false);
 
+        rawMaskBuf[0] = 0;
+        rawMaskBuf[HALF] = 0;
+        for (let k = 1; k < HALF; k++) {
+            const bw = bandW[k];
+            if (bw <= 0) {
+                rawMaskBuf[k] = 0;
+                continue;
+            }
+            const nk = N - k;
+            const aRe = re[k], aIm = im[k];
+            const bRe = re[nk], bIm = im[nk];
+
+            const lRe = 0.5 * (aRe + bRe);
+            const lIm = 0.5 * (aIm - bIm);
+            const rRe = 0.5 * (aIm + bIm);
+            const rIm = 0.5 * (bRe - aRe);
+
+            const mRe = 0.5 * (lRe + rRe);
+            const mIm = 0.5 * (lIm + rIm);
+            const sRe = 0.5 * (lRe - rRe);
+            const sIm = 0.5 * (lIm - rIm);
+
+            const mPow = mRe * mRe + mIm * mIm;
+            const sPow = sRe * sRe + sIm * sIm;
+            const totalPow = mPow + sPow + 1e-12;
+
+            const prevEnv = slowPow[k];
+            const envAlpha = totalPow > prevEnv ? 0.16 : 0.04;
+            slowPow[k] = prevEnv + envAlpha * (totalPow - prevEnv);
+            const crest = prevEnv > 1e-9 ? totalPow / prevEnv : 1;
+            const transientKeep = crest > 3.2 ? Math.max(0.32, 1 - (crest - 3.2) * 0.18) : 1;
+
+            const centerShare = mPow / totalPow;
+            let ratio = (centerShare - 0.36) / 0.64;
+            if (ratio < 0) ratio = 0;
+            else if (ratio > 1) ratio = 1;
+            rawMaskBuf[k] = Math.pow(ratio, 0.85) * transientKeep;
+        }
+
+        for (let k = 1; k < HALF; k++) {
+            smoothMaskBuf[k] = 0.22 * rawMaskBuf[k - 1] + 0.56 * rawMaskBuf[k] + 0.22 * rawMaskBuf[k + 1];
+        }
+
+        const gainFloor = 0.025 * (1 - 0.5 * vocal);
         for (let k = 1; k < HALF; k++) {
             const bw = bandW[k];
             if (bw <= 0) continue;
@@ -378,20 +431,17 @@ class SingComfyVocalProcessor extends AudioWorkletProcessor {
             const sRe = 0.5 * (lRe - rRe);
             const sIm = 0.5 * (lIm - rIm);
 
-            const mPow = mRe * mRe + mIm * mIm;
-            const sPow = sRe * sRe + sIm * sIm;
-            let rawMask = (mPow - sPow) / (mPow + sPow + 1e-12);
-            if (rawMask < 0) rawMask = 0;
-            else if (rawMask > 1) rawMask = 1;
-            const centerMask = rawMask * Math.sqrt(rawMask);
-
-            let target = 1 - vocal * bw * centerMask;
-            if (target < 0) target = 0;
+            const cut = vocal * bw * smoothMaskBuf[k];
+            let target = 1 - cut * (1 + 0.28 * vocal);
+            if (target < gainFloor) target = gainFloor;
             else if (target > 1) target = 1;
-            const g = 0.55 * smoothG[k] + 0.45 * target;
+
+            const prevG = smoothG[k];
+            const alpha = target < prevG ? 0.62 : 0.28;
+            const g = prevG + alpha * (target - prevG);
             smoothG[k] = g;
 
-            const sg = 1 + 0.25 * vocal * bw;
+            const sg = 1 + 0.34 * vocal * bw;
             const nmRe = mRe * g, nmIm = mIm * g;
             const nsRe = sRe * sg, nsIm = sIm * sg;
             const nlRe = nmRe + nsRe, nlIm = nmIm + nsIm;

@@ -20,7 +20,7 @@ import kotlin.math.sin
 /**
  * Shared Canvas rendering helpers for SingComfy recording styles on Android:
  * Floating Card Split, Corner PiP, Vinyl Card, aspect-aware Split (portrait & 16:9 landscape),
- * song pill, and fallback Depth Layer overlay.
+ * song pill, and 10 Vinyl Card styles.
  */
 object RecordingStyles {
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
@@ -161,6 +161,57 @@ object RecordingStyles {
         }
     }
 
+    /** Shared geometry helper for Floating Card so rendering, dragging, and export always agree. */
+    fun getFloatingCardRect(
+        w: Float,
+        h: Float,
+        showWatermark: Boolean,
+        cardPos: NormalizedPoint? = null,
+    ): RectF {
+        val s = min(w, h) / 1080f
+        val landscape = w > h * 1.15f
+        val cardW = if (landscape) w * 0.44f else w * 0.88f
+        val cardH = cardW * (9f / 16f)
+        val pad = 20f * s
+        val defaultX = if (landscape) w * 0.035f else (w - cardW) * 0.5f
+        val defaultY = (if (showWatermark) 112f else 48f) * s
+        if (cardPos == null) return RectF(defaultX, defaultY, defaultX + cardW, defaultY + cardH)
+        val maxX = max(pad, w - cardW - pad)
+        val maxY = max(pad, h - cardH - pad)
+        val x = (cardPos.x * w - cardW * 0.5f).coerceIn(pad, maxX)
+        val y = (cardPos.y * h - cardH * 0.5f).coerceIn(pad, maxY)
+        return RectF(x, y, x + cardW, y + cardH)
+    }
+
+    /** Shared geometry helper for Corner PiP circle so rendering, dragging, and export always agree. */
+    fun getCornerPipCircle(
+        w: Float,
+        h: Float,
+        showWatermark: Boolean,
+        corner: PipCorner,
+        pipPos: NormalizedPoint? = null,
+    ): Triple<Float, Float, Float> {
+        val s = min(w, h) / 1080f
+        val landscape = w > h * 1.15f
+        val r = (if (landscape) h else w) * 0.165f
+        val marginX = 48f * s
+        val marginTop = (if (showWatermark) 128f else 56f) * s
+        val marginBot = 138f * s
+        val defaultCx = when (corner) {
+            PipCorner.BOTTOM_LEFT, PipCorner.TOP_LEFT -> marginX + r
+            PipCorner.BOTTOM_RIGHT, PipCorner.TOP_RIGHT -> w - marginX - r
+        }
+        val defaultCy = when (corner) {
+            PipCorner.TOP_LEFT, PipCorner.TOP_RIGHT -> marginTop + r
+            PipCorner.BOTTOM_LEFT, PipCorner.BOTTOM_RIGHT -> h - marginBot - r
+        }
+        if (pipPos == null) return Triple(defaultCx, defaultCy, r)
+        val pad = 16f * s
+        val cx = (pipPos.x * w).coerceIn(r + pad, max(r + pad, w - r - pad))
+        val cy = (pipPos.y * h).coerceIn(r + pad, max(r + pad, h - r - pad))
+        return Triple(cx, cy, r)
+    }
+
     fun drawFloatingCard(
         canvas: Canvas,
         w: Float,
@@ -173,11 +224,11 @@ object RecordingStyles {
         showTitle: Boolean,
         showWatermark: Boolean,
         palette: VisualizerPalette,
+        cardPos: NormalizedPoint? = null,
     ) {
         drawBaseBackground(canvas, w, h)
         val pal = RecorderVisualizers.colorsFor(palette)
         val s = min(w, h) / 1080f
-        val landscape = w > h * 1.15f
 
         if (camera != null && !camera.isRecycled) {
             VideoRecorderEngine.drawCover(canvas, camera, 0f, 0f, w, h, mirrorCamera, bmpPaint)
@@ -200,10 +251,11 @@ object RecordingStyles {
         canvas.drawRect(0f, h * 0.72f, w, h, fillPaint)
         fillPaint.shader = null
 
-        val cardW = if (landscape) w * 0.44f else w * 0.88f
-        val cardH = cardW * (9f / 16f)
-        val cardX = if (landscape) w * 0.035f else (w - cardW) * 0.5f
-        val cardY = (if (showWatermark) 112f else 48f) * s
+        val cardRect = getFloatingCardRect(w, h, showWatermark, cardPos)
+        val cardX = cardRect.left
+        val cardY = cardRect.top
+        val cardW = cardRect.width()
+        val cardH = cardRect.height()
         val radius = 28f * s
 
         // Soft drop shadow
@@ -259,11 +311,11 @@ object RecordingStyles {
         songTitle: String,
         showWatermark: Boolean,
         palette: VisualizerPalette,
+        pipPos: NormalizedPoint? = null,
     ) {
         drawBaseBackground(canvas, w, h)
         val pal = RecorderVisualizers.colorsFor(palette)
         val s = min(w, h) / 1080f
-        val landscape = w > h * 1.15f
 
         if (karaoke != null && !karaoke.isRecycled) {
             drawContainWithBackdrop(canvas, karaoke, 0f, 0f, w, h)
@@ -277,18 +329,7 @@ object RecordingStyles {
             fillPaint.shader = null
         }
 
-        val pipR = (if (landscape) h else w) * 0.165f
-        val marginX = 48f * s
-        val marginTop = (if (showWatermark) 128f else 56f) * s
-        val marginBot = 138f * s
-        val cx = when (corner) {
-            PipCorner.BOTTOM_LEFT, PipCorner.TOP_LEFT -> marginX + pipR
-            PipCorner.BOTTOM_RIGHT, PipCorner.TOP_RIGHT -> w - marginX - pipR
-        }
-        val cy = when (corner) {
-            PipCorner.TOP_LEFT, PipCorner.TOP_RIGHT -> marginTop + pipR
-            PipCorner.BOTTOM_LEFT, PipCorner.BOTTOM_RIGHT -> h - marginBot - pipR
-        }
+        val (cx, cy, pipR) = getCornerPipCircle(w, h, showWatermark, corner, pipPos)
 
         // Glow ring
         strokePaint.color = withAlpha(pal.primary, (110 + bass * 90).toInt())
@@ -336,157 +377,22 @@ object RecordingStyles {
         durationSec: Float,
         songTitle: String,
         palette: VisualizerPalette,
+        vinylStyle: VinylStyle = VinylStyle.CLASSIC,
+        backdropFocus: NormalizedPoint = NormalizedPoint.CENTER,
     ) {
-        drawBaseBackground(canvas, w, h)
-        val pal = RecorderVisualizers.colorsFor(palette)
-        val s = min(w, h) / 1080f
-        val landscape = w > h * 1.15f
-
-        if (artwork != null && !artwork.isRecycled) {
-            drawContainWithBackdrop(canvas, artwork, 0f, 0f, w, h)
-            fillPaint.shader = null
-            fillPaint.color = Color.argb(148, 10, 8, 16)
-            canvas.drawRect(0f, 0f, w, h, fillPaint)
-        } else {
-            fillPaint.shader = RadialGradient(
-                w * 0.5f, h * 0.45f, max(w, h) * 0.68f,
-                intArrayOf(withAlpha(pal.primary, 62), withAlpha(pal.secondary, 32), Color.TRANSPARENT),
-                floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP,
-            )
-            canvas.drawRect(0f, 0f, w, h, fillPaint)
-            fillPaint.shader = null
-        }
-
-        val discR = (if (landscape) min(w, h) * 0.29f else min(w, h) * 0.31f) * (1f + bass * 0.03f)
-        val sleeveSize = discR * 1.88f
-        val centerY = if (landscape) h * 0.48f else h * 0.43f
-        val sleeveX = if (landscape) w * 0.5f - sleeveSize * 0.72f else w * 0.5f - sleeveSize * 0.5f
-        val sleeveY = if (landscape) centerY - sleeveSize * 0.5f else centerY - sleeveSize * 0.76f
-        val discCx = if (landscape) sleeveX + sleeveSize * 0.94f else w * 0.5f
-        val discCy = if (landscape) centerY else sleeveY + sleeveSize * 0.92f
-
-        // Radial pulse spokes
-        val spokes = max(24, bins.size * 2)
-        canvas.save()
-        canvas.translate(discCx, discCy)
-        canvas.rotate(timeSec * 10f)
-        strokePaint.strokeWidth = max(3f, 6f * s)
-        for (i in 0 until spokes) {
-            val ang = (i.toDouble() / spokes) * PI * 2.0
-            val bIdx = if (bins.isNotEmpty()) {
-                if (i < bins.size) i % bins.size else (spokes - 1 - i) % bins.size
-            } else 0
-            val amp = if (bins.isNotEmpty()) bins[bIdx].coerceIn(0.05f, 1f) else 0.15f
-            val len = (14f + amp * 92f) * s
-            strokePaint.color = if (i % 2 == 0) withAlpha(pal.primary, 198) else withAlpha(pal.accent, 165)
-            val ca = cos(ang).toFloat()
-            val sa = sin(ang).toFloat()
-            canvas.drawLine(ca * (discR + 8f * s), sa * (discR + 8f * s), ca * (discR + 8f * s + len), sa * (discR + 8f * s + len), strokePaint)
-        }
-        canvas.restore()
-
-        // Disc body
-        fillPaint.shader = null
-        fillPaint.color = Color.argb(140, 0, 0, 0)
-        canvas.drawCircle(discCx, discCy + 10f * s, discR * 1.01f, fillPaint)
-        fillPaint.color = 0xFF0E0C14.toInt()
-        canvas.drawCircle(discCx, discCy, discR, fillPaint)
-
-        // Rotating grooves & label
-        canvas.save()
-        canvas.translate(discCx, discCy)
-        canvas.rotate(timeSec * 48f)
-        strokePaint.color = Color.argb(16, 255, 255, 255)
-        strokePaint.strokeWidth = max(1f, 1.4f * s)
-        var r = discR * 0.42f
-        val step = max(5f, 10f * s)
-        while (r < discR * 0.96f) {
-            canvas.drawCircle(0f, 0f, r, strokePaint)
-            r += step
-        }
-        val labelR = discR * 0.34f
-        fillPaint.shader = LinearGradient(
-            -labelR, -labelR, labelR, labelR,
-            intArrayOf(pal.primary, pal.secondary), null, Shader.TileMode.CLAMP,
+        VinylStyles.draw(
+            canvas = canvas,
+            style = vinylStyle,
+            w = w,
+            h = h,
+            artwork = artwork,
+            bins = bins,
+            bass = bass,
+            timeSec = timeSec,
+            durationSec = durationSec,
+            songTitle = songTitle,
+            palette = palette,
+            backdropFocus = backdropFocus,
         )
-        canvas.drawCircle(0f, 0f, labelR, fillPaint)
-        fillPaint.shader = null
-        strokePaint.color = Color.argb(90, 255, 255, 255)
-        strokePaint.strokeWidth = max(2f, 3f * s)
-        canvas.drawCircle(0f, 0f, labelR, strokePaint)
-        fillPaint.color = 0xFF0C0A12.toInt()
-        canvas.drawCircle(0f, 0f, labelR * 0.2f, fillPaint)
-        canvas.restore()
-
-        // Framed cover art / gradient sleeve
-        val radius = 28f * s
-        fillPaint.shader = null
-        fillPaint.color = Color.argb(135, 0, 0, 0)
-        rectF.set(sleeveX - 4f * s, sleeveY + 12f * s, sleeveX + sleeveSize + 4f * s, sleeveY + sleeveSize + 20f * s)
-        canvas.drawRoundRect(rectF, radius, radius, fillPaint)
-
-        rectF.set(sleeveX, sleeveY, sleeveX + sleeveSize, sleeveY + sleeveSize)
-        canvas.save()
-        clipPath.reset()
-        clipPath.addRoundRect(rectF, radius, radius, Path.Direction.CW)
-        canvas.clipPath(clipPath)
-        if (artwork != null && !artwork.isRecycled) {
-            VideoRecorderEngine.drawCover(canvas, artwork, sleeveX, sleeveY, sleeveSize, sleeveSize, false, bmpPaint)
-        } else {
-            fillPaint.shader = LinearGradient(
-                sleeveX, sleeveY, sleeveX + sleeveSize, sleeveY + sleeveSize,
-                intArrayOf(pal.primary, pal.secondary, 0xFF120E20.toInt()), null, Shader.TileMode.CLAMP,
-            )
-            canvas.drawRect(rectF, fillPaint)
-            fillPaint.shader = null
-            textPaint.textSize = sleeveSize * 0.36f
-            textPaint.textAlign = Paint.Align.CENTER
-            textPaint.color = Color.argb(215, 255, 255, 255)
-            val fm = textPaint.fontMetrics
-            canvas.drawText("♪", sleeveX + sleeveSize * 0.5f, sleeveY + sleeveSize * 0.5f - (fm.ascent + fm.descent) * 0.5f, textPaint)
-        }
-        canvas.restore()
-
-        strokePaint.color = Color.argb(56, 255, 255, 255)
-        strokePaint.strokeWidth = max(2f, 3f * s)
-        canvas.drawRoundRect(rectF, radius, radius, strokePaint)
-
-        // Title, subtitle & progress bar
-        val infoY = if (landscape) h * 0.85f else h * 0.81f
-        val cleanTitle = songTitle.trim().ifEmpty { "SingComfy Cover" }
-        textPaint.textSize = (if (landscape) 42f else 44f) * s
-        textPaint.textAlign = Paint.Align.CENTER
-        textPaint.color = Color.argb(245, 255, 255, 255)
-        var titleText = cleanTitle
-        while (titleText.length > 8 && textPaint.measureText(titleText) > w * 0.82f) {
-            titleText = "${titleText.dropLast(2)}…"
-        }
-        canvas.drawText(titleText, w * 0.5f, infoY, textPaint)
-
-        textPaint.textSize = 22f * s
-        textPaint.color = withAlpha(pal.accent, 224)
-        canvas.drawText("SINGCOMFY COVER", w * 0.5f, infoY + 38f * s, textPaint)
-
-        val frac = if (durationSec > 0f) (timeSec / durationSec).coerceIn(0f, 1f) else (sin(timeSec * 0.25f) * 0.5f + 0.5f)
-        val barW = min(w * 0.72f, 680f * s)
-        val barX = (w - barW) * 0.5f
-        val barY = infoY + 74f * s
-        val barH = max(5f, 8f * s)
-        rectF.set(barX, barY, barX + barW, barY + barH)
-        fillPaint.shader = null
-        fillPaint.color = Color.argb(42, 255, 255, 255)
-        canvas.drawRoundRect(rectF, barH * 0.5f, barH * 0.5f, fillPaint)
-        val fw = max(barH, barW * frac)
-        rectF.set(barX, barY, barX + fw, barY + barH)
-        fillPaint.shader = LinearGradient(barX, barY, barX + barW, barY, intArrayOf(pal.secondary, pal.primary), null, Shader.TileMode.CLAMP)
-        canvas.drawRoundRect(rectF, barH * 0.5f, barH * 0.5f, fillPaint)
-        fillPaint.shader = null
-
-        textPaint.textSize = 20f * s
-        textPaint.color = Color.argb(168, 255, 255, 255)
-        textPaint.textAlign = Paint.Align.LEFT
-        canvas.drawText(formatClock(timeSec), barX, barY + 28f * s, textPaint)
-        textPaint.textAlign = Paint.Align.RIGHT
-        canvas.drawText(if (durationSec > 0f) formatClock(durationSec) else "--:--", barX + barW, barY + 28f * s, textPaint)
     }
 }

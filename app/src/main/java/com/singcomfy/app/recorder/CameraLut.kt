@@ -8,7 +8,7 @@ import kotlin.math.min
 import kotlin.math.pow
 import kotlin.math.roundToInt
 
-internal enum class CameraLook(val label: String) {
+enum class CameraLook(val label: String) {
     Original("Original"),
     CleanPortrait("Clean Portrait"),
     WarmFilm("Warm Film"),

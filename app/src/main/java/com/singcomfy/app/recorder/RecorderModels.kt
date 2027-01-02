@@ -10,9 +10,38 @@ enum class RecorderLayout(val label: String) {
     FLOATING_CARD("Card"),
     CORNER_PIP("PiP"),
     CAMERA("Selfie"),
-    DEPTH_LAYER("Depth"),
     VISUALIZER("Audio"),
     VINYL_CARD("Vinyl"),
+}
+
+data class NormalizedPoint(val x: Float, val y: Float) {
+    companion object {
+        val CENTER = NormalizedPoint(0.5f, 0.5f)
+    }
+}
+
+enum class VinylStyle(val label: String, val short: String) {
+    CLASSIC("Classic Sleeve", "Classic"),
+    TURNTABLE("Studio Turntable", "Deck"),
+    CASSETTE("Retro Cassette", "Tape"),
+    JEWEL("CD Jewel Case", "CD"),
+    POLAROID("Polaroid Stack", "Polaroid"),
+    FLOATING("Floating Vinyl", "Minimal"),
+    JUKEBOX("Neon Jukebox", "Jukebox"),
+    MAGAZINE("Editorial Poster", "Poster"),
+    GLASS("Frosted Player", "Glass"),
+    REEL("Studio Reel-to-Reel", "Reel"),
+}
+
+data class CameraEffectsSnapshot(
+    val look: CameraLook = CameraLook.Original,
+    val strength: Float = 0.8f,
+    val light: Float = 0f,
+    val scene: CameraScene = CameraScene.None,
+    val backdropZoom: Float = 1f,
+) {
+    val active: Boolean
+        get() = look != CameraLook.Original || light > 0.001f || scene != CameraScene.None
 }
 
 enum class PipCorner(val label: String) {
@@ -253,13 +282,18 @@ sealed interface StyleSelection {
 data class AudioOutputConfig(
     val visualizerStyle: VisualizerStyle = VisualizerStyle.BARS,
     val visualizerPalette: VisualizerPalette = VisualizerPalette.NEON,
+    val vinylStyle: VinylStyle = VinylStyle.CLASSIC,
     val aspect: ExportAspect = ExportAspect.PORTRAIT_9_16,
     val pipCorner: PipCorner = PipCorner.BOTTOM_RIGHT,
+    val cardPos: NormalizedPoint? = null,
+    val pipPos: NormalizedPoint? = null,
+    val backdropFocus: NormalizedPoint = NormalizedPoint.CENTER,
     val showWatermark: Boolean = true,
     val showTitle: Boolean = false,
     val songTitle: String = "",
     val backdropUri: Uri? = null,
     val backdropType: BackdropMediaType = BackdropMediaType.NONE,
+    val cameraEffects: CameraEffectsSnapshot = CameraEffectsSnapshot(),
 )
 
 data class RecordedTake(
@@ -279,12 +313,18 @@ data class RecordedTake(
     val showWatermark: Boolean = true,
     val preferCameraLayout: Boolean = false,
     val karaokeVideoFile: File? = null,
-    val depthVideoFile: File? = null,
     val initialLayout: RecorderLayout? = null,
     val initialVisualizerStyle: VisualizerStyle = VisualizerStyle.BARS,
+    val initialVinylStyle: VinylStyle = VinylStyle.CLASSIC,
     val initialPalette: VisualizerPalette = VisualizerPalette.NEON,
     val initialPipCorner: PipCorner = PipCorner.BOTTOM_RIGHT,
+    val initialCardPos: NormalizedPoint? = null,
+    val initialPipPos: NormalizedPoint? = null,
+    val initialBackdropFocus: NormalizedPoint = NormalizedPoint.CENTER,
     val initialAspect: ExportAspect = ExportAspect.PORTRAIT_9_16,
+    val initialCameraEffects: CameraEffectsSnapshot = CameraEffectsSnapshot(),
+    val initialBackdropUri: Uri? = null,
+    val initialBackdropType: BackdropMediaType = BackdropMediaType.NONE,
 ) {
     val hasSplitVideo: Boolean
         get() = splitVideoFile != null && splitVideoFile.exists() && splitVideoFile.length() > 0L
@@ -294,9 +334,6 @@ data class RecordedTake(
 
     val hasKaraokeVideo: Boolean
         get() = karaokeVideoFile != null && karaokeVideoFile.exists() && karaokeVideoFile.length() > 0L
-
-    val hasDepthVideo: Boolean
-        get() = depthVideoFile != null && depthVideoFile.exists() && depthVideoFile.length() > 0L
 
     val defaultOutputLayout: RecorderLayout
         get() = when {
@@ -311,7 +348,6 @@ data class RecordedTake(
         runCatching { splitVideoFile?.delete() }
         runCatching { cameraVideoFile?.delete() }
         runCatching { karaokeVideoFile?.delete() }
-        runCatching { depthVideoFile?.delete() }
         runCatching { vocalPcmFile?.delete() }
         runCatching { backingPcmFile?.delete() }
     }

@@ -7,8 +7,7 @@ https://github.com/google-ai-edge/mediapipe/tree/v0.10.35
 https://github.com/opencv/opencv/tree/4.12.0
 
 Models from Google MediaPipe
-Face Landmarker, Hand Landmarker and Selfie Segmenter (float16, version 1)
-https://ai.google.dev/edge/mediapipe/solutions/vision/face_landmarker
+Hand Landmarker and Selfie Segmenter (float16, version 1)
 https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker
 https://ai.google.dev/edge/mediapipe/solutions/vision/image_segmenter
 

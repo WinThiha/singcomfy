@@ -3,15 +3,15 @@ package com.singcomfy.app.dsp
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
-import kotlin.math.sqrt
 
 /**
  * Real-time 2048-pt STFT stereo spectral center-suppression vocal remover.
  *
  * Uses two-real-in-one-complex radix-2 FFT packing (L in real, R in imag) with
  * 75% overlap-add (hop = 512) and periodic Hann analysis/synthesis windows for
- * unity dry reconstruction. Preserves sub-bass (< 140 Hz) with zero phase dip
- * and preserves panned/decorrelated stereo instruments and cymbal air.
+ * unity dry reconstruction. Preserves sub-bass (< 150 Hz) with zero phase dip,
+ * protects sharp percussive transients, applies 3-bin frequency smoothing and
+ * asymmetric attack/release gain smoothing, and keeps stereo instruments wide.
  *
  * Operates with zero allocations in [processFrame] and zero-latency bypass when
  * vocalRemoval <= 0.001.
@@ -38,6 +38,9 @@ class SpectralVocalRemover {
     // FFT scratch & per-bin temporal gain smoother
     private val fftRe = DoubleArray(N)
     private val fftIm = DoubleArray(N)
+    private val rawMaskBuf = DoubleArray(HALF + 1)
+    private val smoothMaskBuf = DoubleArray(HALF + 1)
+    private val slowPow = DoubleArray(HALF + 1)
     private val smoothGain = DoubleArray(HALF + 1) { 1.0 }
 
     // Click-free bypass crossfade
@@ -84,6 +87,9 @@ class SpectralVocalRemover {
         inR.fill(0.0)
         outL.fill(0.0)
         outR.fill(0.0)
+        rawMaskBuf.fill(0.0)
+        smoothMaskBuf.fill(0.0)
+        slowPow.fill(0.0)
         smoothGain.fill(1.0)
         writePos = 0
         hopCount = 0
@@ -169,6 +175,59 @@ class SpectralVocalRemover {
         // 3. Spectral center suppression for bins 0..N/2
         // DC (k = 0) and Nyquist (k = HALF) have imaginary parts = 0
         // DC is below LOW_START_HZ (bandWeight[0] = 0), so leave k = 0 untouched.
+        // Pass 1: Transient-aware soft-Wiener stereo center-suppression ratio per bin
+        rawMaskBuf[0] = 0.0
+        rawMaskBuf[HALF] = 0.0
+        for (k in 1 until HALF) {
+            val bw = bandWeight[k]
+            if (bw <= 0.0) {
+                rawMaskBuf[k] = 0.0
+                continue
+            }
+
+            val nk = N - k
+            val aRe = fftRe[k]
+            val aIm = fftIm[k]
+            val bRe = fftRe[nk]
+            val bIm = fftIm[nk]
+
+            val lRe = 0.5 * (aRe + bRe)
+            val lIm = 0.5 * (aIm - bIm)
+            val rRe = 0.5 * (aIm + bIm)
+            val rIm = 0.5 * (bRe - aRe)
+
+            val mRe = 0.5 * (lRe + rRe)
+            val mIm = 0.5 * (lIm + rIm)
+            val sRe = 0.5 * (lRe - rRe)
+            val sIm = 0.5 * (lIm - rIm)
+
+            val mPow = mRe * mRe + mIm * mIm
+            val sPow = sRe * sRe + sIm * sIm
+            val totalPow = mPow + sPow + 1e-12
+
+            // Slow energy envelope protects sharp percussive transients (snare/clap/hi-hat)
+            val prevEnv = slowPow[k]
+            val envAlpha = if (totalPow > prevEnv) 0.16 else 0.04
+            slowPow[k] = prevEnv + envAlpha * (totalPow - prevEnv)
+            val crest = if (prevEnv > 1e-9) totalPow / prevEnv else 1.0
+            val transientKeep = if (crest > 3.2) {
+                (1.0 - (crest - 3.2) * 0.18).coerceAtLeast(0.32)
+            } else {
+                1.0
+            }
+
+            val centerShare = mPow / totalPow
+            val ratio = ((centerShare - 0.36) / 0.64).coerceIn(0.0, 1.0)
+            rawMaskBuf[k] = Math.pow(ratio, 0.85) * transientKeep
+        }
+
+        // Pass 2: 3-bin frequency smoothing to suppress watery/musical-noise chirping
+        for (k in 1 until HALF) {
+            smoothMaskBuf[k] = 0.22 * rawMaskBuf[k - 1] + 0.56 * rawMaskBuf[k] + 0.22 * rawMaskBuf[k + 1]
+        }
+
+        // Pass 3: Asymmetric attack/release gain smoothing + Mid/Side apply with side makeup
+        val gainFloor = 0.025 * (1.0 - 0.5 * vocal)
         for (k in 1 until HALF) {
             val bw = bandWeight[k]
             if (bw <= 0.0) continue
@@ -179,30 +238,24 @@ class SpectralVocalRemover {
             val bRe = fftRe[nk]
             val bIm = fftIm[nk]
 
-            // Unpack L[k] and R[k] from two-real-in-one-complex spectrum
             val lRe = 0.5 * (aRe + bRe)
             val lIm = 0.5 * (aIm - bIm)
             val rRe = 0.5 * (aIm + bIm)
             val rIm = 0.5 * (bRe - aRe)
 
-            // Mid & Side spectra
             val mRe = 0.5 * (lRe + rRe)
             val mIm = 0.5 * (lIm + rIm)
             val sRe = 0.5 * (lRe - rRe)
             val sIm = 0.5 * (lIm - rIm)
 
-            val mPow = mRe * mRe + mIm * mIm
-            val sPow = sRe * sRe + sIm * sIm
-            val denom = mPow + sPow + 1e-12
-            val rawMask = ((mPow - sPow) / denom).coerceIn(0.0, 1.0)
-            // Soft selectivity curve: strong cut on dead-center vocals, preserves off-center instruments
-            val centerMask = rawMask * sqrt(rawMask)
-
-            val targetGain = (1.0 - vocal * bw * centerMask).coerceIn(0.0, 1.0)
-            val g = SMOOTH_PREV * smoothGain[k] + SMOOTH_CURR * targetGain
+            val cut = vocal * bw * smoothMaskBuf[k]
+            val targetGain = (1.0 - cut * (1.0 + 0.28 * vocal)).coerceIn(gainFloor, 1.0)
+            val prevG = smoothGain[k]
+            val alpha = if (targetGain < prevG) ATTACK_ALPHA else RELEASE_ALPHA
+            val g = prevG + alpha * (targetGain - prevG)
             smoothGain[k] = g
 
-            val sideBoost = 1.0 + 0.25 * vocal * bw
+            val sideBoost = 1.0 + 0.34 * vocal * bw
             val nmRe = mRe * g
             val nmIm = mIm * g
             val nsRe = sRe * sideBoost
@@ -213,7 +266,6 @@ class SpectralVocalRemover {
             val nrRe = nmRe - nsRe
             val nrIm = nmIm - nsIm
 
-            // Re-pack X'[k] = L'[k] + j*R'[k], X'[N-k] = conj(L'[k]) + j*conj(R'[k])
             fftRe[k] = nlRe - nrIm
             fftIm[k] = nlIm + nrRe
             fftRe[nk] = nlRe + nrIm
@@ -279,13 +331,13 @@ class SpectralVocalRemover {
         private const val MASK = N - 1
         private const val HOP = 512
 
-        private const val LOW_START_HZ = 140.0
+        private const val LOW_START_HZ = 150.0
         private const val LOW_END_HZ = 240.0
-        private const val HIGH_START_HZ = 4500.0
-        private const val HIGH_END_HZ = 9000.0
-        private const val HIGH_FLOOR = 0.15
+        private const val HIGH_START_HZ = 5500.0
+        private const val HIGH_END_HZ = 10500.0
+        private const val HIGH_FLOOR = 0.25
 
-        private const val SMOOTH_PREV = 0.55
-        private const val SMOOTH_CURR = 0.45
+        private const val ATTACK_ALPHA = 0.62
+        private const val RELEASE_ALPHA = 0.28
     }
 }
